@@ -1329,6 +1329,10 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif action == "job":
                 self._json(202, service.start_job(self._read_json()))
                 return
+            elif action == "evidence":
+                result = service.evidence(self._read_json())
+            elif action in {"proposal-validate", "proposal-apply"}:
+                result = service.proposal(self._read_json(), apply=action == "proposal-apply")
             elif action in {"create", "variant", "command", "import-project", "clear-proxies"}:
                 result = service.mutate(action, self._read_json())
             else:
@@ -1361,6 +1365,11 @@ class StudioHandler(BaseHTTPRequestHandler):
             service = self.server.library_studio
             if action == "state" and not headers_only and set(args) in (set(), {"session"}, {"session", "variant"}):
                 self._json(200, service.state(**args))
+            elif action == "observation" and not headers_only and set(args) == {"session", "asset", "kind", "cache_key"}:
+                if self.headers.get("X-Pausio-Client") != "studio":
+                    self._failed(403, "Client Studio richiesto.")
+                    return
+                self._json(200, service.observation(**args))
             elif action == "project" and not headers_only and set(args) == {"session", "variant"}:
                 data = json.dumps(service.project(**args), ensure_ascii=False, indent=2).encode()
                 self._headers(200, len(data), "application/json; charset=utf-8")

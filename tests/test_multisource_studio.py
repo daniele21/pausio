@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlencode, quote
 
 from pausio.media_library import MediaLibrary, LibraryError
@@ -48,6 +49,23 @@ class MultiSourceCommands(unittest.TestCase):
         bad=p.as_dict();bad['schema_version']=10
         with self.assertRaises(ProjectFormatError):ProjectTape.from_dict(bad)
         with self.assertRaises(ProjectFormatError):ProjectTape(a).append('clip.add',clip(a,'1'))
+
+    def test_replace_replay_and_inactive_history_validation(self):
+        a={"sha256":"a"*64,"filename":"a.mp4","duration_ms":2000,"has_audio":True}
+        b={"sha256":"b"*64,"filename":"b.mp4","duration_ms":2000,"has_audio":True}
+        p=ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add",clip(a,"1")).append("timeline.approve",{})
+        q=p.append("clip.replace",{"clips":[clip(b,"2"),clip(a,"3",600,900)]})
+        self.assertFalse(q.view.approved)
+        self.assertEqual(q.undo().view,p.view)
+        self.assertEqual(ProjectTape.from_dict(q.undo().as_dict()).redo().view,q.view)
+        with self.assertRaises(ProjectFormatError):
+            p.append("clip.replace",{"clips":[clip(b,"1")]})
+        with self.assertRaises(ProjectFormatError):
+            p.append("clip.replace",{"clips":[clip(b,"2",0,2500)]})
+        bad=q.undo().as_dict()
+        bad["commands"][-1]["payload"]["clips"][1]["source"]["duration_ms"]=999
+        with self.assertRaises(ProjectFormatError):
+            ProjectTape.from_dict(bad)
 
 
 def fixtures(folder):
@@ -141,6 +159,64 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertFalse(list(lib.originals.glob('.stage-*')))
             self.assertTrue(lib.original('shoot',a).is_file())
         self.post('clear-proxies',{'confirm':True});self.assertTrue(all(not t['derived'] for t in self.state()['takes']))
+
+    def test_observations_and_atomic_proposal(self):
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        self.post("variant",{"session":"shoot","variant":"angle-b"})
+        self.post("job",{"kind":"audio-qc","session":"shoot","assets":[b,a]},202)
+        state=self.wait_job()
+        self.assertEqual(state["job"]["failed"],1)
+        self.assertEqual(state["job"]["done"],2)
+        qc=next(r for r in state["takes"][0]["derived"] if r["kind"]=="audio-qc")
+        path="/api/library/observation?"+urlencode({"session":"shoot","asset":a,"kind":"audio-qc","cache_key":qc["cache_key"]})
+        self.assertEqual(self.req("GET",path,headers={"X-Pausio-Client":""})[0],403)
+        self.assertEqual(self.req("GET",path,headers={"Sec-Fetch-Site":"cross-site"})[0],403)
+        self.assertEqual(self.req("GET",path)[0],200)
+        self.post("create",{"session":"other","title":"Other"})
+        self.assertEqual(self.req("GET",path.replace("shoot","other"))[0],400)
+        duration=state["takes"][0]["metadata"]["duration_ms"]
+        transcript={"schema_version":1,"source_duration_ms":duration,"provider":"pausio-local",
+                    "backend":"mlx-whisper","model":"/private/snapshot","language":"it","text":"Una frase.",
+                    "segments":[{"start_ms":100,"end_ms":600,"text":"Una frase."}],
+                    "word_timestamps_available":False,"warnings":[],"source":"/private/take.mp4"}
+        with (patch("pausio.media_library._check_local_runtime"),
+              patch("pausio.media_library._local_model_directory",return_value=self.root/"snapshot"),
+              patch("pausio.media_library.transcribe_video_local",return_value=transcript)):
+            self.post("job",{"kind":"transcript","session":"shoot","assets":[a],
+                             "model":"mlx-community/whisper-large-v3-turbo","language":"it"},202)
+            state=self.wait_job()
+        self.assertEqual(state["job"]["failed"],0)
+        record=next(r for r in state["takes"][0]["derived"] if r["kind"]=="transcript")
+        status,raw,_=self.req("GET",path.replace("audio-qc","transcript").replace(qc["cache_key"],record["cache_key"]))
+        self.assertEqual(status,200);self.assertEqual(json.loads(raw)["segments"][0]["text"],"Una frase.")
+        body={"session":"shoot","assets":[a,b],"include_transcripts":False}
+        evidence=self.post("evidence",body);self.assertIsNone(evidence["takes"][0]["transcript"])
+        evidence=self.post("evidence",{**body,"include_transcripts":True})
+        self.assertEqual(evidence["takes"][0]["transcript"]["data"]["segments"][0]["text"],"Una frase.")
+        self.assertNotIn("/private/",json.dumps(evidence))
+        self.post("evidence",{**body,"session":"other"},400)
+        self.post("evidence",{**body,"include_transcripts":"yes"},400)
+        original=self.command(self.state()["project"],"clip.add",{"asset_id":a,"start_ms":0,"end_ms":300})["project"]
+        proposal={"format":"pausio.montage-proposal","schema_version":1,"session":"shoot","variant":"angle-a",
+                  "expected_revision":original["revision"],"clips":[{"asset_id":b,"start_ms":100,"end_ms":600},
+                  {"asset_id":a,"start_ms":100,"end_ms":600}]}
+        result=self.post("proposal-validate",proposal)
+        self.assertFalse(result["applied"]);self.assertEqual(self.state()["project"],original)
+        self.post("proposal-apply",{**proposal,"clips":[{"asset_id":"f"*64,"start_ms":0,"end_ms":500}]},400)
+        self.post("proposal-apply",{**proposal,"clips":[{"asset_id":a,"start_ms":0,"end_ms":999999}]},400)
+        self.post("proposal-apply",proposal)
+        project=self.state()["project"]
+        self.assertEqual(project["revision"],original["revision"]+1)
+        self.assertFalse(project["approved"])
+        self.assertEqual([c["source"]["sha256"] for c in project["clips"]],[b,a])
+        self.assertEqual(self.state("angle-b")["project"]["clips"],[])
+        self.post("proposal-apply",proposal,409)
+        self.command(project,"history.undo",{})
+        self.assertEqual(self.state()["project"]["clips"],original["clips"])
+        self.command(self.state()["project"],"history.redo",{})
+        self.assertEqual(self.state()["project"]["clips"],project["clips"])
 
     def test_v1_registry_migration(self):
         with MediaLibrary(self.lib) as lib:

@@ -19,6 +19,8 @@ import uuid
 from pausio.domain import Interval
 from pausio.library_media import PROXY_PROFILES
 from pausio.media import MediaError, probe, render
+from pausio.local_asr import LocalASRError, validate_asr_settings
+from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
                                   MAX_BATCH, _digest, _id, _private_directory)
 from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOURCE_MEDIA,
@@ -78,6 +80,7 @@ class SessionStudio:
         sources = [c["source"] for c in tape.view.clips]
         if history:
             sources += [c["payload"]["source"] for c in tape.commands if c["type"] == "clip.add"]
+            sources += [clip["source"] for c in tape.commands if c["type"] == "clip.replace" for clip in c["payload"]["clips"]]
         resolved = {}
         for source in sources:
             asset = source["sha256"]
@@ -170,7 +173,7 @@ class SessionStudio:
                         if kind in ("history.undo", "history.redo"):
                             self._keys(payload, ())
                             tape = tape.undo() if kind == "history.undo" else tape.redo()
-                        elif isinstance(kind, str) and kind in MULTI_TYPES:
+                        elif isinstance(kind, str) and kind in MULTI_TYPES - {"clip.replace"}:
                             if kind == "clip.add":
                                 self._keys(payload, ("asset_id", "start_ms", "end_ms"))
                                 payload = {"clip_id": uuid.uuid4().hex, "source": self._source(lib, session, payload["asset_id"]),
@@ -191,6 +194,86 @@ class SessionStudio:
         with self.library() as lib:
             return self._tape(lib, session, variant).as_dict()
 
+    @staticmethod
+    def _assets(lib, session, assets):
+        if (not isinstance(assets, list) or not 1 <= len(assets) <= MAX_BATCH or
+                any(not isinstance(a, str) for a in assets) or len(set(assets)) != len(assets)):
+            raise LibraryError("Seleziona da 1 a 32 take distinti.")
+        for asset in assets:
+            lib._asset(session, asset)
+
+    def observation(self, session, asset, kind, cache_key):
+        with self.library() as lib:
+            if kind == "audio-qc":
+                return lib.audio_qc(session, asset, cache_key)
+            if kind == "transcript":
+                return lib.transcript(session, asset, cache_key)
+            raise LibraryError("Tipo di osservazione sconosciuto.")
+
+    def evidence(self, body):
+        self._keys(body, ("session", "assets", "include_transcripts"))
+        session = body["session"]
+        if type(body["include_transcripts"]) is not bool:
+            raise LibraryError("Consenso trascrizioni non valido.")
+        with self.library() as lib:
+            self._assets(lib, session, body["assets"])
+            takes = []
+            total = 0
+            for take in lib.list_media(session):
+                asset = take["asset_id"]
+                if asset not in body["assets"]:
+                    continue
+                evidence = {"asset_id": asset, "label": take["label"], "duration_ms": take["metadata"]["duration_ms"],
+                            "has_audio": take["metadata"]["has_audio"], "audio_qc": None, "transcript": None}
+                for kind in ("audio-qc", "transcript"):
+                    if kind == "transcript" and not body["include_transcripts"]:
+                        continue
+                    record = next((r for r in take["derived"] if r["kind"] == kind and r["present"]), None)
+                    if record:
+                        # Verify hash of private sidecar before any handoff.
+                        obs = lib.audio_qc(session, asset, record["cache_key"]) if kind == "audio-qc" else lib.transcript(session, asset, record["cache_key"])
+                        if kind == "transcript":
+                            obs = {"model": obs["model"], "language": obs["language"],
+                                   "segments": [{k: seg[k] for k in ("start_ms", "end_ms", "text")} for seg in obs["segments"]]}
+                        evidence["audio_qc" if kind == "audio-qc" else kind] = {"cache_key": record["cache_key"], "data": obs}
+                total += len(json.dumps(evidence, ensure_ascii=False).encode())
+                if total > 3 * 1024 * 1024:
+                    raise LibraryError("Dossier troppo grande; seleziona meno take o escludi le trascrizioni.")
+                takes.append(evidence)
+            variants = [{"variant": r["variant"], "expected_revision": self._tape(lib, session, r["variant"]).revision}
+                        for r in lib.db.execute("SELECT variant FROM assemblies WHERE session_id=? ORDER BY variant LIMIT 100", (session,))]
+            return {"format": "pausio.take-evidence", "schema_version": 1, "session": session,
+                    "transcripts_included": body["include_transcripts"], "takes": takes, "variants": variants,
+                    "instructions": "Quiet intervals measure signal level, not speech pauses. ASR timestamps are approximate. "
+                    "Return a separate JSON proposal per variant: format=pausio.montage-proposal, schema_version=1, "
+                    "session, variant, expected_revision, clips=[{asset_id,start_ms,end_ms}]. "
+                    "Use original source milliseconds; 1–24 clips, minimum 100 ms each, max total 600000 ms. "
+                    "Do not invent timestamps. Human review and separate export approval required."}
+
+    def proposal(self, body, *, apply=False):
+        self._keys(body, ("format", "schema_version", "session", "variant", "expected_revision", "clips"))
+        if body["format"] != "pausio.montage-proposal" or type(body["schema_version"]) is not int or body["schema_version"] != 1:
+            raise LibraryError("Formato proposta non valido.")
+        session, variant = body["session"], body["variant"]
+        with self.mutation(), self.library() as lib, lib._write():
+            tape = self._tape(lib, session, variant)
+            if type(body["expected_revision"]) is not int or body["expected_revision"] != tape.revision:
+                raise LibraryError("Versione non aggiornata; riesporta il dossier.")
+            clips = body["clips"]
+            if not isinstance(clips, list) or not 1 <= len(clips) <= MAX_MULTI_CLIPS:
+                raise LibraryError("Proposta: da 1 a 24 clip.")
+            additions = []
+            for clip in clips:
+                self._keys(clip, ("asset_id", "start_ms", "end_ms"))
+                additions.append({"clip_id": uuid.uuid4().hex, "source": self._source(lib, session, clip["asset_id"]),
+                                  "start_ms": clip["start_ms"], "end_ms": clip["end_ms"]})
+            proposed = tape.append("clip.replace", {"clips": additions})
+            self._check_sources(lib, session, proposed, verify=apply)
+            if apply:
+                self._save(lib, session, variant, proposed)
+            return {"session": session, "variant": variant, "expected_revision": tape.revision,
+                    "clips": multi_output_clips(proposed), "applied": apply}
+
     def start_job(self, body):
         with self.mutation(), self.library() as lib:
             kind = body.get("kind")
@@ -204,6 +287,13 @@ class SessionStudio:
                 for asset in assets:
                     lib._asset(body["session"], asset)
                 total = len(assets)
+            elif kind in {"audio-qc", "transcript"}:
+                self._keys(body, ("kind", "session", "assets", "model", "language") if kind == "transcript" else
+                           ("kind", "session", "assets"))
+                self._assets(lib, body["session"], body["assets"])
+                if kind == "transcript":
+                    validate_asr_settings({"model": body["model"], "language": body["language"], "allow_model_download": False})
+                total = len(body["assets"])
             elif kind in {"preview", "export"}:
                 self._keys(body, ("kind", "session", "variant", "revision"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -214,7 +304,7 @@ class SessionStudio:
                 total = 1
             else:
                 raise LibraryError("Job non valido.")
-            self.job = {"status": "running", "kind": kind, "done": 0, "total": total, "error": None}
+            self.job = {"status": "running", "kind": kind, "done": 0, "total": total, "error": None, "results": [], "failed": 0, "session": body["session"]}
             self.worker = threading.Thread(target=self._run_job, args=(dict(body),), daemon=True)
             self.worker.start()
         return dict(self.job)
@@ -227,6 +317,20 @@ class SessionStudio:
                     for asset in body["assets"]:
                         lib.prepare_proxy(session, asset, body["profile"])
                         self.job = {**self.job, "done": self.job["done"]+1}
+                elif kind in {"audio-qc", "transcript"}:
+                    for asset in body["assets"]:
+                        try:
+                            result = (lib.prepare_audio_qc(session, asset) if kind == "audio-qc" else
+                                      lib.prepare_transcript(session, asset, model=body["model"], language=body["language"]))
+                            item = {"asset_id": asset, "cache_key": result["cache_key"], "status": "done"}
+                        except Exception as exc:
+                            message = ("ASR MLX locale non disponibile: verifica Apple Silicon, dipendenze e pesi già scaricati."
+                                       if isinstance(exc, LocalASRError) else str(exc)[:180] if isinstance(exc, LibraryError)
+                                       else "Analisi locale non riuscita.")
+                            item = {"asset_id": asset, "status": "error", "error": message}
+                        self.job = {**self.job, "done": self.job["done"]+1,
+                                    "failed": self.job["failed"] + int(item["status"] == "error"),
+                                    "results": self.job["results"] + [item]}
                 else:
                     variant = body["variant"]
                     # Holds the library writer lease; another Studio/CLI may read,

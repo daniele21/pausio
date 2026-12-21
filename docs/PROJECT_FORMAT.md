@@ -225,3 +225,14 @@ approval. Source metadata and bytes are verified against the chosen session on
 project import and render. v1–v10 import/export behavior is unchanged; v11 must
 be opened from the session workspace. v10 effects/captions are not interpreted
 as v11 events. Maximum 24 clips and 10 minutes output in this first slice.
+
+`clip.replace` (additive v11 event) carries `{"clips":[...]}` where each
+entry has the same exact fields as `clip.add`, with fresh clip IDs.
+It replaces the complete ordered list in a single event and invalidates
+approval. Replay still checks metadata consistency against previous events,
+including the inactive redo tail. A file-based `pausio.montage-proposal` v1
+is not itself a ProjectTape; Studio validates its expected revision, source
+IDs and intervals, previews the result read-only, then constructs this
+event from registry metadata only after explicit Apply. Old v11 files remain
+readable; older v11 editors reject the new event rather than misrendering it.
+Raw evidence and transcripts remain outside portable projects.

@@ -92,6 +92,61 @@
                 "$ref": "#/$defs/id"
               },
               "type": {
+                "const": "clip.replace"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clips"
+                ],
+                "properties": {
+                  "clips": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 24,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "clip_id",
+                        "source",
+                        "start_ms",
+                        "end_ms"
+                      ],
+                      "properties": {
+                        "clip_id": {
+                          "$ref": "#/$defs/id"
+                        },
+                        "source": {
+                          "$ref": "#/$defs/source"
+                        },
+                        "start_ms": {
+                          "$ref": "#/$defs/ms"
+                        },
+                        "end_ms": {
+                          "$ref": "#/$defs/ms"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
                 "const": "clip.trim"
               },
               "payload": {

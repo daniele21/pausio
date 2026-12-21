@@ -58,3 +58,15 @@
 #rendered-preview video { width:min(100%,360px); max-height:65vh; display:block; background:var(--canvas); }
 @media (max-width:1020px) { .library-workbench { grid-template-columns:minmax(240px,1fr) minmax(0,1.6fr); } .library-project { grid-column:1/-1; } #project-actions { display:flex; flex-wrap:wrap; align-items:center; } .library-clip { grid-template-columns:1fr 1fr; } }
 @media (max-width:650px) { .library-topbar { gap:10px; padding:10px 14px; } .library-topbar .muted { display:none; } .library-workbench { grid-template-columns:minmax(0,1fr); } .library-project { grid-column:auto; } .library-session-bar { display:grid; grid-template-columns:minmax(0,1fr); } .library-session-bar select { max-width:100%; width:100%; } .library-session-bar form { margin-left:0; } .library-session-bar form input { flex:1; } .library-session-bar form label { width:100%; } .library-clip { grid-template-columns:minmax(0,1fr) minmax(0,1fr); } .library-clip-info, .library-clip .library-inline { grid-column:1/-1; } .library-video-well { height:340px; } }
+.library-observations { margin-top:14px; }
+.library-observation-controls { margin:12px 0; }
+.library-observation-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:10px; margin:12px 0; }
+.library-observation-card { padding:11px; border:1px solid var(--border); border-radius:8px; background:var(--bg); min-width:0; display:grid; gap:7px; align-content:start; }
+.library-metrics { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:5px 8px; margin:0; font-size:13px; }
+.library-metrics dd { margin:0; font-variant-numeric:tabular-nums; text-align:right; }
+.library-check { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.library-check input { width:auto; }
+.library-qc-warning { color:#f4bd69; overflow-wrap:anywhere; }
+.library-observation-detail { border:1px solid var(--border); border-radius:8px; padding:12px; margin:12px 0; overflow-wrap:anywhere; }
+.library-observation-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 0; border-top:1px solid var(--border); }
+.library-observation-row > span:nth-child(2) { flex:1 1 160px; min-width:0; }

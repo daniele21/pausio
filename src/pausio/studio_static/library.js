@@ -10,6 +10,7 @@
   const query = new URLSearchParams(location.search);
   let session = query.get('session') || '', variant = query.get('variant') || '';
   let data = {sessions: [], takes: [], variants: [], project: null, job: {status:'idle'}};
+  let observation = null, observationSequence = 0, proposal = null, selectedEvidence = new Set(), evidenceSession = null;
   let chosen = null, playerProxy = null, pending = false, sequence = 0, lastJob = 'idle', pollTimer;
   const player = $('take-player'), assembly = $('assembly-player');
   const locked = () => pending || data.job.status === 'running';
@@ -20,7 +21,7 @@
   const apiURL = (path, params={}) => '/api/library/'+path+(Object.keys(params).length?'?'+new URLSearchParams(params):'');
   const scope = () => ({session,variant});
   async function request(path, body) {
-    const options = body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json','X-Pausio-Client':'studio'},body:JSON.stringify(body)};
+    const options = body === undefined ? {headers:{'X-Pausio-Client':'studio'}} : {method:'POST', headers:{'Content-Type':'application/json','X-Pausio-Client':'studio'},body:JSON.stringify(body)};
     const response = await fetch(path, options);
     const value = await response.json();
     if (!response.ok) throw new Error(value.error || 'Operazione non riuscita.');
@@ -49,13 +50,13 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(job.kind==='proxy'?`Preparazione proxy: ${job.done} / ${job.total}`:job.kind==='import'?'Importazione del take in corso…':job.kind==='preview'?'Render anteprima dagli originali…':'Esportazione dagli originali…');
+      report(['proxy','audio-qc','transcript'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='import'?'Importazione del take in corso…':job.kind==='preview'?'Render anteprima dagli originali…':'Esportazione dagli originali…');
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
-      if (job.kind==='proxy') $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
+      if (['proxy','audio-qc','transcript'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
       $('library-progress').hidden=true;
       if (job.status==='error' && lastJob!==job.status) report(job.error||'Elaborazione non riuscita.',true);
-      if (job.status==='done' && lastJob!==job.status) report(job.kind==='proxy'?'Proxy pronti.':job.kind==='export'?'Video pronto da scaricare.':'Elaborazione completata.');
+      if (job.status==='done' && lastJob!==job.status) report(job.failed?`Elaborazione terminata: ${job.failed} take non riusciti.`:job.kind==='proxy'?'Proxy pronti.':job.kind==='export'?'Video pronto da scaricare.':'Elaborazione completata.',!!job.failed);
     }
     lastJob = job.status;
     draw();
@@ -117,6 +118,101 @@
     $('prepare-all').disabled=locked()||!data.takes.length;
     $('clear-cache').disabled=locked();
   }
+  const available = (take,kind) => take.derived.filter(r=>r.kind===kind&&r.present);
+  const eligible = t => t.present&&t.metadata.has_audio&&t.metadata.duration_ms<=1800000;
+  const metric = (n,unit) => n===null||n===undefined?'—':`${n} ${unit}`;
+  const bestProxy = t => available(t,'proxy')[0]?.cache_key||null;
+  async function inspect(take,record) {
+    const n=++observationSequence, active=session;
+    try {
+      const value=await request(apiURL('observation',{session,asset:take.asset_id,kind:record.kind,cache_key:record.cache_key}));
+      if(n!==observationSequence||active!==session)return;
+      observation={session,asset:take.asset_id,key:record.cache_key,kind:record.kind,value,limit:100};
+      drawObservations();
+    } catch(e){if(n===observationSequence&&active===session)report(e.message,true);}
+  }
+  function drawObservations() {
+    if(evidenceSession!==session){evidenceSession=session;selectedEvidence=new Set();$('include-transcripts').checked=false;observation=null;proposal=null;observationSequence++;}
+    const busy=locked(), grid=$('observation-grid');
+    $('analyze-audio').disabled=$('transcribe-takes').disabled=busy||!data.takes.some(eligible);
+    $('asr-language').disabled=busy;
+    $('download-evidence').disabled=busy||!selectedEvidence.size;
+    $('select-evidence').disabled=busy||!data.takes.length;
+    $('include-transcripts').disabled=busy;
+    $('proposal-upload').disabled=busy||!data.project;
+    $('proposal-upload').previousElementSibling.setAttribute('aria-disabled',String(busy||!data.project));
+    grid.replaceChildren();
+    for(const t of data.takes){
+      const card=element('article','library-observation-card');
+      const select=element('label','library-check'), check=element('input');check.type='checkbox';check.checked=selectedEvidence.has(t.asset_id);check.disabled=busy;
+      check.addEventListener('change',()=>{if(check.checked)selectedEvidence.add(t.asset_id);else selectedEvidence.delete(t.asset_id);$('download-evidence').disabled=locked()||!selectedEvidence.size;});
+      select.append(check,document.createTextNode(' Includi nel dossier'));
+      card.append(element('p','library-filename',t.label),select);
+      const qc=available(t,'audio-qc')[0], asrs=available(t,'transcript');
+      if(qc){
+        const m=qc.metadata, stats=element('dl','library-metrics');
+        for(const [label,value] of [['Loudness',metric(m.integrated_lufs,'LUFS')],['Picco reale',metric(m.true_peak_dbtp,'dBTP')],['Escursione',metric(m.loudness_range_lu,'LU')],['Zone a basso livello',metric(m.quiet_percent,'%')],['Più lunga',time(m.longest_quiet_ms)]])stats.append(element('dt','muted',label),element('dd','',value));
+        card.append(stats);if(m.peak_risk)card.append(element('p','library-qc-warning','Picco elevato: verifica il livello.'));
+        card.append(button('Vedi zone audio',()=>inspect(t,qc),busy));
+      }else card.append(element('p','muted',t.metadata.has_audio?'Audio non analizzato':'Nessuna traccia audio'));
+      for(const r of asrs)card.append(button(`Testo · ${r.metadata.language} · ${r.metadata.segment_count} segmenti`,()=>inspect(t,r),busy));
+      if(!asrs.length)card.append(element('p','muted','Nessuna trascrizione'));
+      if(eligible(t))card.append(button('Verifica / rigenera audio',()=>observeJob('audio-qc',[t.asset_id]),busy),button('Verifica / ritrascrivi',()=>observeJob('transcript',[t.asset_id]),busy));
+      grid.append(card);
+    }
+    const results=$('observation-results');results.replaceChildren();
+    for(const item of (data.job.session===session?data.job.results||[]:[]))if(item.status==='error') {
+      const t=data.takes.find(t=>t.asset_id===item.asset_id);if(t)results.append(element('p','library-qc-warning',`${t.label}: ${item.error}`));
+    }
+    const detail=$('observation-detail');detail.replaceChildren();const t=observation&&data.takes.find(t=>t.asset_id===observation.asset);
+    if(!t||!available(t,observation.kind).some(r=>r.cache_key===observation.key))detail.hidden=true;
+    else {
+      detail.hidden=false;detail.append(element('h3','',`${t.label} · ${observation.kind==='transcript'?'Trascrizione':'Zone a basso livello'}`));
+      const rows=observation.kind==='transcript'?observation.value.segments:observation.value.quiet_intervals;
+      detail.append(element('p','muted',observation.kind==='transcript'?'Timestamp ASR approssimativi: riascolta prima di confermare i tagli.':'Non è un rilevamento della voce o del rumore ambientale.'));
+      if(!rows.length)detail.append(element('p','muted','Nessun intervallo rilevato.'));
+      for(const seg of rows.slice(0,observation.limit)){
+        const row=element('div','library-observation-row'),end=Math.min(seg.end_ms,t.metadata.duration_ms);
+        row.append(element('span','library-chip',`${time(seg.start_ms)} – ${time(end)}`),element('span','',seg.text||'Segnale a basso livello'),
+          button('Vai al punto',()=>{chooseTake(t,bestProxy(t),seg.start_ms);player.scrollIntoView({block:'center'});},busy||!t.present||seg.start_ms>=end));
+        if(observation.kind==='transcript')row.append(button('+ Clip',()=>command('clip.add',{asset_id:t.asset_id,start_ms:seg.start_ms,end_ms:end}),busy||!data.project||!t.present||end-seg.start_ms<100));
+        detail.append(row);
+      }
+      if(rows.length>observation.limit)detail.append(button('Mostra altri intervalli',()=>{observation.limit+=100;drawObservations();},busy));
+      detail.append(button('Chiudi',()=>{observation=null;observationSequence++;drawObservations();}));
+    }
+    if(proposal&&(proposal.document.session!==session||proposal.document.variant!==variant||proposal.document.expected_revision!==data.project?.revision))proposal=null;
+    $('proposal-review').hidden=!proposal;
+    $('apply-proposal').disabled=busy||!proposal;
+    $('cancel-proposal').disabled=busy;
+    if(proposal){
+      const summary=$('proposal-summary');summary.replaceChildren(element('p','',`${variant} · ${proposal.preview.clips.length} clip · ${time(proposal.preview.clips.at(-1).output_end_ms)}`));
+      for(const c of proposal.preview.clips)summary.append(element('p','muted',`${c.source.filename}: ${time(c.start_ms)} – ${time(c.end_ms)}`));
+    }
+  }
+  function observeJob(kind,assets){
+    if(!assets.length){report('Nessun take disponibile per questa operazione.');return;}
+    const settings=kind==='transcript'?{model:'mlx-community/whisper-large-v3-turbo',language:$('asr-language').value}:{};
+    return perform(()=>post('job',{kind,session,assets:assets.slice(0,32),...settings}));
+  }
+  $('analyze-audio').addEventListener('click',()=>observeJob('audio-qc',data.takes.filter(t=>eligible(t)&&!available(t,'audio-qc').length).map(t=>t.asset_id)));
+  $('transcribe-takes').addEventListener('click',()=>observeJob('transcript',data.takes.filter(t=>eligible(t)&&!available(t,'transcript').some(r=>r.metadata.language===$('asr-language').value)).map(t=>t.asset_id)));
+  $('select-evidence').addEventListener('click',()=>{selectedEvidence=new Set(data.takes.slice(0,32).map(t=>t.asset_id));drawObservations();});
+  $('download-evidence').addEventListener('click',()=>perform(async()=>{
+    const assets=[...selectedEvidence];if(assets.length>32)throw new Error('Seleziona al massimo 32 take.');
+    const value=await post('evidence',{session,assets,include_transcripts:$('include-transcripts').checked});
+    const url=URL.createObjectURL(new Blob([JSON.stringify(value)],{type:'application/json'}));
+    const a=element('a');a.href=url;a.download='pausio-evidence.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },'Dossier locale scaricato.'));
+  $('proposal-upload').addEventListener('change',()=>{
+    const f=$('proposal-upload').files[0];$('proposal-upload').value='';if(!f||!data.project)return;
+    perform(async()=>{proposal=null;if(f.size>64*1024)throw new Error('Proposta troppo grande.');
+      const doc=JSON.parse(await f.text());if(doc.session!==session||doc.variant!==variant)throw new Error('La proposta riguarda una sessione o variante diversa.');
+      const preview=await post('proposal-validate',doc);proposal={document:doc,preview};
+    },'Proposta validata: controlla le clip prima di applicare.');
+  });
+  $('apply-proposal').addEventListener('click',()=>{if(proposal)perform(async()=>{await post('proposal-apply',proposal.document);proposal=null;resetAssembly();},'Proposta applicata. Controlla l’anteprima prima di confermare.');});
+  $('cancel-proposal').addEventListener('click',()=>{proposal=null;drawObservations();});
   function drawTimeline() {
     const p=data.project, track=$('timeline-track'), list=$('timeline-clips'); track.replaceChildren();list.replaceChildren();
     $('timeline-duration').textContent=time(p?.duration_ms||0);
@@ -146,7 +242,7 @@
     $('create-variant').querySelector('button').disabled=busy;
     const p=data.project; $('project-actions').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
-    drawTakes(); drawTimeline();
+    drawTakes(); drawTimeline(); drawObservations();
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;
     $('add-clip').disabled=busy||!chosen||!p; $('repair-proxy').disabled=busy||!chosen;

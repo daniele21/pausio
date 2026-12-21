@@ -136,3 +136,21 @@ This ADR defines direction only, not a shipped media-layer schema or renderer.
 - Jobs are local, bounded and asynchronous; no remote/agent exposure or raw
   media transfer beyond the local browser. Persistent job/cancellation support
   and v11 caption/effect time mapping remain follow-up gates.
+
+
+## ADR-019 — Local evidence and file-based editorial proposal
+
+Separate deterministic source observations from editorial decisions. Store
+bounded FFmpeg audio QC and MLX source-clock ASR in verified private derived
+sidecars; neither changes the project. Job failures are per take. Dossier
+export is explicitly local, selective, and excludes transcripts by default.
+No automatic chat transfer, API keys, remote inference or new MCP tools.
+
+A strict `pausio.montage-proposal` v1 is scoped to one session, variant and
+expected revision with source SHA-256 intervals only. Preview is read-only;
+Apply revalidates the original hash and revision, commits one deterministic
+`clip.replace` command, invalidates approval and supports undo/redo.
+Export remains a distinct human-approved step. Additive event compatibility:
+new Studio reads all previous v11 projects; old Studio rejects unknown
+events. No audio normalization or semantic assessment in QC. Persisted
+cache is independent of the still-in-memory job runner.

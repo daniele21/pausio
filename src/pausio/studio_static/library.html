@@ -61,6 +61,33 @@
         <p class="muted library-limit">Montaggio di base: tagli, ordine e audio originale. Effetti e sottotitoli v10 non sono ancora disponibili qui.</p>
       </section>
     </div>
+    <section class="library-panel library-observations" aria-labelledby="observations-title">
+      <div class="library-section-head"><h2 id="observations-title">Confronto delle registrazioni</h2><span class="library-chip">Analisi locale</span></div>
+      <p class="muted">Misura il livello audio e confronta i testi. Le zone sotto −35 dB per almeno 450 ms non sono necessariamente pause del parlato. I picchi vicini a 0 dBTP indicano rischio di saturazione, non clipping certo.</p>
+      <div class="library-inline library-observation-controls">
+        <button id="analyze-audio" class="button button-outline">Analizza audio</button>
+        <label for="asr-language">Lingua</label><select id="asr-language"><option value="it">Italiano</option><option value="en">Inglese</option><option value="auto">Automatica</option><option value="es">Spagnolo</option><option value="fr">Francese</option><option value="de">Tedesco</option></select>
+        <button id="transcribe-takes" class="button button-outline">Trascrivi take</button>
+      </div>
+      <p class="muted">ASR Whisper MLX su Apple Silicon, solo pesi già disponibili. Max 30 minuti per take, 32 per operazione. I risultati restano sul dispositivo.</p>
+      <div id="observation-results" role="status"></div>
+      <div id="observation-grid" class="library-observation-grid"></div>
+      <div id="observation-detail" hidden class="library-observation-detail"></div>
+      <div class="library-divider"></div>
+      <h3>Proposta di montaggio assistita</h3>
+      <p class="muted">Scarica un dossier JSON e, se vuoi, allegalo a ChatGPT o Claude per ottenere una proposta per ogni variante. Nessun caricamento automatico. Il file contiene nomi dei take e misure; il testo è facoltativo.</p>
+      <div class="library-inline">
+        <button id="select-evidence" class="button button-outline">Seleziona fino a 32 take</button>
+        <label class="library-check"><input id="include-transcripts" type="checkbox"> Includi trascrizioni private</label>
+        <button id="download-evidence" class="button button-outline">Scarica dossier</button>
+        <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta JSON</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
+      </div>
+      <div id="proposal-review" hidden class="library-observation-detail">
+        <h3>Verifica la proposta</h3><div id="proposal-summary"></div>
+        <p class="muted">Sostituisce le clip della variante attiva in un unico passaggio annullabile. Non conferma né esporta il video.</p>
+        <div class="library-inline"><button id="apply-proposal" class="button button-primary">Applica alla timeline</button><button id="cancel-proposal" class="button button-outline">Scarta</button></div>
+      </div>
+    </section>
     <section class="library-panel library-timeline" aria-labelledby="timeline-title">
       <div class="library-section-head"><h2 id="timeline-title">Timeline del montaggio</h2><span id="timeline-duration" class="library-chip">0:00</span></div>
       <p class="muted">L'ordine delle clip definisce il video finale. Ogni intervallo è riferito al suo take originale.</p>

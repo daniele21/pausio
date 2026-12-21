@@ -101,10 +101,76 @@ then the same concat and output encoder. Maximum 24 clips, 10 minutes output,
 100 ms minimum clip. No VFR frame-exact or HDR tone-mapping guarantee; cuts are
 quantized to output frames; real phone A/V offset quality still needs review.
 Proxy jobs are in-memory (derived cache is durable); after interruption retry.
-No v11 captions, graphics, ASR-based proposals, music, existing v10 FX, or MCP
-mutation endpoints yet. No raw file paths or media bytes in portable projects.
+No v11 captions, graphics, music, existing v10 FX, or MCP mutation endpoints yet.
+Take evidence and explicit proposal import are described below. No raw file paths or media bytes in portable projects.
 Studio is loopback-only, uses existing Host/Origin checks and bounded request
 workers, and uses validated IDs for every media request. Original bytes are
 hashed on initial playback/stat change and before/after final rendering.
 The current native decoder is not sandboxed. The old editor's local-delete
 button does not delete media library originals; cache cleanup only removes proxies.
+
+## Increment 4 — take comparison and human-reviewed editorial handoff
+
+In the session workbench, **Confronto delle registrazioni** measures the first
+audio stream of each original, using FFmpeg EBU R128 integrated loudness (LUFS),
+loudness range (LU), true peak (dBTP), RMS and intervals below −35 dB for at
+least 450 ms. The latter is a signal-level heuristic, not VAD, speech-pause,
+hesitation, background-noise or intelligibility detection. Peaks at or above
+−1 dBTP indicate limited headroom, not proof of clipping. Unavailable
+measurements are null. No normalization or time edits occur during analysis.
+Source/video duration is the denominator of quiet percentage; a missing or
+shorter audio stream is not automatically classified as silence.
+
+Use **Trascrivi take** for timestamped local MLX Whisper segments (the default
+large-v3-turbo model, selectable language, cached weights only). Apple Silicon
+and locally installed model weights are required for new transcripts. Open an
+individual transcript, jump to the original/proxy timestamp, and add a segment
+to the active variant. ASR timestamps may be inaccurate and must be reviewed.
+The jobs are sequential, asynchronous and bounded to 32 assets, 30 min each;
+individual failures do not discard prior successes. Derived QC/transcripts
+are content-hashed and retained across restarts and proxy cleanup. A running
+job is not persistent; retry after interruption.
+
+### Manual agent handoff
+
+1. Select the takes in the comparison panel and optionally enable **Includi
+   trascrizioni private**. Download the private local evidence JSON (up to
+   32 assets, ~3 MiB compact JSON). With multiple cached records, the dossier
+   uses the first present record per kind in cache-key order and identifies
+   it by exact cache key; model and language are included for transcripts.
+   Original video/audio binaries and absolute paths are not included.
+2. Attach the JSON manually to your existing ChatGPT or Claude chat only if
+   you intend to share that information. Ask for two editorial angles from
+   evidence; do not treat signal-level measurements as speech-quality scores.
+3. Create two variants, e.g. `angle-a` and `angle-b`, before exporting
+   evidence, so the dossier includes their current revision. Ask the agent
+   for a separate JSON file for each variant, in this format:
+
+   ```json
+   {
+     "format": "pausio.montage-proposal",
+     "schema_version": 1,
+     "session": "example-session",
+     "variant": "angle-a",
+     "expected_revision": 0,
+     "clips": [
+       {"asset_id": "<64-character original SHA-256 from the dossier>", "start_ms": 200, "end_ms": 1800}
+     ]
+   }
+   ```
+
+4. Select the matching variant and import its proposal. The server validates
+   session membership, revision, exact keys, integer source bounds and limits
+   (1–24 clips, 100 ms each, max 10 min); preview does not edit anything.
+   Apply only after inspecting the clip list. Application rechecks revision
+   and verifies the referenced originals, then saves a single `clip.replace`
+   event. Undo restores the previous clip list; redo restores the proposal.
+   This does not auto-approve, render, export or publish.
+5. Check the real FFmpeg preview, refine edits, and explicitly approve export.
+
+No direct ChatGPT/Claude MCP integration, remote inference, video semantics,
+automatic denoise/mastering or audio normalization has been added. The
+agentic workflow is local-file-based and intentionally manual at the trust
+boundary. ASR is integration-tested with a mock backend on Linux, not with
+real MLX inference in hosted CI. Review real Apple Silicon results and listen
+to cuts before relying on them for publication.

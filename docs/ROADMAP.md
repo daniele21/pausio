@@ -146,4 +146,15 @@ See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); t
   final from verified originals. Existing v10 editor unchanged.
 - Remaining: persisted cancel/resume job queue, exact proxy clock parity and
   real-device HDR/VFR/offset QA, clip-anchored transcript/captions and effects,
-  technical audio QC + editorial MCP pilot, mobile resumable transfer.
+  editorial MCP pilot, audio mastering, mobile resumable transfer.
+
+
+### Multi-take increment 4 (implemented)
+
+- Take-scoped local FFmpeg QC, cached transcript jobs, comparative UI and
+  source-time transcript selection; per-take outcome and retry.
+- Explicit, selective local evidence JSON and atomic per-variant proposal
+  import with revision check, read-only review, undo/redo and human approval.
+- Remaining MT-04/MT-05: listen-based evaluation, actual MLX on Apple Silicon,
+  scoped real-client MCP capability proof, persistent jobs/cancel/resume,
+  audio mastering/denoise, v11 captions/effects and Rattle production pilot.

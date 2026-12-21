@@ -30,7 +30,7 @@ MULTI_SOURCE_VERSION = 11
 MULTI_SOURCE_MEDIA = {"kind": "multi-source"}
 MAX_MULTI_CLIPS = 24
 MAX_MULTI_DURATION_MS = 600_000
-MULTI_TYPES = frozenset({"clip.add", "clip.trim", "clip.move", "clip.remove", "timeline.approve"})
+MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "timeline.approve"})
 PREVIOUS_VERSION = 9
 V8_VERSION = 8
 V7_VERSION = 7
@@ -407,19 +407,27 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                 raise ProjectFormatError("Aggiungi almeno una clip prima di confermare.")
             approved = True
             continue
-        if kind == "clip.add":
-            _object(payload, {"clip_id", "source", "start_ms", "end_ms"}, kind)
-            ident = _id(payload["clip_id"], "clip_id")
-            if ident in used_clips or len(clips) >= MAX_MULTI_CLIPS:
-                raise ProjectFormatError("duplicate clip or clip limit reached")
-            used_clips.add(ident)
-            source = _validate_media(payload["source"])
-            old = sources.setdefault(source["sha256"], source)
-            # Filenames are cosmetic, but the same source hash must have one clock.
-            if any(old[k] != source[k] for k in ("duration_ms", "has_audio")):
-                raise ProjectFormatError("conflicting source metadata")
-            clips.append({"clip_id": ident, "source": source,
-                          "start_ms": payload["start_ms"], "end_ms": payload["end_ms"]})
+        if kind in {"clip.add", "clip.replace"}:
+            if kind == "clip.replace":
+                _object(payload, {"clips"}, kind)
+                additions = payload["clips"]
+                if not isinstance(additions, list) or not 1 <= len(additions) <= MAX_MULTI_CLIPS:
+                    raise ProjectFormatError("Invalid replacement clip list")
+                clips = []
+            else:
+                additions = [payload]
+            for addition in additions:
+                _object(addition, {"clip_id", "source", "start_ms", "end_ms"}, kind)
+                ident = _id(addition["clip_id"], "clip_id")
+                if ident in used_clips or len(clips) >= MAX_MULTI_CLIPS:
+                    raise ProjectFormatError("duplicate clip or clip limit reached")
+                used_clips.add(ident)
+                source = _validate_media(addition["source"])
+                old = sources.setdefault(source["sha256"], source)
+                if any(old[k] != source[k] for k in ("duration_ms", "has_audio")):
+                    raise ProjectFormatError("conflicting source metadata")
+                clips.append({"clip_id": ident, "source": source,
+                              "start_ms": addition["start_ms"], "end_ms": addition["end_ms"]})
         else:
             fields = {"clip_id"} | ({"start_ms", "end_ms"} if kind == "clip.trim" else
                                      {"index"} if kind == "clip.move" else set())

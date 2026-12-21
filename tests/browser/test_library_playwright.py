@@ -1,12 +1,23 @@
 """Real session UI: multi-upload, proxy playback, edits, preview and download."""
 from __future__ import annotations
-import json, os, subprocess, tempfile, threading, unittest
+import json, os, subprocess, tempfile, threading, time, unittest
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from pausio.studio import StudioWorkspace, create_server
 from pausio.media import probe
 
 ARTIFACTS=Path(os.environ.get('PAUSIO_UI_ARTIFACTS','/tmp/pausio-ui-audit'))
+
+def wait_until(page, predicate, timeout=30000):
+    # Evaluate through the browser protocol, not eval() inside the protected
+    # page's polling script. Keep the production CSP unchanged.
+    deadline=time.monotonic()+timeout/1000
+    while time.monotonic()<deadline:
+        if page.evaluate(predicate):
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"Timed out: {predicate}")
+
 
 class SessionWorkbenchAudit(unittest.TestCase):
     def test_multitake_ui(self):
@@ -27,31 +38,46 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     browser=pw.chromium.launch(**options);context=browser.new_context(viewport={'width':1440,'height':900},accept_downloads=True);page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                     page.goto(f'http://127.0.0.1:{server.server_port}/');page.get_by_role('link',name='Sessioni multi-take →').click();page.wait_for_url('**/library')
                     page.locator('#session-title').fill('Rattle test');page.locator('#create-session button').click();page.locator('#take-upload').wait_for(state='attached')
-                    page.wait_for_function("!document.querySelector('#take-upload').disabled && !document.querySelector('#session-content').hidden")
-                    page.locator('#take-upload').set_input_files(inputs);page.wait_for_function("document.querySelectorAll('.library-take').length===2 && !document.querySelector('#take-upload').disabled",timeout=30000)
+                    wait_until(page, "() => !document.querySelector('#take-upload').disabled && !document.querySelector('#session-content').hidden")
+                    page.locator('#take-upload').set_input_files(inputs);wait_until(page, "() => document.querySelectorAll('.library-take').length===2 && !document.querySelector('#take-upload').disabled",timeout=30000)
                     page.locator('#proxy-profile').select_option('360p');page.locator('#prepare-all').click()
-                    page.wait_for_function("[...document.querySelectorAll('.library-take button')].filter(b=>b.textContent.startsWith('360p ·')).length===2 && !document.querySelector('#prepare-all').disabled",timeout=45000)
-                    page.locator('#variant-name').fill('angle-a');page.locator('#create-variant button').click();page.wait_for_function("!document.querySelector('#project-actions').hidden && !document.querySelector('#variant-name').disabled")
+                    wait_until(page, "() => [...document.querySelectorAll('.library-take button')].filter(b=>b.textContent.startsWith('360p ·')).length===2 && !document.querySelector('#prepare-all').disabled",timeout=45000)
+                    page.locator('#analyze-audio').click()
+                    wait_until(page, "() => document.querySelectorAll('.library-metrics').length===2 && !document.querySelector('#analyze-audio').disabled",timeout=45000)
+                    page.locator('#select-evidence').click()
+                    with page.expect_download() as downloaded:page.locator('#download-evidence').click()
+                    evidence_file=root/'evidence.json';downloaded.value.save_as(evidence_file)
+                    evidence=json.loads(evidence_file.read_text());self.assertEqual(len(evidence['takes']),2);self.assertFalse(evidence['transcripts_included'])
+                    page.locator('#variant-name').fill('angle-a');page.locator('#create-variant button').click();wait_until(page, "() => !document.querySelector('#project-actions').hidden && !document.querySelector('#variant-name').disabled")
                     take=page.locator('.library-take').nth(0);take.get_by_role('button',name='360p ·',exact=False).click()
-                    page.wait_for_function("document.querySelector('#take-player').readyState>=1",timeout=20000)
+                    wait_until(page, "() => document.querySelector('#take-player').readyState>=1",timeout=20000)
                     self.assertIn('proxy=',page.locator('#take-player').get_attribute('src'))
-                    page.locator('#clip-start').fill('0.200');page.locator('#clip-end').fill('1.000');page.locator('#add-clip').click();page.wait_for_function("document.querySelectorAll('.library-clip').length===1 && !document.querySelector('#add-clip').disabled")
-                    page.locator('.library-take').nth(1).get_by_role('button',name='360p ·',exact=False).click();page.wait_for_function("document.querySelector('#take-player').readyState>=1",timeout=20000)
-                    page.locator('#clip-start').fill('0.500');page.locator('#clip-end').fill('1.300');page.locator('#add-clip').click();page.wait_for_function("document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#add-clip').disabled")
-                    page.get_by_role('button',name='Sposta clip 2 prima').click();page.wait_for_function("document.querySelector('.library-clip .library-filename').textContent.includes('take-2')")
-                    page.locator('#undo').click();page.wait_for_function("document.querySelector('.library-clip .library-filename').textContent.includes('take-1')")
-                    page.locator('#redo').click();page.wait_for_function("document.querySelector('.library-clip .library-filename').textContent.includes('take-2')")
-                    row=page.locator('.library-clip').first;row.get_by_label('Fine sorgente (s)').fill('1.100');row.get_by_role('button',name='Salva trim').click();page.wait_for_function("document.querySelector('#timeline-duration').textContent==='0:01.400'")
+                    page.locator('#clip-start').fill('0.200');page.locator('#clip-end').fill('1.000');page.locator('#add-clip').click();wait_until(page, "() => document.querySelectorAll('.library-clip').length===1 && !document.querySelector('#add-clip').disabled")
+                    page.locator('.library-take').nth(1).get_by_role('button',name='360p ·',exact=False).click();wait_until(page, "() => document.querySelector('#take-player').readyState>=1",timeout=20000)
+                    page.locator('#clip-start').fill('0.500');page.locator('#clip-end').fill('1.300');page.locator('#add-clip').click();wait_until(page, "() => document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#add-clip').disabled")
+                    page.get_by_role('button',name='Sposta clip 2 prima').click();wait_until(page, "() => document.querySelector('.library-clip .library-filename').textContent.includes('take-2')")
+                    page.locator('#undo').click();wait_until(page, "() => document.querySelector('.library-clip .library-filename').textContent.includes('take-1')")
+                    page.locator('#redo').click();wait_until(page, "() => document.querySelector('.library-clip .library-filename').textContent.includes('take-2')")
+                    row=page.locator('.library-clip').first;row.get_by_label('Fine sorgente (s)').fill('1.100');row.get_by_role('button',name='Salva trim').click();wait_until(page, "() => document.querySelector('#timeline-duration').textContent==='0:01.400'")
                     self.assertTrue(page.locator('#export').is_disabled())
-                    page.locator('#preview').click();page.wait_for_function("!document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
-                    page.locator('#approve').click();page.wait_for_function("!document.querySelector('#export').disabled")
-                    page.locator('#export').click();page.wait_for_function("!document.querySelector('#download').hidden",timeout=60000)
+                    page.locator('#preview').click();wait_until(page, "() => !document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
+                    page.locator('#approve').click();wait_until(page, "() => !document.querySelector('#export').disabled")
+                    page.locator('#export').click();wait_until(page, "() => !document.querySelector('#download').hidden",timeout=60000)
                     with page.expect_download() as downloaded:page.locator('#download').click()
                     final=root/'export.mp4';downloaded.value.save_as(final);self.assertEqual((probe(final).width,probe(final).height),(1080,1920))
                     # Confirm persisted history after full page reload and independent B.
-                    page.reload();page.wait_for_function("document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#download').hidden")
-                    page.locator('#variant-name').fill('angle-b');page.locator('#create-variant button').click();page.wait_for_function("document.querySelector('#variant-picker').value==='angle-b' && document.querySelectorAll('.library-clip').length===0")
-                    page.locator('#variant-picker').select_option('angle-a');page.wait_for_function("document.querySelectorAll('.library-clip').length===2")
+                    page.reload();wait_until(page, "() => document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#download').hidden")
+                    page.locator('#variant-name').fill('angle-b');page.locator('#create-variant button').click();wait_until(page, "() => document.querySelector('#variant-picker').value==='angle-b' && document.querySelectorAll('.library-clip').length===0")
+                    proposal={'format':'pausio.montage-proposal','schema_version':1,'session':evidence['session'],'variant':'angle-b','expected_revision':0,'clips':[{'asset_id':t['asset_id'],'start_ms':200,'end_ms':800} for t in evidence['takes']]}
+                    proposal_file=root/'proposal.json';proposal_file.write_text(json.dumps(proposal))
+                    page.locator('#proposal-upload').set_input_files(str(proposal_file))
+                    page.locator('#proposal-review').wait_for(state='visible')
+                    self.assertEqual(page.locator('.library-clip').count(),0)
+                    page.locator('#apply-proposal').click()
+                    wait_until(page, "() => document.querySelectorAll('.library-clip').length===2 && document.querySelector('#export').disabled && !document.querySelector('#undo').disabled")
+                    page.locator('#undo').click()
+                    wait_until(page, "() => document.querySelectorAll('.library-clip').length===0")
+                    page.locator('#variant-picker').select_option('angle-a');wait_until(page, "() => document.querySelectorAll('.library-clip').length===2")
                     measurements=[]
                     for w,h in [(1440,900),(1024,768),(768,900),(390,844),(320,700)]:
                         page.set_viewport_size({'width':w,'height':h});page.wait_for_timeout(150)
