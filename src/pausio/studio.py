@@ -61,6 +61,7 @@ ASSETS = {
     "/library": ("library.html", "text/html; charset=utf-8"),
     "/library.css": ("library.css", "text/css; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript; charset=utf-8"),
+    "/library_audio_ui.js": ("library_audio_ui.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/image_overlay_ui.css": ("image_overlay_ui.css", "text/css; charset=utf-8"),
     "/audio_monitor_ui.js": ("audio_monitor_ui.js", "text/javascript; charset=utf-8"),

@@ -9,6 +9,8 @@ from collections import OrderedDict
 from contextlib import contextmanager
 import hashlib
 import json
+import math
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -17,7 +19,7 @@ import tempfile
 import uuid
 
 from pausio.domain import Interval
-from pausio.library_media import PROXY_PROFILES
+from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, probe, render
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
@@ -113,13 +115,77 @@ class SessionStudio:
                     result["project"] = {"revision": tape.revision, "clips": clips, "approved": tape.view.approved,
                                          "can_undo": tape.can_undo, "can_redo": tape.can_redo,
                                          "duration_ms": clips[-1]["output_end_ms"] if clips else 0,
+                                         "audio_master": tape.view.multi_audio,
+                                         "preview_audio": self._audio_report(lib, session, variant, tape, "preview"),
+                                         "export_audio": self._audio_report(lib, session, variant, tape, "export"),
                                          "preview_ready": self._ready(lib, session, variant, tape, "preview"),
                                          "export_ready": self._ready(lib, session, variant, tape, "export")}
             return result
 
+    @staticmethod
+    def _report_path(output, actual=None):
+        # A report belongs to one concrete encoded file, not just the command
+        # revision. Rename on the same filesystem preserves the file signature.
+        st = (actual or output).stat()
+        stamp = hashlib.sha256(f"{st.st_dev}:{st.st_ino}:{st.st_size}:{st.st_mtime_ns}".encode()).hexdigest()
+        return output.with_name(f"{output.stem}-audio-{stamp}.json")
+
+    def _audio_report(self, lib, session, variant, tape, kind):
+        if kind == "export" and not tape.view.approved:
+            return None
+        output = self._artifact(lib, session, variant, tape, kind)
+        try:
+            if output.is_symlink() or not output.is_file():
+                return None
+            path = self._report_path(output)
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > 64 * 1024:
+                return None
+            report = json.loads(path.read_text(encoding="utf-8"))
+            fields = {"schema_version", "settings", "clips", "baseline", "pre_master", "effective_target_lufs",
+                      "method", "warnings", "output", "target_status", "ffmpeg"}
+            if (not isinstance(report, dict) or set(report) != fields
+                    or type(report["schema_version"]) is not int or report["schema_version"] != 1
+                    or report["settings"] != tape.view.multi_audio
+                    or report["method"] not in ("original", "manual-gain-limiter", "two-pass-loudnorm",
+                                                 "low-signal-limiter", "no-audio")
+                    or report["target_status"] not in ("met", "outside-target", "unmeasurable",
+                                                        "not-requested", "no-audio")
+                    or not isinstance(report["ffmpeg"], str) or len(report["ffmpeg"]) > 256
+                    or not isinstance(report["warnings"], list) or len(report["warnings"]) > 8
+                    or any(not isinstance(w, str) or len(w) > 250 for w in report["warnings"])
+                    or not isinstance(report["clips"], list) or len(report["clips"]) > MAX_MULTI_CLIPS):
+                return None
+            def finite(value):
+                return value is None or (type(value) in (int, float) and math.isfinite(value) and -200 <= value <= 200)
+            for summary in (report["output"], report["baseline"], report["pre_master"]):
+                if summary is not None and (not isinstance(summary, dict) or set(summary) != {
+                        "integrated_lufs", "true_peak_dbtp", "loudness_range_lu"} or
+                        not all(finite(v) for v in summary.values())):
+                    return None
+            if not finite(report["effective_target_lufs"]):
+                return None
+            expected = [c["clip_id"] for c in tape.view.clips] if any(c["source"]["has_audio"] for c in tape.view.clips) else []
+            ids = []
+            for row in report["clips"]:
+                if (not isinstance(row, dict) or set(row) != {"clip_id", "measured_lufs", "auto_gain_db", "manual_gain_db",
+                       "applied_gain_db", "status"} or not isinstance(row["clip_id"], str)
+                       or row["status"] not in ("disabled", "too-short", "low-signal", "bounded", "measured", "no-audio")
+                       or not all(finite(row[k]) for k in ("measured_lufs", "auto_gain_db", "manual_gain_db", "applied_gain_db"))):
+                    return None
+                ids.append(row["clip_id"])
+            if ids != expected or (report["output"] is None) != (not expected):
+                return None
+            return report
+        except (OSError, ValueError, TypeError, OverflowError):
+            return None
+
     def _ready(self, lib, session, variant, tape, kind):
         path = self._artifact(lib, session, variant, tape, kind)
-        return (kind != "export" or tape.view.approved) and not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+        ready = (kind != "export" or tape.view.approved) and not path.is_symlink() and path.is_file() and path.stat().st_size > 0
+        # Old, unprocessed v11 renders remain playable. Mastered renders must
+        # have their measured report; a crash between publications fails closed.
+        processed = tape.view.multi_audio["enabled"] or any(c.get("gain_db", 0) for c in tape.view.clips)
+        return bool(ready and (not processed or self._audio_report(lib, session, variant, tape, kind) is not None))
 
     def import_stream(self, session, filename, stream, size):
         # Do not hold the state lock during an upload; polling remains responsive.
@@ -351,8 +417,10 @@ class SessionStudio:
                         size = (540,960) if kind == "preview" else (1080,1920)
                         with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as tmp:
                             staged = Path(tmp) / "result.mp4"
+                            report = {}
                             render(inputs[0][0], staged, segments, has_audio=any(a for _, a in inputs),
-                                   size=size, clip_sources=inputs)
+                                   size=size, clip_sources=inputs, multi_audio=tape.view.multi_audio,
+                                   clip_gains=tuple(c.get("gain_db", 0) for c in clips), audio_report=report)
                             info = probe(staged)
                             if (abs(info.duration_ms-duration) > max(150, len(clips)*50) or
                                     (info.width,info.height) != size or info.has_audio != any(a for _, a in inputs)):
@@ -360,10 +428,29 @@ class SessionStudio:
                             # Verify originals once more before publishing; failure leaves the prior final unchanged.
                             self._check_sources(lib, session, tape, verify=True)
                             staged.chmod(0o600)
+                            report["ffmpeg"] = ffmpeg_identity()
+                            for row, clip in zip(report["clips"], clips):
+                                row["clip_id"] = clip["clip_id"]
+                            raw = json.dumps(report, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                            if len(raw) > 64 * 1024:
+                                raise LibraryError("Report audio oltre il limite.")
+                            report_path = self._report_path(output, staged)
+                            if report_path.is_symlink():
+                                raise LibraryError("Destinazione report non sicura.")
+                            staged_report = Path(tmp) / "audio.json"
+                            with staged_report.open("xb") as f:
+                                os.fchmod(f.fileno(), 0o600)
+                                f.write(raw)
+                                f.flush()
+                                os.fsync(f.fileno())
+                            staged_report.replace(report_path)
                             staged.replace(output)
                         # Only dispose old derived renders for this exact variant/kind.
                         for old in output.parent.glob(kind+"-*.mp4"):
                             if old != output and re.fullmatch(kind+r"-[0-9a-f]{64}\.mp4", old.name) and not old.is_symlink():
+                                old.unlink(missing_ok=True)
+                        for old in output.parent.glob(kind+"-*-audio-*.json"):
+                            if old != report_path and re.fullmatch(kind+r"-[0-9a-f]{64}-audio-[0-9a-f]{64}\.json", old.name) and not old.is_symlink():
                                 old.unlink(missing_ok=True)
                     self.job = {**self.job, "done": 1}
             self.job = {**self.job, "status": "done"}

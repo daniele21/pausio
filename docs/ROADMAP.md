@@ -146,7 +146,7 @@ See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); t
   final from verified originals. Existing v10 editor unchanged.
 - Remaining: persisted cancel/resume job queue, exact proxy clock parity and
   real-device HDR/VFR/offset QA, clip-anchored transcript/captions and effects,
-  editorial MCP pilot, audio mastering, mobile resumable transfer.
+  editorial MCP pilot, mobile resumable transfer.
 
 
 ### Multi-take increment 4 (implemented)
@@ -157,4 +157,17 @@ See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); t
   import with revision check, read-only review, undo/redo and human approval.
 - Remaining MT-04/MT-05: listen-based evaluation, actual MLX on Apple Silicon,
   scoped real-client MCP capability proof, persistent jobs/cancel/resume,
-  audio mastering/denoise, v11 captions/effects and Rattle production pilot.
+  v11 captions/effects and Rattle production pilot.
+
+### Multi-take increment 5 (implemented)
+
+- Per-variant v11 mastering profile + per-clip stable manual gain, undo/redo.
+- Trimmed-original audio-only measurements, bounded clip leveling, opt-in
+  light stationary-noise filter with measured latency compensation, two-pass
+  normalization and decoded AAC QC for actual preview/final.
+- Revision- and artifact-bound local reports with source mix, corrected mix
+  and actual output metrics; explicit target warnings, no fake AI quality
+  score or automatic approval.
+- Remaining: real speech/Apple Silicon audio quality A/B, more advanced noise
+  isolation, transition fades, persistent/cancellable jobs and plan cache,
+  editorial observation assets, v11 captions/effects, MCP capability proof.

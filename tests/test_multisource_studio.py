@@ -18,7 +18,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode, quote
 
 from pausio.media_library import MediaLibrary, LibraryError
-from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOURCE_MEDIA,
+from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOURCE_MEDIA, default_multi_audio,
                                      multi_output_clips)
 from pausio.studio import StudioWorkspace, create_server
 from pausio.media import probe
@@ -64,6 +64,33 @@ class MultiSourceCommands(unittest.TestCase):
             p.append("clip.replace",{"clips":[clip(b,"2",0,2500)]})
         bad=q.undo().as_dict()
         bad["commands"][-1]["payload"]["clips"][1]["source"]["duration_ms"]=999
+        with self.assertRaises(ProjectFormatError):
+            ProjectTape.from_dict(bad)
+
+    def test_audio_events_and_history(self):
+        a={"sha256":"a"*64,"filename":"a.mp4","duration_ms":2000,"has_audio":True}
+        silent={**a,"sha256":"b"*64,"has_audio":False}
+        p=ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add",clip(a,"1")).append("timeline.approve",{})
+        self.assertEqual(p.view.multi_audio,default_multi_audio())
+        cfg={**default_multi_audio(),"enabled":True,"denoise":"light"}
+        q=p.append("audio.master.configure",cfg)
+        self.assertFalse(q.view.approved)
+        self.assertEqual(q.undo().view,p.view)
+        g=q.append("clip.audio.gain",{"clip_id":"1"*32,"gain_db":-3})
+        self.assertEqual(g.view.clips[0]["gain_db"],-3)
+        self.assertEqual(ProjectTape.from_dict(g.as_dict()).view,g.view)
+        self.assertEqual(g.undo().redo().view,g.view)
+        self.assertEqual(g.append("clip.trim",{"clip_id":"1"*32,"start_ms":10,"end_ms":600}).view.clips[0]["gain_db"],-3)
+        self.assertNotIn("gain_db",g.append("clip.replace",{"clips":[clip(a,"2")]}).view.clips[0])
+        for bad in [{"target_lufs":-4},{"enabled":1},{"denoise":"custom"},{"true_peak_tenths":-1},{"x":True}]:
+            with self.assertRaises(ProjectFormatError):
+                q.append("audio.master.configure",{**cfg,**bad})
+        for bad in [True,12.5,13,-19]:
+            with self.assertRaises(ProjectFormatError):
+                q.append("clip.audio.gain",{"clip_id":"1"*32,"gain_db":bad})
+        with self.assertRaises(ProjectFormatError):
+            q.append("clip.add",clip(silent,"2")).append("clip.audio.gain",{"clip_id":"2"*32,"gain_db":2})
+        bad=g.undo().as_dict();bad["commands"][-1]["payload"]["gain_db"]=100
         with self.assertRaises(ProjectFormatError):
             ProjectTape.from_dict(bad)
 
@@ -217,6 +244,49 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertEqual(self.state()["project"]["clips"],original["clips"])
         self.command(self.state()["project"],"history.redo",{})
         self.assertEqual(self.state()["project"]["clips"],project["clips"])
+
+    def test_mastering_report_and_revision_binding(self):
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        p=self.post("variant",{"session":"shoot","variant":"angle-a"})["project"]
+        self.post("variant",{"session":"shoot","variant":"angle-b"})
+        for asset,start,end in [(a,0,1800),(b,0,500)]:
+            p=self.command(p,"clip.add",{"asset_id":asset,"start_ms":start,"end_ms":end})["project"]
+        cfg={**default_multi_audio(),"enabled":True}
+        p=self.command(p,"audio.master.configure",cfg)["project"]
+        self.assertEqual(p["audio_master"],cfg)
+        self.assertEqual(self.state("angle-b")["project"]["audio_master"],default_multi_audio())
+        self.command({"revision":p["revision"]-1},"audio.master.configure",cfg,409)
+        self.command(p,"clip.audio.gain",{"clip_id":p["clips"][1]["clip_id"],"gain_db":2},400)
+        p=self.command(p,"clip.audio.gain",{"clip_id":p["clips"][0]["clip_id"],"gain_db":-2})["project"]
+        self.assertIsNone(p["preview_audio"])
+        self.post("job",{"kind":"preview","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+        p=self.wait_job()["project"];r=p["preview_audio"]
+        self.assertTrue(p["preview_ready"]);self.assertEqual(r["settings"],cfg)
+        self.assertEqual(r["clips"][0]["manual_gain_db"],-2)
+        self.assertEqual(r["clips"][1]["status"],"no-audio")
+        self.assertIsNotNone(r["output"]["integrated_lufs"])
+        # Sidecar comes from exact concrete AAC. Corrupt/missing report is not reused.
+        preview_dir=self.lib/"assemblies"/"shoot"/"angle-a"
+        sidecar=next(preview_dir.glob("preview-*-audio-*.json"))
+        saved=sidecar.read_bytes();sidecar.write_text("{}")
+        self.assertIsNone(self.state()["project"]["preview_audio"])
+        self.assertFalse(self.state()["project"]["preview_ready"])
+        sidecar.write_bytes(saved)
+        self.assertTrue(self.state()["project"]["preview_ready"])
+        # Restart application service: project + measured report are persisted.
+        from pausio.studio_library import SessionStudio
+        reopened=SessionStudio(self.lib).state("shoot","angle-a")["project"]
+        self.assertEqual(reopened["preview_audio"],r)
+        self.post("job",{"kind":"export","session":"shoot","variant":"angle-a","revision":p["revision"]},400)
+        p=self.command(p,"timeline.approve",{})["project"]
+        self.post("job",{"kind":"export","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+        p=self.wait_job()["project"];self.assertTrue(p["export_ready"]);self.assertIsNotNone(p["export_audio"])
+        p=self.command(p,"audio.master.configure",{**cfg,"enabled":False})["project"]
+        self.assertFalse(p["approved"]);self.assertFalse(p["export_ready"]);self.assertIsNone(p["export_audio"])
+        p=self.command(p,"history.undo",{})["project"]
+        self.assertTrue(p["approved"]);self.assertEqual(p["audio_master"],cfg)
+        self.assertFalse(p["export_ready"])  # new revision; no stale export access
 
     def test_v1_registry_migration(self):
         with MediaLibrary(self.lib) as lib:

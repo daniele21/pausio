@@ -30,7 +30,7 @@ MULTI_SOURCE_VERSION = 11
 MULTI_SOURCE_MEDIA = {"kind": "multi-source"}
 MAX_MULTI_CLIPS = 24
 MAX_MULTI_DURATION_MS = 600_000
-MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "timeline.approve"})
+MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve"})
 PREVIOUS_VERSION = 9
 V8_VERSION = 8
 V7_VERSION = 7
@@ -215,6 +215,32 @@ def _captions(raw: Any, duration_ms: int) -> list[dict]:
     return result
 
 
+def default_multi_audio() -> dict:
+    """Old v11 projects retain original audio unless the user opts in."""
+    return {"enabled": False, "level_clips": True, "denoise": "off",
+            "target_lufs": -16, "true_peak_tenths": -15}
+
+
+def validate_multi_audio(raw: Any) -> dict:
+    config = _object(raw, set(default_multi_audio()), "audio.master.configure")
+    for key in ("enabled", "level_clips"):
+        if type(config[key]) is not bool:
+            raise ProjectFormatError(f"{key} must be boolean")
+    if not isinstance(config["denoise"], str) or config["denoise"] not in {"off", "light"}:
+        raise ProjectFormatError("denoise must be off or light")
+    for key, low, high in (("target_lufs", -24, -12), ("true_peak_tenths", -30, -10)):
+        if type(config[key]) is not int or not low <= config[key] <= high:
+            raise ProjectFormatError(f"{key} outside supported range")
+    return dict(config)
+
+
+def validate_clip_gain(value: Any) -> int:
+    gain = value
+    if type(gain) is not int or not -18 <= gain <= 12:
+        raise ProjectFormatError("Gain must be an integer from -18 to +12 dB")
+    return gain
+
+
 def default_audio_mix() -> dict:
     """Canonical default for old projects without mixer events."""
     return {"voice_gain_db": 0, "voice_muted": False,
@@ -383,6 +409,7 @@ class ProjectView:
     image_overlays: tuple[dict, ...] = ()
     scene_templates: tuple[dict, ...] = ()
     clips: tuple[dict, ...] = ()
+    multi_audio: dict | None = None
 
 
 def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
@@ -392,6 +419,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     used_clips: set[str] = set()
     sources: dict[str, dict] = {}
     approved = False
+    multi_audio = default_multi_audio()
     for raw in commands:
         cmd = _object(raw, {"id", "type", "payload"}, "command")
         event = _id(cmd["id"], "command.id")
@@ -406,6 +434,10 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             if not clips:
                 raise ProjectFormatError("Aggiungi almeno una clip prima di confermare.")
             approved = True
+            continue
+        if kind == "audio.master.configure":
+            multi_audio = validate_multi_audio(payload)
+            approved = False
             continue
         if kind in {"clip.add", "clip.replace"}:
             if kind == "clip.replace":
@@ -430,7 +462,8 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                               "start_ms": addition["start_ms"], "end_ms": addition["end_ms"]})
         else:
             fields = {"clip_id"} | ({"start_ms", "end_ms"} if kind == "clip.trim" else
-                                     {"index"} if kind == "clip.move" else set())
+                                     {"index"} if kind == "clip.move" else
+                                     {"gain_db"} if kind == "clip.audio.gain" else set())
             _object(payload, fields, kind)
             ident = _id(payload["clip_id"], "clip_id")
             index = next((i for i, c in enumerate(clips) if c["clip_id"] == ident), None)
@@ -438,6 +471,10 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                 raise ProjectFormatError("clip target does not exist")
             if kind == "clip.remove":
                 clips.pop(index)
+            elif kind == "clip.audio.gain":
+                if not clips[index]["source"]["has_audio"]:
+                    raise ProjectFormatError("Clip senza audio.")
+                clips[index] = {**clips[index], "gain_db": validate_clip_gain(payload["gain_db"])}
             elif kind == "clip.move":
                 target = _integer(payload["index"], "index")
                 if not 0 <= target < len(clips):
@@ -455,7 +492,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
         if total > MAX_MULTI_DURATION_MS:
             raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
         approved = False
-    return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved)
+    return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio)
 
 
 def multi_output_clips(tape: ProjectTape) -> list[dict]:

@@ -266,3 +266,12 @@ selective evidence JSON with optional transcripts for manual ChatGPT/Claude
 review; import a validated per-variant proposal as one undoable edit.
 No automatic sharing, semantic scoring or export approval. See
 [the editorial handoff workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-4--take-comparison-and-human-reviewed-editorial-handoff).
+
+
+**Multi-take audio mastering (increment 5):** optional per-variant voice
+leveling, manual clip gain, lightweight stationary-noise reduction and
+two-pass EBU R128 loudness normalization in the same FFmpeg compiler.
+Preview/export measure actual decoded AAC and show source-selection,
+pre-master and final levels; settings are undoable and old v11 projects
+remain unprocessed by default. See
+[the mastering workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-5--multi-take-audio-mastering).

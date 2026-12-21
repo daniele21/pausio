@@ -70,3 +70,13 @@
 .library-observation-detail { border:1px solid var(--border); border-radius:8px; padding:12px; margin:12px 0; overflow-wrap:anywhere; }
 .library-observation-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 0; border-top:1px solid var(--border); }
 .library-observation-row > span:nth-child(2) { flex:1 1 160px; min-width:0; }
+.library-master { margin-top:14px; }
+.library-master-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:12px; align-items:end; margin:14px 0; }
+.library-master-form > label:not(.library-check) { display:grid; gap:5px; }
+.library-master-form input[type=number], .library-master-form select { width:100%; }
+.library-master-form .library-check { align-self:center; min-height:40px; }
+.library-master-ok { color:var(--keep); }
+.library-clip-gain { grid-column:1/-1; border-top:1px solid var(--border); padding-top:8px; }
+.library-clip-gain label { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.library-clip-gain input { width:76px; }
+.library-master details { overflow-wrap:anywhere; }

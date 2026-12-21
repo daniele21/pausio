@@ -236,3 +236,20 @@ IDs and intervals, previews the result read-only, then constructs this
 event from registry metadata only after explicit Apply. Old v11 files remain
 readable; older v11 editors reject the new event rather than misrendering it.
 Raw evidence and transcripts remain outside portable projects.
+
+
+### v11 audio events (additive)
+
+`audio.master.configure` stores a complete, validated per-variant profile:
+`enabled` and `level_clips` booleans, `denoise` enum `off|light`,
+`target_lufs` integer −24..−12, `true_peak_tenths` integer −30..−10.
+Default without events: disabled, level clips true, denoise off, −16 LUFS,
+−15 tenths dBTP. `clip.audio.gain` stores `clip_id` and integer `gain_db`
+−18..12; requires an active audio-bearing clip. Gain follows clip ID
+on trim/move, disappears on remove/replace, and returns on undo.
+Both edits invalidate approval and old revisions. Replay is pure; measured
+gain/loudnorm statistics are calculated from original source intervals by
+the local renderer, not from untrusted portable commands. Actual render
+reports are private derived artifacts, not portable project state.
+Older v11 readers reject unknown audio events; previous v11 projects remain
+valid and untouched unless a mastering/gain command is explicitly applied.

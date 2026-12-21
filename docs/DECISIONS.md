@@ -154,3 +154,25 @@ Export remains a distinct human-approved step. Additive event compatibility:
 new Studio reads all previous v11 projects; old Studio rejects unknown
 events. No audio normalization or semantic assessment in QC. Persisted
 cache is independent of the still-in-memory job runner.
+
+
+## ADR-020 — Opt-in v11 audio mastering, single A/V renderer
+
+Keep source QC separate from output-affecting audio decisions. Additive
+`audio.master.configure` and `clip.audio.gain` events preserve v11 and
+retain old audio behavior by default. No freeform filter strings, automatic
+agent application or changes to v10. Automatic gains derive from trimmed
+source measurements, not cached whole-take QC. The same chain is compiled
+for audio-only measurement and the existing A/V concat, with bounded gain,
+stationary-noise denoise explicitly opt-in and measured latency compensation,
+two-pass loudnorm with AAC headroom and decoded final verification. No video
+intermediate pass or new renderer.
+
+Render diagnostics are derived local sidecars, not project edits; publish
+a report bound to the exact staged file identity before atomic video rename.
+Validate the report and revision on read; processed media needs a valid
+report. Retain the prior rendered file until generation succeeds and clean
+only superseded render artifacts. A failed master never overwrites originals.
+No model/license dependency or remote transfer. Target shortfalls produce
+warnings and never silently grant approval. Real speech and Mac clock/
+naturalness validation remain acceptance gates.

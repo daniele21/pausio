@@ -168,9 +168,77 @@ job is not persistent; retry after interruption.
    This does not auto-approve, render, export or publish.
 5. Check the real FFmpeg preview, refine edits, and explicitly approve export.
 
-No direct ChatGPT/Claude MCP integration, remote inference, video semantics,
-automatic denoise/mastering or audio normalization has been added. The
+No direct ChatGPT/Claude MCP integration, remote inference, or video semantics
+has been added. See increment 5 below for opt-in audio mastering. The
 agentic workflow is local-file-based and intentionally manual at the trust
 boundary. ASR is integration-tested with a mock backend on Linux, not with
 real MLX inference in hosted CI. Review real Apple Silicon results and listen
 to cuts before relying on them for publication.
+
+## Increment 5 — multi-take audio mastering
+
+Select one variant, use **Mastering audio della variante**, enable mastering
+and save settings. The default proposed social target is **−16 LUFS integrated
+and −1.5 dBTP**, configurable, not a platform-mandated rule. Clip leveling is
+enabled within the master; denoise is off unless explicitly selected.
+Previously saved v11 edits remain unprocessed. Each variant has independent
+settings. Gain on an audio clip (−18 to +12 whole dB) is a separate manual edit
+and works even with mastering disabled. It is an offset relative to the
+automatic clip correction, before the final mix normalization. No gain control
+is applied to a video-only clip.
+
+- A new master event is `audio.master.configure` with
+  `enabled`, `level_clips`, `denoise` (`off` or `light`),
+  `target_lufs` (integer −24 to −12), `true_peak_tenths`
+  (integer −30 to −10; −15 means −1.5 dBTP).
+  `clip.audio.gain` carries `clip_id`, `gain_db`.
+  Both use optimistic revision, preserve history, invalidate prior approval,
+  and are undoable/replayable. Clip gain follows trim/reorder by ID; replacing
+  clips creates new IDs and resets their manual gain.
+- Audio-only measurement decodes each selected original interval using the
+  same seek/resampling chain as the final A/V renderer. It measures the
+  selected clip after optional denoise, not the entire source take. Automatic
+  correction is limited to ±12 dB; clips below −45 LUFS, unmeasurable audio
+  and intervals shorter than 400 ms are not boosted by the clip-level rule.
+  The original selection mix is also measured before corrections when they
+  change it.
+- Optional lightweight FFmpeg `afftdn` reduces stationary noise (6 dB
+  reduction, fixed −45 dB noise floor); it cannot isolate competing speech,
+  eliminate reverberation, or reconstruct clipped recordings. At 48 kHz,
+  the measured 25 ms filter delay is compensated, with padded tail and
+  source-bounded trimming, to avoid moving sound relative to picture.
+  Recheck real speech/cut boundaries on Mac; no automatic fades.
+- The mix after clip gains and denoise is measured with audio-only loudnorm
+  pass 1 and rendered with measured pass 2 (linear requested, FFmpeg may
+  use dynamic processing if needed). Global target boost also capped at
+  12 dB, with internal 0.7 dB true-peak headroom for AAC overshoot.
+  Very low/short unmeasurable mixes receive a conservative sample limiter
+  without global boost, as does manual gain alone when mastering is off.
+  Video is encoded only once; analysis does not allocate full-resolution
+  video intermediates. Each analysis subprocess ≤180 s with shared 900 s
+  audio-analysis budget; the existing renderer and decoded verification
+  retain their separate timeouts. Original input hashes are verified.
+- Preview (540×960) and export (1080×1920) use the same validated profile
+  and per-clip source-time processing. The final AAC is decoded again for
+  actual integrated loudness, true peak and range; status **target met**
+  requires ±1 LU and actual decoded true peak at or below requested target.
+  Unattainable or unmeasurable levels are warnings, not fake success.
+  No audio means no audio track; video-only clips within an audible montage
+  remain silent.
+- Report includes original-selection audio-only mix, post-gain pre-master mix,
+  per-clip automatic/manual gain, actual decoded output, processing method,
+  warnings, and FFmpeg version. The report is local and revision/artifact-bound
+  (atomic sidecar associated with concrete encoded file); corrupt or missing
+  report is not shown and processed output is unavailable until regenerated.
+  Superseded render/report pairs are cleared by successful replacement only.
+  No raw media, private paths or reports are automatically shared.
+
+Generate the real preview, listen for transitions and noise artifacts, refine
+or disable processing and explicitly approve before exporting. A target
+warning is not a recommendation to automatically increase gain. Audio-only
+passes are rerun for export to use the exact same settings on verified sources;
+a persistent mastering/job cache is a future optimization. Existing original
+proxy player is deliberately unprocessed. Local FFmpeg filters are used, not
+an ASR/AI voice quality classifier. No automatic MCP/mastering agent has been
+added. Natural speech quality, long VFR/offset material and Safari/Apple
+Silicon still require manual validation.

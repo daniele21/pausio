@@ -257,6 +257,93 @@
                 "properties": {}
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "audio.master.configure"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "enabled",
+                  "level_clips",
+                  "denoise",
+                  "target_lufs",
+                  "true_peak_tenths"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "level_clips": {
+                    "type": "boolean"
+                  },
+                  "denoise": {
+                    "enum": [
+                      "off",
+                      "light"
+                    ]
+                  },
+                  "target_lufs": {
+                    "type": "integer",
+                    "minimum": -24,
+                    "maximum": -12
+                  },
+                  "true_peak_tenths": {
+                    "type": "integer",
+                    "minimum": -30,
+                    "maximum": -10
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "clip.audio.gain"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip_id",
+                  "gain_db"
+                ],
+                "properties": {
+                  "clip_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "gain_db": {
+                    "type": "integer",
+                    "minimum": -18,
+                    "maximum": 12
+                  }
+                }
+              }
+            }
           }
         ]
       }

@@ -262,6 +262,9 @@ def render(
     image_overlays: list[tuple[Path, dict]] | None = None,
     output_window: tuple[int, int] | None = None,
     clip_sources: tuple[tuple[Path, bool], ...] | None = None,
+    multi_audio: dict | None = None,
+    clip_gains: tuple[int, ...] | None = None,
+    audio_report: dict | None = None,
 ) -> list[str]:
     """Render ordered intervals in one re-encode; preserve aspect ratio with padding.
 
@@ -281,6 +284,8 @@ def render(
                 or any((captions, audio_fx, audio_mix, video_fx, video_transitions, graphic_overlays, scene_templates, image_overlays))):
             raise MediaError("Invalid multi-source render or unsupported v11 effects.")
         has_audio = any(audio for _, audio in clip_sources)
+    elif multi_audio is not None or clip_gains is not None or audio_report is not None:
+        raise MediaError("Multi-take mastering requires the multi-source renderer.")
     if source.resolve() == output.resolve():
         raise MediaError("input and output must be different files")
     if output.suffix.lower() != ".mp4":
@@ -289,7 +294,17 @@ def render(
         raise MediaError(f"output exists: {output}; pass --overwrite to replace")
     if audio_fx and (len(audio_fx) > 16 or any(not path.is_file() for path, _ in audio_fx)):
         raise MediaError("Audio effects missing or exceed the 16-track limit.")
-    from pausio.project_commands import default_audio_mix, validate_audio_mix
+    from pausio.project_commands import (default_audio_mix, validate_audio_mix,
+                                         default_multi_audio, validate_multi_audio, validate_clip_gain)
+    from pausio.audio_master import clip_chain, input_args, prepare_master, measure_render
+    master = validate_multi_audio(multi_audio) if multi_audio is not None else default_multi_audio()
+    if clip_gains is not None and (not isinstance(clip_gains, tuple) or len(clip_gains) != len(segments)):
+        raise MediaError("Invalid multi-source gain list.")
+    manual_gains = tuple(validate_clip_gain(g) for g in clip_gains) if clip_gains is not None else (0,) * len(segments)
+    if clip_sources is not None and master["enabled"] and output_window is not None:
+        raise MediaError("Multi-take mastering measures the complete montage, not a preview window.")
+    if clip_sources is not None and any(g and not a for g, (_, a) in zip(manual_gains, clip_sources)):
+        raise MediaError("Cannot set gain on a video-only clip.")
     mix = validate_audio_mix(audio_mix) if audio_mix is not None else default_audio_mix()
     if captions is not None and not isinstance(captions, list):
         raise MediaError("captions must be a list or None")
@@ -333,6 +348,13 @@ def render(
                     "non è la prima nel PATH. Non basta installare libass separatamente."
                 )
             render_ffmpeg = compatible_ffmpeg
+
+    gain_plan, denoise, master_filter, diagnostics = manual_gains, False, None, None
+    if clip_sources is not None:
+        if dry_run and has_audio and (master["enabled"] or any(manual_gains)):
+            raise MediaError("Processed multi-take audio requires real measurements; dry run is unavailable.")
+        gain_plan, denoise, master_filter, diagnostics = prepare_master(
+            render_ffmpeg, segments, clip_sources, manual_gains, master)
 
     # Process transforms BEFORE concat and captions; this maintains stable
     # subtitle/safe-zone coordinates and source-time mapping.
@@ -378,14 +400,8 @@ def render(
         concat_inputs.append(f"[v{i}]")
         if has_audio:
             if clip_sources is not None:
-                span = end-start
-                if clip_sources[i][1]:
-                    # Fill real timestamp gaps and any short tail; never steal
-                    # audio from another take. Every concat segment has stereo PCM.
-                    components.append(f"[{i}:a:0]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,"
-                                      f"apad,atrim=duration={span:.3f},asetpts=PTS-STARTPTS[a{i}]")
-                else:
-                    components.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={span:.3f}[a{i}]")
+                components.append(clip_chain(i, end-start, clip_sources[i][1],
+                                             gain_plan[i], denoise) + f"[a{i}]")
             else:
                 components.append(
                     f"[0:a:0]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{i}]"
@@ -485,13 +501,13 @@ def render(
                 )
             else:
                 filters.append("[voice]alimiter=limit=0.95[outa]")
+        if has_audio and master_filter:
+            filters.append(f"[joineda]{master_filter}[outa]")
         args = [render_ffmpeg, "-hide_banner", "-nostdin", "-y"]
         if clip_sources is not None:
             args += ["-filter_complex_threads", "2"]
             for seg, (path, _) in zip(segments, clip_sources):
-                args += ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm",
-                         "-threads", "2", "-ss", f"{seg.start_ms/1000:.3f}",
-                         "-t", f"{(seg.end_ms-seg.start_ms)/1000+0.15:.3f}", "-i", str(path)]
+                args += input_args(path, seg)
         else:
             args += ["-i", str(source)]
         for path, _ in effects:
@@ -500,7 +516,7 @@ def render(
             args.extend(["-loop", "1", "-framerate", "30", "-i", str(path)])
         video_label, audio_label = append_window_filters(
             filters, output_window,
-            audio_label=("[outa]" if mixing else "[joineda]")
+            audio_label=("[outa]" if mixing or master_filter else "[joineda]")
             if has_audio or effects else None,
         )
         args.extend(["-filter_complex", ";".join(filters), "-map", video_label])
@@ -538,10 +554,16 @@ def render(
         else:
             args = make_args(staged_output)
             _run(args, timeout_s=300 if output_window else 1200)
+        verified_report = None
+        if diagnostics is not None and (audio_report is not None or master["enabled"] or any(manual_gains)):
+            verified_report = measure_render(staged_output, has_audio, diagnostics, render_ffmpeg)
         if output.exists() and not overwrite:
             # Another process may have written the destination during rendering.
             raise MediaError(f"output appeared during rendering: {output}")
         staged_output.replace(output)
+        if audio_report is not None and verified_report is not None:
+            audio_report.clear()
+            audio_report.update(verified_report)
     return args
 
 

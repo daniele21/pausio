@@ -22,3 +22,9 @@ There is **no npm installation, bundler or framework dependency**.
   backed by `studio_library.py` and the same `ProjectTape`/`media.render` engine.
   Browsing selection is ephemeral; clip edits are typed v11 events and all
   authoritative timeline state comes from the server. No framework/dependency.
+
+
+- `library_audio_ui.js`: focused inspector for the independent v11 session
+  workbench (not the single-source live audio player). It receives the
+  existing library command dispatcher and current canonical project;
+  browser form drafts are ephemeral, actual render audio is from FFmpeg.

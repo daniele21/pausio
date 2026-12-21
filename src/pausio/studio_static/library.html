@@ -4,6 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
   <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css">
+  <script defer src="/library_audio_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
 <body class="library-page">
@@ -58,7 +59,7 @@
           <a id="project-download" class="button button-outline" download>Esporta progetto v11</a>
           <label for="project-upload" class="button button-outline library-upload-label">Importa progetto v11</label><input id="project-upload" class="library-file-input" type="file" accept=".json">
         </div>
-        <p class="muted library-limit">Montaggio di base: tagli, ordine e audio originale. Effetti e sottotitoli v10 non sono ancora disponibili qui.</p>
+        <p class="muted library-limit">Montaggio multi-take con mastering audio opzionale. Effetti e sottotitoli v10 non sono ancora disponibili qui.</p>
       </section>
     </div>
     <section class="library-panel library-observations" aria-labelledby="observations-title">
@@ -87,6 +88,20 @@
         <p class="muted">Sostituisce le clip della variante attiva in un unico passaggio annullabile. Non conferma né esporta il video.</p>
         <div class="library-inline"><button id="apply-proposal" class="button button-primary">Applica alla timeline</button><button id="cancel-proposal" class="button button-outline">Scarta</button></div>
       </div>
+    </section>
+    <section id="library-master" class="library-panel library-master" aria-labelledby="master-title" hidden>
+      <div class="library-section-head"><h2 id="master-title">Mastering audio della variante</h2><span id="master-state" class="library-chip"></span></div>
+      <form id="master-config" class="library-master-form">
+        <label class="library-check"><input id="master-enabled" type="checkbox"> Attiva mastering</label>
+        <label class="library-check"><input id="master-level" type="checkbox"> Uniforma il volume delle clip</label>
+        <label for="master-lufs">Loudness target (LUFS)<input id="master-lufs" type="number" min="-24" max="-12" step="1" required></label>
+        <label for="master-peak">Picco massimo (dBTP)<select id="master-peak"><option value="-30">−3,0</option><option value="-25">−2,5</option><option value="-20">−2,0</option><option value="-15">−1,5</option><option value="-10">−1,0</option></select></label>
+        <label for="master-denoise">Riduzione rumore<select id="master-denoise"><option value="off">Disattivata</option><option value="light">Leggera</option></select></label>
+        <button id="master-save" class="button button-outline" type="submit">Salva impostazioni audio</button>
+      </form>
+      <p class="muted">Preset social: −16 LUFS e −1,5 dBTP, non un requisito delle piattaforme. Applica la riduzione del rumore solo dopo aver ascoltato: non separa le voci e non recupera una registrazione distorta. Il gain manuale nella timeline si somma alla correzione automatica.</p>
+      <div id="master-reports" class="library-observation-grid" aria-live="polite"></div>
+      <p id="master-empty" class="muted">Genera un’anteprima dagli originali per ascoltare e misurare il risultato reale.</p>
     </section>
     <section class="library-panel library-timeline" aria-labelledby="timeline-title">
       <div class="library-section-head"><h2 id="timeline-title">Timeline del montaggio</h2><span id="timeline-duration" class="library-chip">0:00</span></div>
