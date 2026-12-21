@@ -171,3 +171,14 @@ See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); t
 - Remaining: real speech/Apple Silicon audio quality A/B, more advanced noise
   isolation, transition fades, persistent/cancellable jobs and plan cache,
   editorial observation assets, v11 captions/effects, MCP capability proof.
+
+### Multi-take increment 6 (implemented)
+
+- User-selected original-clock evidence windows and independent visual,
+  audio, silent-motion and cached transcript choices; reduced real JPEG,
+  PCM WAV, H.264 clips with technical provenance, failure statuses and
+  explicit local review/download. One private bounded ephemeral package,
+  existing file-based A/B proposal import and human export approval.
+- Remaining: real client attachment/capability pilot (no claim of native
+  ZIP/audio/video support), on-device human speech/camera QA, persistent
+  cancellable queue/resumable transfer, master plan cache and v11 captions.

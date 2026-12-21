@@ -5,6 +5,7 @@
   <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
   <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css">
   <script defer src="/library_audio_ui.js"></script>
+  <script defer src="/library_evidence_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
 <body class="library-page">
@@ -83,6 +84,40 @@
         <button id="download-evidence" class="button button-outline">Scarica dossier</button>
         <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta JSON</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
       </div>
+      <div class="library-divider"></div>
+      <section id="multimodal-evidence" aria-labelledby="multimodal-title">
+        <div class="library-section-head"><h3 id="multimodal-title">Estratti per l’analisi visiva e vocale</h3><span class="library-chip">Solo locale</span></div>
+        <p class="muted">Scegli fino a 6 intervalli da 0,5 a 6 secondi. Confronta posizione, gesti, tono e rumore tramite i file originali ridotti. Pausio non valuta semanticamente i take.</p>
+        <form id="evidence-window-form" class="library-evidence-form">
+          <label for="evidence-take">Take<select id="evidence-take" required></select></label>
+          <label for="evidence-start">Inizio (s)<input id="evidence-start" type="number" min="0" step="0.001" required value="0"></label>
+          <label for="evidence-end">Fine (s)<input id="evidence-end" type="number" min="0" step="0.001" required value="6"></label>
+          <button id="evidence-add" class="button button-outline" type="submit">+ Intervallo</button>
+          <button id="evidence-sample" class="button button-outline" type="button">Campiona inizio, centro, fine</button>
+          <button id="evidence-monitor" class="button button-outline" type="button">Usa intervallo del monitor</button>
+        </form>
+        <div id="evidence-windows" class="library-evidence-windows"></div>
+        <fieldset class="library-evidence-consent">
+          <legend>Contenuti da includere</legend>
+          <label class="library-check"><input id="evidence-frames" type="checkbox"> 3 fotogrammi JPEG per intervallo</label>
+          <label class="library-check"><input id="evidence-audio" type="checkbox"> Audio originale WAV mono</label>
+          <label class="library-check"><input id="evidence-motion" type="checkbox"> Video leggero senza audio</label>
+          <label class="library-check"><input id="evidence-transcript" type="checkbox"> Trascrizioni private dei take selezionati</label>
+        </fieldset>
+        <p class="muted">I nomi, hash, misure e revisioni dei montaggi fanno parte del dossier. Le trascrizioni, se incluse, riguardano il take intero. Nessun caricamento automatico. Controlla gli estratti per persone o informazioni private prima di allegarli a una chat.</p>
+        <div class="library-inline"><button id="evidence-generate" class="button button-primary">Prepara estratti locali</button><span id="evidence-count" class="muted"></span></div>
+        <div id="evidence-pack-review" class="library-observation-detail" hidden>
+          <div class="library-section-head"><h3>Pacchetto da rivedere</h3><span id="evidence-pack-size" class="library-chip"></span></div>
+          <p class="muted">Disponibile nel processo per 15 minuti. Scarica ZIP o JSON e singoli file; se la chat non legge ZIP, estraili e allega solo quelli necessari. Il dossier usa le revisioni al momento della generazione: rigeneralo dopo modifiche ai montaggi.</p>
+          <div class="library-inline">
+            <button id="evidence-download-zip" class="button button-outline">Scarica ZIP</button>
+            <button id="evidence-download-manifest" class="button button-outline">Scarica JSON</button>
+            <button id="evidence-discard" class="button button-outline">Elimina pacchetto temporaneo</button>
+          </div>
+          <div id="evidence-pack-files" class="library-evidence-results" aria-live="polite"></div>
+        </div>
+      </section>
+      <div class="library-divider"></div>
       <div id="proposal-review" hidden class="library-observation-detail">
         <h3>Verifica la proposta</h3><div id="proposal-summary"></div>
         <p class="muted">Sostituisce le clip della variante attiva in un unico passaggio annullabile. Non conferma né esporta il video.</p>

@@ -28,3 +28,9 @@ There is **no npm installation, bundler or framework dependency**.
   workbench (not the single-source live audio player). It receives the
   existing library command dispatcher and current canonical project;
   browser form drafts are ephemeral, actual render audio is from FFmpeg.
+
+- `library_evidence_ui.js`: focused ephemeral interval/consent selection,
+  local package review and bounded download lifecycle. No separate timeline
+  state, no chat networking, no automatic action on a montage. Revoke local
+  playback URLs on discard/replacement/session switch. Requests use the
+  existing same-origin Studio transport.

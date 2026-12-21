@@ -80,3 +80,24 @@
 .library-clip-gain label { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .library-clip-gain input { width:76px; }
 .library-master details { overflow-wrap:anywhere; }
+.library-evidence-form { display:grid; grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(0,.6fr)) auto; align-items:end; gap:9px; margin:12px 0; }
+.library-evidence-form label { display:grid; gap:5px; min-width:0; }
+.library-evidence-form input,.library-evidence-form select { width:100%; min-width:0; }
+.library-evidence-form #evidence-sample,.library-evidence-form #evidence-monitor { grid-column:span 2; }
+.library-evidence-windows { display:grid; gap:6px; margin:10px 0; }
+.library-evidence-window { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px; border:1px solid var(--border); border-radius:7px; }
+.library-evidence-window .library-filename { flex:1 1 130px; min-width:0; }
+.library-evidence-consent { min-width:0; border:1px solid var(--border); border-radius:8px; padding:9px 12px; display:flex; flex-wrap:wrap; gap:8px 20px; }
+.library-evidence-consent legend { color:var(--ink-secondary); font-size:12px; font-weight:650; }
+.library-evidence-results { display:grid; gap:10px; margin-top:12px; }
+.library-evidence-results h4 { margin:0; font-size:14px; }
+.library-evidence-media-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:8px; }
+.library-evidence-media { display:grid; align-content:start; gap:6px; min-width:0; border:1px solid var(--border); background:var(--surface); padding:8px; border-radius:7px; }
+.library-evidence-media p { margin:0; font-size:12px; }
+.library-evidence-preview img,.library-evidence-preview video { display:block; width:100%; max-height:240px; object-fit:contain; background:var(--canvas); border-radius:4px; }
+.library-evidence-preview audio { width:100%; max-width:100%; }
+@media(max-width:650px) {
+  .library-evidence-form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .library-evidence-form label:first-child,.library-evidence-form #evidence-add { grid-column:1/-1; }
+  .library-evidence-form #evidence-sample,.library-evidence-form #evidence-monitor { grid-column:1/-1; }
+}

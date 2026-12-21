@@ -6,7 +6,7 @@ Studio, SQLite serializes costly writers across other local Studio/CLI processes
 from __future__ import annotations
 
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import math
@@ -15,10 +15,12 @@ from pathlib import Path
 import re
 import sqlite3
 import threading
+import time
 import tempfile
 import uuid
 
 from pausio.domain import Interval
+from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_windows
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, probe, render
 from pausio.local_asr import LocalASRError, validate_asr_settings
@@ -37,6 +39,9 @@ class SessionStudio:
         self.verified = OrderedDict()
         self.job = {"status": "idle", "kind": None, "done": 0, "total": 0, "error": None}
         self.worker: threading.Thread | None = None
+        self.pack: EvidencePack | None = None
+        self.pack_timer: threading.Timer | None = None
+        self.closed = False
 
     def library(self):
         return MediaLibrary(self.directory)
@@ -44,6 +49,8 @@ class SessionStudio:
     @contextmanager
     def mutation(self):
         with self.lock:
+            if self.closed:
+                raise LibraryError("Studio chiuso.")
             if self.job["status"] == "running":
                 raise LibraryError("Operazione in corso; attendi il completamento.")
             yield
@@ -104,7 +111,8 @@ class SessionStudio:
     def state(self, session=None, variant=None):
         with self.library() as lib:
             result = {"sessions": lib.list_sessions(), "takes": [], "variants": [], "project": None,
-                      "max_asset_bytes": lib.max_asset_bytes, "job": dict(self.job)}
+                      "max_asset_bytes": lib.max_asset_bytes, "job": dict(self.job),
+                      "evidence_pack": self.pack_summary(session)}
             if session:
                 result["takes"] = lib.list_media(session)
                 result["variants"] = [r["variant"] for r in lib.db.execute(
@@ -276,12 +284,12 @@ class SessionStudio:
                 return lib.transcript(session, asset, cache_key)
             raise LibraryError("Tipo di osservazione sconosciuto.")
 
-    def evidence(self, body):
+    def evidence(self, body, *, _lib=None):
         self._keys(body, ("session", "assets", "include_transcripts"))
         session = body["session"]
         if type(body["include_transcripts"]) is not bool:
             raise LibraryError("Consenso trascrizioni non valido.")
-        with self.library() as lib:
+        with (self.library() if _lib is None else nullcontext(_lib)) as lib:
             self._assets(lib, session, body["assets"])
             takes = []
             total = 0
@@ -316,6 +324,65 @@ class SessionStudio:
                     "Use original source milliseconds; 1–24 clips, minimum 100 ms each, max total 600000 ms. "
                     "Do not invent timestamps. Human review and separate export approval required."}
 
+    def _drop_pack(self):
+        if self.pack_timer is not None:
+            self.pack_timer.cancel()
+            self.pack_timer = None
+        self.pack = None
+
+    def close(self):
+        # Server shutdown revokes packaged private media even if a daemon
+        # observation job is still finishing in this process.
+        with self.lock:
+            self.closed = True
+            self._drop_pack()
+
+    def _publish_pack(self, pack):
+        with self.lock:
+            if self.closed:
+                return
+            self._drop_pack()
+            self.pack = pack
+
+            # Avoid retaining the package in the timer closure after discard.
+            token = pack.token
+            def expire_token():
+                with self.lock:
+                    if self.pack is not None and self.pack.token == token:
+                        self._drop_pack()
+            self.pack_timer = threading.Timer(PACK_TTL_S, expire_token)
+            self.pack_timer.daemon = True
+            self.pack_timer.start()
+
+    def pack_summary(self, session):
+        with self.lock:
+            if self.pack is not None and time.monotonic() >= self.pack.expires_at:
+                self._drop_pack()
+            p = self.pack
+            if p is None or session != p.session:
+                return None
+            return {"token": p.token, "bytes": len(p.archive), "samples": len(p.manifest["samples"]),
+                    "files": len(p.files)-1, "expires_in_s": max(0, int(p.expires_at-time.monotonic()))}
+
+    def pack_file(self, session, token, file):
+        with self.lock:
+            p = self.pack
+            if (self.pack_summary(session) is None or p.token != token):
+                raise LibraryError("Pacchetto scaduto o non disponibile; rigenera gli estratti.")
+            if file == "pausio-evidence.zip":
+                return "application/zip", p.archive
+            if file not in p.files:
+                raise LibraryError("File di osservazione non disponibile.")
+            return p.files[file]
+
+    def discard_pack(self, body):
+        self._keys(body, ("session", "token"))
+        with self.mutation():
+            if self.pack_summary(body["session"]) is None or self.pack.token != body["token"]:
+                raise LibraryError("Pacchetto non disponibile.")
+            self._drop_pack()
+        return {"discarded": True}
+
     def proposal(self, body, *, apply=False):
         self._keys(body, ("format", "schema_version", "session", "variant", "expected_revision", "clips"))
         if body["format"] != "pausio.montage-proposal" or type(body["schema_version"]) is not int or body["schema_version"] != 1:
@@ -342,6 +409,8 @@ class SessionStudio:
 
     def start_job(self, body):
         with self.mutation(), self.library() as lib:
+            if not isinstance(body, dict):
+                raise LibraryError("Job non valido.")
             kind = body.get("kind")
             if kind == "proxy":
                 self._keys(body, ("kind", "session", "assets", "profile"))
@@ -360,6 +429,12 @@ class SessionStudio:
                 if kind == "transcript":
                     validate_asr_settings({"model": body["model"], "language": body["language"], "allow_model_download": False})
                 total = len(body["assets"])
+            elif kind == "evidence-pack":
+                self._keys(body, ("kind", "session", "windows", "modalities", "include_transcripts"))
+                validate_windows(lib, body["session"], body["windows"], body["modalities"], body["include_transcripts"])
+                total = len(body["windows"])
+                self._drop_pack()
+                body = {**body, "token": uuid.uuid4().hex}
             elif kind in {"preview", "export"}:
                 self._keys(body, ("kind", "session", "variant", "revision"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -397,6 +472,20 @@ class SessionStudio:
                         self.job = {**self.job, "done": self.job["done"]+1,
                                     "failed": self.job["failed"] + int(item["status"] == "error"),
                                     "results": self.job["results"] + [item]}
+                elif kind == "evidence-pack":
+                    with lib._write():
+                        validate_windows(lib, session, body["windows"], body["modalities"], body["include_transcripts"])
+                        assets = list(dict.fromkeys(w["asset_id"] for w in body["windows"]))
+                        dossier = self.evidence({"session": session, "assets": assets,
+                                                "include_transcripts": body["include_transcripts"]}, _lib=lib)
+
+                        def progress(asset, partial, index):
+                            self.job = {**self.job, "done": index,
+                                        "failed": self.job["failed"] + int(partial)}
+
+                        pack = build_pack(lib, session, body["token"], body["windows"],
+                                          body["modalities"], dossier, progress)
+                    self._publish_pack(pack)
                 else:
                     variant = body["variant"]
                     # Holds the library writer lease; another Studio/CLI may read,

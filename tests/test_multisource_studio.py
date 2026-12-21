@@ -187,6 +187,117 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertTrue(lib.original('shoot',a).is_file())
         self.post('clear-proxies',{'confirm':True});self.assertTrue(all(not t['derived'] for t in self.state()['takes']))
 
+    def test_multimodal_pack_consent_samples_and_discard(self):
+        import wave
+        import zipfile
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        self.post("create",{"session":"other","title":"Other"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        p=self.state()["project"]
+        body={"kind":"evidence-pack","session":"shoot",
+              "windows":[{"asset_id":a,"start_ms":0,"end_ms":1800},
+                         {"asset_id":b,"start_ms":200,"end_ms":1200}],
+              "modalities":{"frames":True,"audio":True,"motion":True},"include_transcripts":False}
+        for bad in [{**body,"modalities":{"frames":False,"audio":False,"motion":False}},
+                    {**body,"modalities":{"frames":1,"audio":True,"motion":False}},
+                    {**body,"include_transcripts":"true"},{**body,"session":"other"},
+                    {**body,"windows":[body["windows"][0]]*7},
+                    {**body,"windows":[body["windows"][0]]*2},
+                    {**body,"windows":[{"asset_id":a,"start_ms":False,"end_ms":800}]},
+                    {**body,"windows":[{"asset_id":a,"start_ms":0,"end_ms":999999}]},
+                    {**body,"windows":[{"asset_id":a,"start_ms":0,"end_ms":200}]},
+                    {**body,"file":"/etc/passwd"}]:
+            self.post("job",bad,400)
+        self.assertIsNone(self.state()["evidence_pack"])
+        self.assertEqual(self.req("POST","/api/library/job",body,{"Origin":"https://evil.test"})[0],400)
+        from pausio.evidence_pack import build_pack
+        ready,release=threading.Event(),threading.Event()
+        def paused(*args,**kwargs):
+            ready.set()
+            if not release.wait(10):raise RuntimeError("test release timeout")
+            return build_pack(*args,**kwargs)
+        with patch("pausio.studio_library.build_pack",side_effect=paused):
+            self.post("job",body,202)
+            try:
+                self.assertTrue(ready.wait(5))
+                self.post("job",body,409)
+                self.assertIsNone(self.state()["evidence_pack"])
+            finally:release.set()
+            state=self.wait_job()
+        self.assertEqual(state["job"]["failed"],1)
+        self.assertEqual(state["project"],p)
+        pack=state["evidence_pack"];self.assertIsNotNone(pack)
+        query={"session":"shoot","token":pack["token"],"file":"pausio-evidence.zip"}
+        url="/api/library/evidence-pack?"+urlencode(query)
+        self.assertEqual(self.req("GET",url,headers={"X-Pausio-Client":""})[0],403)
+        self.assertEqual(self.req("GET",url,headers={"Sec-Fetch-Site":"cross-site"})[0],403)
+        self.assertEqual(self.req("GET",url,headers={"Host":"evil.test"})[0],403)
+        for override in [{"session":"other"},{"token":"0"*32},{"file":"../pausio-evidence.json"}]:
+            self.assertEqual(self.req("GET","/api/library/evidence-pack?"+urlencode({**query,**override}))[0],400)
+        status,raw,headers=self.req("GET",url)
+        self.assertEqual(status,200);self.assertEqual(len(raw),pack["bytes"])
+        self.assertLess(len(raw),12*1024**2);self.assertIn("attachment",headers["Content-Disposition"])
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            doc=json.loads(z.read("pausio-evidence.json"))
+            self.assertEqual(doc["format"],"pausio.multimodal-evidence")
+            self.assertEqual(doc["timebase"],"original-source-ms")
+            self.assertFalse(doc["transcripts_included"])
+            self.assertEqual(doc["variants"],[{"variant":"angle-a","expected_revision":p["revision"]}])
+            self.assertEqual(len(doc["samples"]),2)
+            self.assertEqual(set(z.namelist()),{"pausio-evidence.json"}|{f["file"] for s in doc["samples"] for f in s["files"]})
+            self.assertEqual(doc["samples"][1]["unavailable"],[{"kind":"audio","reason":"no-audio-track"}])
+            self.assertFalse(doc["samples"][0]["unavailable"])
+            for sample in doc["samples"]:
+                for f in sample["files"]:
+                    content=z.read(f["file"])
+                    self.assertEqual(hashlib.sha256(content).hexdigest(),f["sha256"])
+                    self.assertEqual(len(content),f["bytes"])
+                    status,member,h=self.req("GET","/api/library/evidence-pack?"+urlencode({**query,"file":f["file"]}))
+                    self.assertEqual((status,member,h["Content-Type"]),(200,content,f["mime"]))
+                    if f["kind"]=="audio":
+                        with wave.open(io.BytesIO(content),"rb") as wav:
+                            self.assertEqual((wav.getframerate(),wav.getnchannels()),(16000,1))
+                            self.assertLess(abs(wav.getnframes()/16-1800),50)
+                    elif f["kind"]=="motion":
+                        target=self.root/f["file"];target.write_bytes(content)
+                        info=probe(target)
+                        self.assertFalse(info.has_audio);self.assertLessEqual(info.width,360);self.assertLessEqual(info.height,640)
+                        self.assertGreater(f["decoded_frames"],0);self.assertFalse(f["audio"])
+                        self.assertLess(abs(info.duration_ms-(sample["end_ms"]-sample["start_ms"])),150)
+            # Actual first/last visual sample crosses the known red/yellow transition.
+            a_frames=[f for f in doc["samples"][0]["files"] if f["kind"]=="frame"]
+            rgbs=[]
+            for f in (a_frames[0],a_frames[-1]):
+                pixel=subprocess.check_output(["ffmpeg","-v","error","-f","image2pipe","-i","pipe:0","-frames:v","1","-vf","scale=1:1","-f","rawvideo","-pix_fmt","rgb24","pipe:1"],input=z.read(f["file"]),timeout=20)
+                rgbs.append(tuple(pixel[:3]))
+            self.assertGreater(rgbs[0][0],160);self.assertLess(rgbs[0][1],80);self.assertGreater(rgbs[1][1],160)
+            self.assertNotIn(str(self.root),json.dumps(doc))
+        self.assertEqual(hashlib.sha256(self.a.read_bytes()).hexdigest(),a)
+        self.assertEqual(hashlib.sha256(self.b.read_bytes()).hexdigest(),b)
+        self.post("discard-evidence-pack",{"session":"other","token":pack["token"]},400)
+        self.post("discard-evidence-pack",{"session":"shoot","token":pack["token"]})
+        self.assertIsNone(self.state()["evidence_pack"]);self.assertEqual(self.req("GET",url)[0],400)
+        # Consent isolation: frames only must never return audio or moving pixels.
+        self.post("job",{**body,"windows":[body["windows"][0]],"modalities":{"frames":True,"audio":False,"motion":False}},202)
+        second=self.wait_job()["evidence_pack"];self.assertNotEqual(second["token"],pack["token"])
+        status,raw,_=self.req("GET","/api/library/evidence-pack?"+urlencode({**query,"token":second["token"]}))
+        self.assertEqual(status,200)
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            self.assertTrue(all(n.endswith((".jpg",".json")) for n in z.namelist()))
+        from dataclasses import replace
+        service=self.server.library_studio
+        with service.lock:service.pack=replace(service.pack,expires_at=time.monotonic()-1)
+        self.assertIsNone(self.state()["evidence_pack"])
+        # Tampered original cannot be turned into a package (even if same length).
+        with MediaLibrary(self.lib) as lib:
+            source=lib.original("shoot",a);content=source.read_bytes()
+            source.write_bytes(bytes([content[0]^1])+content[1:])
+        self.post("job",{**body,"windows":[body["windows"][0]]},202)
+        service.worker.join(timeout=20)
+        state=self.state();self.assertEqual(state["job"]["status"],"error")
+        self.assertIsNone(state["evidence_pack"]);self.assertEqual(state["project"],p)
+
     def test_observations_and_atomic_proposal(self):
         self.post("create",{"session":"shoot","title":"Shoot"})
         a,b=self.upload(self.a),self.upload(self.b)
@@ -225,6 +336,15 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertNotIn("/private/",json.dumps(evidence))
         self.post("evidence",{**body,"session":"other"},400)
         self.post("evidence",{**body,"include_transcripts":"yes"},400)
+        self.post("job",{"kind":"evidence-pack","session":"shoot",
+                         "windows":[{"asset_id":a,"start_ms":0,"end_ms":600}],
+                         "modalities":{"frames":True,"audio":False,"motion":False},"include_transcripts":True},202)
+        pack=self.wait_job()["evidence_pack"]
+        status,raw,_=self.req("GET","/api/library/evidence-pack?"+urlencode({"session":"shoot","token":pack["token"],"file":"pausio-evidence.json"}))
+        self.assertEqual(status,200)
+        doc=json.loads(raw);self.assertEqual(doc["takes"][0]["transcript"]["data"]["segments"][0]["text"],"Una frase.")
+        self.assertNotIn("/private/",json.dumps(doc))
+        self.post("discard-evidence-pack",{"session":"shoot","token":pack["token"]})
         original=self.command(self.state()["project"],"clip.add",{"asset_id":a,"start_ms":0,"end_ms":300})["project"]
         proposal={"format":"pausio.montage-proposal","schema_version":1,"session":"shoot","variant":"angle-a",
                   "expected_revision":original["revision"],"clips":[{"asset_id":b,"start_ms":100,"end_ms":600},

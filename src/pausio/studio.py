@@ -61,6 +61,7 @@ ASSETS = {
     "/library": ("library.html", "text/html; charset=utf-8"),
     "/library.css": ("library.css", "text/css; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript; charset=utf-8"),
+    "/library_evidence_ui.js": ("library_evidence_ui.js", "text/javascript; charset=utf-8"),
     "/library_audio_ui.js": ("library_audio_ui.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/image_overlay_ui.css": ("image_overlay_ui.css", "text/css; charset=utf-8"),
@@ -1090,6 +1091,10 @@ class StudioServer(ThreadingHTTPServer):
         self._client_slots = threading.BoundedSemaphore(MAX_ACTIVE_CONNECTIONS)
         super().__init__(address, StudioHandler)
 
+    def server_close(self):
+        self.library_studio.close()
+        super().server_close()
+
     def get_request(self):
         # A stalled request must not hold a worker forever. Normal media
         # uploads are streamed; the timeout applies to each socket operation.
@@ -1332,6 +1337,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 return
             elif action == "evidence":
                 result = service.evidence(self._read_json())
+            elif action == "discard-evidence-pack":
+                result = service.discard_pack(self._read_json())
             elif action in {"proposal-validate", "proposal-apply"}:
                 result = service.proposal(self._read_json(), apply=action == "proposal-apply")
             elif action in {"create", "variant", "command", "import-project", "clear-proxies"}:
@@ -1371,6 +1378,16 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self._failed(403, "Client Studio richiesto.")
                     return
                 self._json(200, service.observation(**args))
+            elif action == "evidence-pack" and not headers_only and set(args) == {"session", "token", "file"}:
+                if self.headers.get("X-Pausio-Client") != "studio":
+                    self._failed(403, "Client Studio richiesto.")
+                    return
+                mime, data = service.pack_file(**args)
+                self._headers(200, len(data), mime)
+                # Filename is an exact allowlisted package member or archive.
+                self.send_header("Content-Disposition", f'attachment; filename="{args["file"]}"')
+                self.end_headers()
+                self.wfile.write(data)
             elif action == "project" and not headers_only and set(args) == {"session", "variant"}:
                 data = json.dumps(service.project(**args), ensure_ascii=False, indent=2).encode()
                 self._headers(200, len(data), "application/json; charset=utf-8")

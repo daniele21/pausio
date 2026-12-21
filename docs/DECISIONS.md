@@ -176,3 +176,21 @@ only superseded render artifacts. A failed master never overwrites originals.
 No model/license dependency or remote transfer. Target shortfalls produce
 warnings and never silently grant approval. Real speech and Mac clock/
 naturalness validation remain acceptance gates.
+
+## ADR-021 — Selective file-based multimodal observations
+
+Reuse source-clock frame and audio extraction with local library input
+whitelist and an additional fixed-profile muted motion sample; no second
+editor, semantic model or remote API. Separate modalities require explicit
+selection; observations and cached transcript are read-only and proposals
+retain the existing typed v11/revision/approval contract. Bounds: six
+distinct 0.5–6 s windows, three interior frames each, mono 16 kHz audio
+capped to requested sample count, silent 12 fps H.264, archive ≤12 MiB,
+one local job and one process-memory package expires in 15 minutes.
+Generated names and SHA-256 manifest, no original media, absolute source
+paths, automatic uploads, network protocols, arbitrary filters or archive
+ingestion. Verify original membership/hash before and after preparation;
+report component omissions instead of fabricating observations. Review
+and manually attach compatible individual files or ZIP. The sampled
+timestamps are approximate source seeks, not multicam synchronization;
+actual client and Apple Silicon media review remain gates.

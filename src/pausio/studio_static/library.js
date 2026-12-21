@@ -50,13 +50,13 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(['proxy','audio-qc','transcript'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='import'?'Importazione del take in corso…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
+      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='import'?'Importazione del take in corso…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
-      if (['proxy','audio-qc','transcript'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
+      if (['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
       $('library-progress').hidden=true;
       if (job.status==='error' && lastJob!==job.status) report(job.error||'Elaborazione non riuscita.',true);
-      if (job.status==='done' && lastJob!==job.status) report(job.failed?`Elaborazione terminata: ${job.failed} take non riusciti.`:job.kind==='proxy'?'Proxy pronti.':job.kind==='export'?'Video pronto da scaricare.':'Elaborazione completata.',!!job.failed);
+      if (job.status==='done' && lastJob!==job.status) report(job.failed?`Elaborazione terminata: ${job.failed} ${job.kind==='evidence-pack'?'intervalli con componenti mancanti':'take non riusciti'}.`:job.kind==='proxy'?'Proxy pronti.':job.kind==='export'?'Video pronto da scaricare.':'Elaborazione completata.',!!job.failed);
     }
     lastJob = job.status;
     draw();
@@ -77,6 +77,7 @@
     return perform(async()=> { await post('command',{...scope(),revision,type,payload}); resetAssembly(); },'Montaggio salvato.');
   }
   const audioUI = createLibraryAudioUI({command,element,button,report});
+  const evidenceUI = createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time,seconds,locked,monitor:()=>chosen?{asset_id:chosen.asset_id,start_ms:Math.round(Number($('clip-start').value)*1000),end_ms:Math.round(Number($('clip-end').value)*1000)}:null});
   function chooseTake(take, proxy=null, seek=null) {
     const changed = chosen?.asset_id!==take.asset_id || playerProxy!==proxy;
     chosen=take; playerProxy=proxy;
@@ -237,13 +238,13 @@
     setOptions($('session-picker'),data.sessions.map(s=>[s.id,`${s.title} (${s.take_count})`]),session,'Scegli una sessione');
     $('session-picker').disabled=busy; $('session-title').disabled=busy; $('create-session').querySelector('button').disabled=busy;
     $('session-content').hidden=!session;
-    if(!session)return;
+    if(!session){evidenceUI.draw('',[],null,busy);return;}
     setOptions($('variant-picker'),data.variants.map(v=>[v,v]),variant,'Scegli una variante');
     for(const id of ['variant-picker','variant-name','take-upload','proxy-profile'])$(id).disabled=busy;
     $('create-variant').querySelector('button').disabled=busy;
     const p=data.project; $('project-actions').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
-    drawTakes(); drawTimeline(); drawObservations(); audioUI.draw(p,busy,session+":"+variant);
+    drawTakes(); drawTimeline(); drawObservations(); audioUI.draw(p,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;
     $('add-clip').disabled=busy||!chosen||!p; $('repair-proxy').disabled=busy||!chosen;

@@ -275,3 +275,11 @@ Preview/export measure actual decoded AAC and show source-selection,
 pre-master and final levels; settings are undoable and old v11 projects
 remain unprocessed by default. See
 [the mastering workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-5--multi-take-audio-mastering).
+
+**Multi-take multimodal evidence (increment 6):** select up to six short
+original-clock intervals in Studio, explicitly choose JPEG frames, original
+mono WAV, muted lightweight MP4 motion and optional cached transcripts,
+review locally, download a temporary bounded ZIP/individual files and
+manually attach to a compatible chat. No full-source upload or semantic
+inference in Pausio. The existing per-variant proposal review remains
+mandatory. [Usage and privacy](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-6--multimodal-evidence-package).

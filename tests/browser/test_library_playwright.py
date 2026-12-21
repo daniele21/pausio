@@ -97,12 +97,45 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.locator('#variant-picker').select_option('angle-a');wait_until(page, "() => document.querySelectorAll('.library-clip').length===2")
                     self.assertTrue(page.locator('#master-enabled').is_checked())
                     self.assertEqual(page.locator('#master-lufs').input_value(),'-17')
+                    # Select private content explicitly: no modalities or package by default.
+                    for ident in ('frames','audio','motion','transcript'):
+                        self.assertFalse(page.locator('#evidence-'+ident).is_checked())
+                    self.assertTrue(page.locator('#evidence-generate').is_disabled())
+                    page.locator('#evidence-take').select_option(evidence['takes'][0]['asset_id'])
+                    page.locator('#evidence-sample').click()
+                    page.locator('#evidence-take').select_option(evidence['takes'][1]['asset_id'])
+                    page.locator('#evidence-start').fill('0.200');page.locator('#evidence-end').fill('1.400')
+                    page.locator('#evidence-add').click()
+                    self.assertEqual(page.locator('.library-evidence-window').count(),2)
+                    self.assertTrue(page.locator('#evidence-generate').is_disabled())
+                    for ident in ('frames','audio','motion'):
+                        page.locator('#evidence-'+ident).check()
+                    page.locator('#evidence-generate').click()
+                    wait_until(page,"() => document.querySelectorAll('#evidence-pack-files article').length===2 && !document.querySelector('#evidence-download-zip').disabled",timeout=60000)
+                    for name,selector in [('Mostra Fotogramma','#evidence-pack-files img'),('Mostra Audio originale','#evidence-pack-files audio'),('Mostra Video muto','#evidence-pack-files video')]:
+                        page.get_by_role('button',name=name,exact=False).first.click()
+                        page.locator(selector).first.wait_for(state='visible')
+                    wait_until(page,"() => document.querySelector('#evidence-pack-files img').naturalWidth>0 && document.querySelector('#evidence-pack-files audio').readyState>=1 && document.querySelector('#evidence-pack-files video').readyState>=1",timeout=20000)
+                    with page.expect_download() as downloaded:page.locator('#evidence-download-zip').click()
+                    bundle=root/'evidence.zip';downloaded.value.save_as(bundle)
+                    import zipfile
+                    with zipfile.ZipFile(bundle) as z:
+                        doc=json.loads(z.read('pausio-evidence.json'))
+                        self.assertEqual(len(doc['samples']),2)
+                        self.assertFalse(doc['transcripts_included'])
+                        self.assertEqual(len(z.namelist()),11)
+                    # Pack generation leaves montage, approval and master intact.
+                    self.assertEqual(page.locator('.library-clip').count(),2)
+                    self.assertTrue(page.locator('#master-enabled').is_checked())
                     measurements=[]
                     for w,h in [(1440,900),(1024,768),(768,900),(390,844),(320,700)]:
                         page.set_viewport_size({'width':w,'height':h});page.wait_for_timeout(150)
                         width=page.evaluate('document.documentElement.scrollWidth');measurements.append({'width':w,'height':h,'scrollWidth':width});self.assertLessEqual(width,w+1)
                         page.screenshot(path=str(ARTIFACTS/f'library-{w}.png'),full_page=True)
                     (ARTIFACTS/'library-layout.json').write_text(json.dumps(measurements,indent=2));self.assertEqual(errors,[])
+                    page.locator('#evidence-discard').click()
+                    wait_until(page,"() => document.querySelector('#evidence-pack-review').hidden && !document.querySelector('#evidence-generate').disabled")
+                    self.assertEqual(errors,[])
                     context.close();browser.close()
             finally:
                 if server.library_studio.worker:server.library_studio.worker.join(timeout=30)

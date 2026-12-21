@@ -242,3 +242,54 @@ proxy player is deliberately unprocessed. Local FFmpeg filters are used, not
 an ASR/AI voice quality classifier. No automatic MCP/mastering agent has been
 added. Natural speech quality, long VFR/offset material and Safari/Apple
 Silicon still require manual validation.
+
+## Increment 6 — multimodal evidence package
+
+In **Sessioni multi-take → Confronto delle registrazioni → Estratti per
+l'analisi visiva e vocale**, choose a take and an original-time interval
+(0.5–6 seconds). Add up to six distinct intervals, or use the beginning,
+middle and end sampler (short takes collapse to distinct windows). The
+monitor's selected source interval can prefill the form. There is no
+automatic assumption that separate takes are synchronized or equivalent.
+
+Choose each modality independently; all are unchecked by default:
+
+- **Frames:** three real JPEGs per window at interior 1/6, 1/2, 5/6 source
+  positions, max 540×960 bounding box / 256 KiB each, original framing.
+- **Audio:** original (not mastered) 16 kHz mono PCM WAV, at most six seconds.
+  The decoded sample count is explicitly bounded, including AAC seek rounding.
+  A take without audio is reported as such, not replaced with synthetic silence.
+- **Motion:** muted H.264 MP4, max 360×640 bounding box, 12 fps, ≤512 KiB
+  per window. Reduced motion is useful for gestures, not frame-accurate
+  motion/pacing measurements. Audio is never included in these videos.
+- **Transcripts:** separately opt in to include the full cached transcription
+  of each selected take. No ASR model download or new inference takes place.
+
+After **Prepara estratti locali**, open individual images/audio/video to
+review; then download the ZIP or the JSON and selected individual files.
+The ZIP contains generated safe filenames, asset SHA-256, requested source
+milliseconds, actual byte/digest and decoded audio duration/video frame
+count, explicit component failures, existing QC, optional ASR, and the
+variant revisions captured at preparation. It does not contain originals,
+local paths or a new edit plan. A partially successful extraction is
+identified; all-failed or corrupted originals fail closed. For ChatGPT/
+Claude Chat, manually extract ZIP if needed and attach the JSON plus
+only relevant media to a client that supports them. Ask for the existing
+`pausio.montage-proposal` v1 format for each variant. Pausio validates
+source identity and revision on proposal import; regenerate if revisions
+have changed. Review, apply, preview and approve separately.
+
+Security: a single in-memory package per Studio process (≤12 MiB archive;
+individual bounded files plus the manifest, no durable cache), generated
+as one existing serialized local job with at most six windows, source
+membership and original hash before/after, local-only demuxer/protocol
+whitelist, fixed flags, individual subprocess deadlines and a 240-second
+cooperative preparation deadline checked between operations (large file
+hash or in-flight subprocess may overrun). Only the owning session and
+opaque package token can retrieve exact generated members; same-origin
+guards and Studio header required. No arbitrary path/URL, no extraction
+of untrusted ZIPs, no MCP read/write scope change, no network requests by
+Pausio. Discard explicitly, replace with a new package or let it expire
+after 15 minutes; downloaded files remain under the user's control.
+This is sampling, not whole-video understanding, semantic scoring,
+audio isolation, speaker tracking or proof of chat-client compatibility.
