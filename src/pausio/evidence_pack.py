@@ -12,6 +12,7 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 import time
 import wave
 import zipfile
@@ -75,28 +76,35 @@ def silent_motion(path: Path, start_ms: int, duration_ms: int) -> tuple[bytes, i
             "-vf", "scale=360:640:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1,fps=12",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-threads", "1",
             "-crf", "28", "-maxrate", "450k", "-bufsize", "450k", "-g", "12",
-            "-movflags", "frag_keyframe+empty_moov+default_base_moof",
-            "-fs", str(MAX_VIDEO_BYTES), "-f", "mp4", "pipe:1"]
+            "-movflags", "+faststart",
+            "-fs", str(MAX_VIDEO_BYTES), "-f", "mp4"]
+    # A standard, fast-start MP4 is more interoperable with browser/chat
+    # players than fragmented output with an empty duration in its moov.
+    # Only the reduced, muted sample is staged in a 0700 temporary directory.
     try:
-        result = subprocess.run(args, capture_output=True, timeout=30, check=False)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ObservationError("Estrazione video non riuscita.") from exc
-    data = result.stdout
-    if (result.returncode or not 32 <= len(data) < MAX_VIDEO_BYTES
-            or data[4:8] != b"ftyp" or b"moof" not in data):
-        raise ObservationError("Estratto video non disponibile o troppo grande.")
-    # Inspect the actual container; bounded pipe only, no temporary media.
-    try:
-        checked = subprocess.run([require_binary("ffprobe"), "-v", "error",
-            "-protocol_whitelist", "pipe", "-format_whitelist", "mov", "-i", "pipe:0",
-            "-count_frames", "-show_entries", "stream=codec_type,width,height,nb_read_frames",
-            "-of", "json"], input=data, capture_output=True, timeout=15, check=False)
-        streams = json.loads(checked.stdout)["streams"]
-        video = streams[0]
-        if (checked.returncode or len(streams) != 1 or video["codec_type"] != "video"
-                or not 2 <= video["width"] <= 360 or not 2 <= video["height"] <= 640
-                or not 1 <= int(video["nb_read_frames"]) <= 73):
-            raise ValueError("invalid motion")
+        with tempfile.TemporaryDirectory(prefix="pausio-motion-") as directory:
+            target = Path(directory) / "sample.mp4"
+            result = subprocess.run([*args, str(target)], capture_output=True, timeout=30, check=False)
+            if (result.returncode or not target.is_file() or target.is_symlink()
+                    or not 32 <= target.stat().st_size < MAX_VIDEO_BYTES):
+                raise ObservationError("Estratto video non disponibile o troppo grande.")
+            target.chmod(0o600)
+            data = target.read_bytes()
+            if data[4:8] != b"ftyp" or b"moov" not in data:
+                raise ObservationError("Estratto video non verificabile.")
+            checked = subprocess.run([require_binary("ffprobe"), "-v", "error",
+                "-protocol_whitelist", "file", "-format_whitelist", "mov", "-i", str(target),
+                "-count_frames", "-show_entries", "stream=codec_type,width,height,nb_read_frames,duration",
+                "-of", "json"], capture_output=True, timeout=15, check=False)
+            streams = json.loads(checked.stdout)["streams"]
+            video = streams[0]
+            if (checked.returncode or len(streams) != 1 or video["codec_type"] != "video"
+                    or not 2 <= video["width"] <= 360 or not 2 <= video["height"] <= 640
+                    or not 1 <= int(video["nb_read_frames"]) <= 73
+                    or not 0 < float(video["duration"]) <= duration_ms/1000+0.1):
+                raise ValueError("invalid motion")
+    except ObservationError:
+        raise
     except (OSError, subprocess.TimeoutExpired, ValueError, TypeError, KeyError, IndexError) as exc:
         raise ObservationError("Estratto video non verificabile.") from exc
     return data, int(video["nb_read_frames"])

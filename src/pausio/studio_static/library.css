@@ -88,6 +88,7 @@
 .library-evidence-window { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px; border:1px solid var(--border); border-radius:7px; }
 .library-evidence-window .library-filename { flex:1 1 130px; min-width:0; }
 .library-evidence-consent { min-width:0; border:1px solid var(--border); border-radius:8px; padding:9px 12px; display:flex; flex-wrap:wrap; gap:8px 20px; }
+.library-evidence-consent .library-check { flex-wrap:nowrap; min-width:0; }
 .library-evidence-consent legend { color:var(--ink-secondary); font-size:12px; font-weight:650; }
 .library-evidence-results { display:grid; gap:10px; margin-top:12px; }
 .library-evidence-results h4 { margin:0; font-size:14px; }

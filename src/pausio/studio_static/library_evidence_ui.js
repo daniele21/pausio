@@ -61,7 +61,7 @@ function createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time
         if(n!==generation)return;
         media=element('img');media.alt='Fotogramma sorgente '+time(file.requested_ms);media.src=data;
       }else {
-        media=element(file.kind==='audio'?'audio':'video');media.controls=true;media.preload='metadata';
+        media=element(file.kind==='audio'?'audio':'video');media.controls=true;media.preload='auto';
         if(file.kind==='motion'){media.muted=true;media.playsInline=true;}
         const url=URL.createObjectURL(blob);urls.push(url);media.src=url;
       }

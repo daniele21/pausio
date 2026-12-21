@@ -259,7 +259,7 @@ Choose each modality independently; all are unchecked by default:
 - **Audio:** original (not mastered) 16 kHz mono PCM WAV, at most six seconds.
   The decoded sample count is explicitly bounded, including AAC seek rounding.
   A take without audio is reported as such, not replaced with synthetic silence.
-- **Motion:** muted H.264 MP4, max 360×640 bounding box, 12 fps, ≤512 KiB
+- **Motion:** muted fast-start standard H.264 MP4, max 360×640 bounding box, 12 fps, ≤512 KiB
   per window. Reduced motion is useful for gestures, not frame-accurate
   motion/pacing measurements. Audio is never included in these videos.
 - **Transcripts:** separately opt in to include the full cached transcription
@@ -280,7 +280,8 @@ source identity and revision on proposal import; regenerate if revisions
 have changed. Review, apply, preview and approve separately.
 
 Security: a single in-memory package per Studio process (≤12 MiB archive;
-individual bounded files plus the manifest, no durable cache), generated
+individual bounded files plus the manifest, no durable cache; muted MP4
+uses a short-lived private staging directory removed on success/failure), generated
 as one existing serialized local job with at most six windows, source
 membership and original hash before/after, local-only demuxer/protocol
 whitelist, fixed flags, individual subprocess deadlines and a 240-second

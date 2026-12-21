@@ -1,6 +1,6 @@
 """Real session UI: multi-upload, proxy playback, edits, preview and download."""
 from __future__ import annotations
-import json, os, subprocess, tempfile, threading, time, unittest
+import json, math, os, subprocess, tempfile, threading, time, unittest
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from pausio.studio import StudioWorkspace, create_server
@@ -116,6 +116,14 @@ class SessionWorkbenchAudit(unittest.TestCase):
                         page.get_by_role('button',name=name,exact=False).first.click()
                         page.locator(selector).first.wait_for(state='visible')
                     wait_until(page,"() => document.querySelector('#evidence-pack-files img').naturalWidth>0 && document.querySelector('#evidence-pack-files audio').readyState>=1 && document.querySelector('#evidence-pack-files video').readyState>=1",timeout=20000)
+                    # A recognized container is not enough: advance each actual
+                    # local media clock and pause before capturing screenshots.
+                    for selector in ('#evidence-pack-files audio','#evidence-pack-files video'):
+                        media=page.locator(selector).first
+                        media.evaluate("el => el.play()")
+                        wait_until(page,f"() => document.querySelector('{selector}').currentTime>0.15",timeout=12000)
+                        media.evaluate("el => el.pause()")
+                        duration=media.evaluate("el => el.duration");self.assertTrue(math.isfinite(duration));self.assertGreater(duration,0)
                     with page.expect_download() as downloaded:page.locator('#evidence-download-zip').click()
                     bundle=root/'evidence.zip';downloaded.value.save_as(bundle)
                     import zipfile
