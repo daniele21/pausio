@@ -19,6 +19,8 @@ import time
 import tempfile
 import uuid
 
+from pausio import library_jobs as batches
+from pausio.library_sharing import PackSharing
 from pausio.domain import Interval
 from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_windows
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
@@ -41,7 +43,9 @@ class SessionStudio:
         self.worker: threading.Thread | None = None
         self.pack: EvidencePack | None = None
         self.pack_timer: threading.Timer | None = None
+        self.sharing = PackSharing()
         self.closed = False
+        self.stop_batch = threading.Event()
 
     def library(self):
         return MediaLibrary(self.directory)
@@ -102,7 +106,7 @@ class SessionStudio:
 
     @staticmethod
     def _artifact(lib, session, variant, tape, kind):
-        if kind not in {"preview", "export"}:
+        if kind not in {"preview", "review", "export"}:
             raise LibraryError("Tipo di render non valido.")
         directory = _private_directory(_private_directory(_private_directory(lib.root / "assemblies") / _id(session)) / _id(variant))
         digest = hashlib.sha256(json.dumps(tape.as_dict(), sort_keys=True).encode()).hexdigest()
@@ -114,6 +118,7 @@ class SessionStudio:
                       "max_asset_bytes": lib.max_asset_bytes, "job": dict(self.job),
                       "evidence_pack": self.pack_summary(session)}
             if session:
+                result["batch"] = batches.summary(lib, session)
                 result["takes"] = lib.list_media(session)
                 result["variants"] = [r["variant"] for r in lib.db.execute(
                     "SELECT variant FROM assemblies WHERE session_id=? ORDER BY variant", (session,))]
@@ -126,6 +131,7 @@ class SessionStudio:
                                          "audio_master": tape.view.multi_audio,
                                          "preview_audio": self._audio_report(lib, session, variant, tape, "preview"),
                                          "export_audio": self._audio_report(lib, session, variant, tape, "export"),
+                                         "review_ready": self._ready(lib, session, variant, tape, "review"),
                                          "preview_ready": self._ready(lib, session, variant, tape, "preview"),
                                          "export_ready": self._ready(lib, session, variant, tape, "export")}
             return result
@@ -324,7 +330,14 @@ class SessionStudio:
                     "Use original source milliseconds; 1–24 clips, minimum 100 ms each, max total 600000 ms. "
                     "Do not invent timestamps. Human review and separate export approval required."}
 
+    def share_pack(self, body):
+        with self.lock:
+            if self.pack_summary(body.get("session")) is None or self.pack.token != body.get("token"):
+                raise LibraryError("Pacchetto scaduto.")
+            return self.sharing.grant(body)
+
     def _drop_pack(self):
+        self.sharing.revoke()
         if self.pack_timer is not None:
             self.pack_timer.cancel()
             self.pack_timer = None
@@ -334,6 +347,7 @@ class SessionStudio:
         # Server shutdown revokes packaged private media even if a daemon
         # observation job is still finishing in this process.
         with self.lock:
+            self.stop_batch.set()
             self.closed = True
             self._drop_pack()
 
@@ -361,7 +375,7 @@ class SessionStudio:
             p = self.pack
             if p is None or session != p.session:
                 return None
-            return {"token": p.token, "bytes": len(p.archive), "samples": len(p.manifest["samples"]),
+            return {"token": p.token, "permissions":list(self.sharing.permissions), "bytes": len(p.archive), "samples": len(p.manifest["samples"]),
                     "files": len(p.files)-1, "expires_in_s": max(0, int(p.expires_at-time.monotonic()))}
 
     def pack_file(self, session, token, file):
@@ -407,7 +421,37 @@ class SessionStudio:
             return {"session": session, "variant": variant, "expected_revision": tape.revision,
                     "clips": multi_output_clips(proposed), "applied": apply}
 
-    def start_job(self, body):
+    def batch_action(self, action, body):
+        self._keys(body, ("session", "id"))
+        session, ident = body["session"], body["id"]
+        if not isinstance(ident, str) or not re.fullmatch("[a-f0-9]{32}", ident):
+            raise LibraryError("Identificativo coda non valido.")
+        with self.lock, self.library() as lib:
+            if action == "cancel-batch":
+                if (self.job.get("id") != ident or self.job.get("session") != session
+                        or self.job["status"] != "running"):
+                    raise LibraryError("Coda non attiva in questo Studio.")
+                self.stop_batch.set()
+                return {"stopping": True}
+            record = batches.read(lib, session)
+            if not record or record["id"] != ident:
+                raise LibraryError("Versione della coda superata.")
+            if action == "resume-batch":
+                return self.start_job(record["request"], resume_id=ident)
+            if action == "discard-batch":
+                with batches.lease(lib, session), lib._write():
+                    if batches.read(lib, session) != record:
+                        raise LibraryError("Versione della coda superata.")
+                    lib.db.execute("DELETE FROM take_batches WHERE session_id=?", (session,))
+                return {"discarded": True}
+            raise LibraryError("Azione non valida.")
+
+    def batch_status(self):
+        with self.lock:
+            return {k: self.job[k] for k in ("kind","status","done","total","failed","reused")
+                    if k in self.job} if self.job.get("id") else {"status":"idle"}
+
+    def start_job(self, body, *, resume_id=None):
         with self.mutation(), self.library() as lib:
             if not isinstance(body, dict):
                 raise LibraryError("Job non valido.")
@@ -435,7 +479,7 @@ class SessionStudio:
                 total = len(body["windows"])
                 self._drop_pack()
                 body = {**body, "token": uuid.uuid4().hex}
-            elif kind in {"preview", "export"}:
+            elif kind in {"preview", "review", "export"}:
                 self._keys(body, ("kind", "session", "variant", "revision"))
                 tape = self._tape(lib, body["session"], body["variant"])
                 if type(body["revision"]) is not int or tape.revision != body["revision"]:
@@ -446,33 +490,70 @@ class SessionStudio:
             else:
                 raise LibraryError("Job non valido.")
             self.job = {"status": "running", "kind": kind, "done": 0, "total": total, "error": None, "results": [], "failed": 0, "session": body["session"]}
-            self.worker = threading.Thread(target=self._run_job, args=(dict(body),), daemon=True)
-            self.worker.start()
+            if kind in ("proxy", "audio-qc", "transcript"):
+                guard = batches.lease(lib, body["session"])
+                try:
+                    guard.__enter__()
+                    record = batches.begin(lib, body, resume_id)
+                    self.job.update(id=record["id"], reused=0)
+                    self.stop_batch.clear()
+                    self.worker = threading.Thread(target=self._run_batch, args=(record, guard), daemon=True)
+                    self.worker.start()
+                except BaseException:
+                    guard.__exit__(None, None, None)
+                    self.job = {"status":"idle","kind":None,"total":0,"done":0,"error":None}
+                    raise
+            else:
+                self.worker = threading.Thread(target=self._run_job, args=(dict(body),), daemon=True)
+                self.worker.start()
         return dict(self.job)
+
+    def _run_batch(self, record, guard):
+        body = record["request"]
+        kind, session = body["kind"], body["session"]
+        status, error = "error", "Coda interrotta. Verifica lo spazio e riprova."
+        try:
+            with self.library() as lib:
+                for asset in body["assets"]:
+                    if self.stop_batch.is_set():
+                        break
+                    try:
+                        if kind == "proxy":
+                            result = lib.prepare_proxy(session, asset, body["profile"])
+                        elif kind == "audio-qc":
+                            result = lib.prepare_audio_qc(session, asset)
+                        else:
+                            result = lib.prepare_transcript(session, asset, model=body["model"], language=body["language"])
+                        item = {"asset_id":asset, "cache_key":result["cache_key"], "status":"done"}
+                        record["reused"] += int(result["reused"])
+                    except Exception as exc:
+                        message = ("ASR MLX locale non disponibile: verifica Apple Silicon, dipendenze e pesi già scaricati."
+                                   if isinstance(exc, LocalASRError) else str(exc)[:180] if isinstance(exc, LibraryError)
+                                   else "Elaborazione del take non riuscita.")
+                        item = {"asset_id":asset, "status":"error", "error":message}
+                        record["failed"] += 1
+                    record["done"] += 1
+                    batches.save(lib, record)
+                    self.job = {**self.job, "done":record["done"], "failed":record["failed"],
+                                "reused":record["reused"], "results":self.job["results"]+[item]}
+                outcome = "partial" if record["failed"] else "done"
+                if record["done"] < len(body["assets"]):
+                    outcome = "interrupted" if self.closed else "cancelled"
+                record["status"] = outcome
+                batches.save(lib, record)
+                status, error = ("done" if outcome == "partial" else outcome), None
+        except Exception:
+            status = "error"
+        finally:
+            with self.lock:
+                guard.__exit__(None, None, None)
+                self.job = {**self.job, "status":status, "error":error}
 
     def _run_job(self, body):
         kind, session = body["kind"], body["session"]
         try:
             with self.library() as lib:
-                if kind == "proxy":
-                    for asset in body["assets"]:
-                        lib.prepare_proxy(session, asset, body["profile"])
-                        self.job = {**self.job, "done": self.job["done"]+1}
-                elif kind in {"audio-qc", "transcript"}:
-                    for asset in body["assets"]:
-                        try:
-                            result = (lib.prepare_audio_qc(session, asset) if kind == "audio-qc" else
-                                      lib.prepare_transcript(session, asset, model=body["model"], language=body["language"]))
-                            item = {"asset_id": asset, "cache_key": result["cache_key"], "status": "done"}
-                        except Exception as exc:
-                            message = ("ASR MLX locale non disponibile: verifica Apple Silicon, dipendenze e pesi già scaricati."
-                                       if isinstance(exc, LocalASRError) else str(exc)[:180] if isinstance(exc, LibraryError)
-                                       else "Analisi locale non riuscita.")
-                            item = {"asset_id": asset, "status": "error", "error": message}
-                        self.job = {**self.job, "done": self.job["done"]+1,
-                                    "failed": self.job["failed"] + int(item["status"] == "error"),
-                                    "results": self.job["results"] + [item]}
-                elif kind == "evidence-pack":
+                if kind == "evidence-pack":
                     with lib._write():
                         validate_windows(lib, session, body["windows"], body["modalities"], body["include_transcripts"])
                         assets = list(dict.fromkeys(w["asset_id"] for w in body["windows"]))
@@ -503,13 +584,15 @@ class SessionStudio:
                             raise LibraryError("Destinazione non sicura.")
                         duration = sum(s.end_ms-s.start_ms for s in segments)
                         lib._space(duration * 1600 + 8*1024**2)
-                        size = (540,960) if kind == "preview" else (1080,1920)
+                        size = {"preview":(540,960), "review":(360,640), "export":(1080,1920)}[kind]
                         with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as tmp:
                             staged = Path(tmp) / "result.mp4"
                             report = {}
                             render(inputs[0][0], staged, segments, has_audio=any(a for _, a in inputs),
                                    size=size, clip_sources=inputs, multi_audio=tape.view.multi_audio,
                                    clip_gains=tuple(c.get("gain_db", 0) for c in clips), audio_report=report)
+                            if kind == "review" and staged.stat().st_size > 64*1024**2:
+                                raise LibraryError("Copia di revisione oltre 64 MiB.")
                             info = probe(staged)
                             if (abs(info.duration_ms-duration) > max(150, len(clips)*50) or
                                     (info.width,info.height) != size or info.has_audio != any(a for _, a in inputs)):

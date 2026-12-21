@@ -48,6 +48,15 @@ class FakeStudio:
 
 
 class LocalMCPProtocolTests(unittest.TestCase):
+    def test_scoped_batch_status(self):
+        studio=FakeStudio()
+        self.assertIn("pausio_get_batch_status",{t["name"] for t in TOOLS})
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_batch_status",{"session":"other"},studio)
+        self.assertEqual(studio.requests,[])
+        self.assertEqual(call_tool("pausio_get_batch_status",{},studio),{})
+        self.assertEqual(studio.requests,[("POST","/api/library/batch-status",{})])
+
     def setUp(self):
         self.studio = FakeStudio()
 

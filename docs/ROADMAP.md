@@ -182,3 +182,15 @@ See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); t
 - Remaining: real client attachment/capability pilot (no claim of native
   ZIP/audio/video support), on-device human speech/camera QA, persistent
   cancellable queue/resumable transfer, master plan cache and v11 captions.
+
+## Social production priorities after increment 6
+
+7. Durable local job recovery, cancellation, progress and verified cache reuse.
+8. Scoped multi-take MCP discovery, observations and proxy preparation.
+9. Full and range review previews with synchronized audio and size budgets.
+10. Iterative MCP variant proposals, validation, application and review.
+11. Source-bound captions and effects across v11 clips.
+12. Rattle pilot with real clients and independent editorial variants.
+
+Apply the Studio/MCP rule in AGENTS.md throughout. Each slice must state
+which capabilities are available in the local client and which remain deferred.

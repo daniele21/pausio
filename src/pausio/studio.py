@@ -1335,6 +1335,19 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif action == "job":
                 self._json(202, service.start_job(self._read_json()))
                 return
+            elif action in ("resume-batch", "cancel-batch", "discard-batch"):
+                result = service.batch_action(action, self._read_json())
+            elif action == "share-pack":
+                if self.headers.get("Origin") != "http://" + self.headers["Host"]:
+                    raise LibraryError("Consenso richiesto direttamente da Studio.")
+                result = service.share_pack(self._read_json())
+            elif action == "read-pack":
+                body = self._read_json()
+                with service.lock:
+                    result = service.sharing.observe(service.pack, body)
+            elif action == "batch-status":
+                service._keys(self._read_json(), ())
+                result = service.batch_status()
             elif action == "evidence":
                 result = service.evidence(self._read_json())
             elif action == "discard-evidence-pack":

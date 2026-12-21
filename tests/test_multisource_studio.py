@@ -136,6 +136,52 @@ class MultiSourceHTTP(unittest.TestCase):
             if job['status']!='running':self.assertEqual(job['status'],'done',job);return state
             time.sleep(.15)
         self.fail('job did not finish')
+    def test_batch_lease_cancel_restart_and_cache(self):
+        from pausio.studio_library import SessionStudio
+        from pausio.local_mcp import StudioClient, call_tool
+        from pausio import library_jobs
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        body={"session":"shoot","kind":"proxy","profile":"360p","assets":[self.upload(self.a),self.upload(self.b)]}
+        entered,release=threading.Event(),threading.Event()
+        real=MediaLibrary.prepare_proxy
+        def held(lib,*args):
+            entered.set()
+            if not release.wait(10):raise RuntimeError()
+            return real(lib,*args)
+        other=SessionStudio(self.lib)
+        with patch.object(MediaLibrary,"prepare_proxy",held):
+            job=self.post("job",body,202)
+            try:
+                self.assertTrue(entered.wait(4))
+                ref={"session":"shoot","id":job["id"]}
+                with self.assertRaises(LibraryError):other.start_job(body)
+                self.assertEqual(other.state("shoot")["batch"]["status"],"running")
+                self.post("cancel-batch",{**ref,"session":"other"},400)
+                current=call_tool("pausio_get_batch_status",{},StudioClient(self.server.server_port))
+                self.assertEqual(current,{"kind":"proxy","status":"running","total":2,"done":0,"failed":0,"reused":0})
+                self.post("cancel-batch",ref)
+            finally:release.set()
+            self.server.library_studio.worker.join(25)
+        b=other.state("shoot")["batch"]
+        self.assertEqual((b["done"],b["status"]),(1,"cancelled"))
+        # Simulate the last checkpoint after an unclean exit, without a live lease.
+        with MediaLibrary(self.lib) as lib:
+            record=library_jobs.read(lib,"shoot")
+            record["status"]="running"
+            library_jobs.save(lib,record)
+        self.assertEqual(other.state("shoot")["batch"]["status"],"interrupted")
+        with self.assertRaises(LibraryError):other.start_job(body)
+        other.batch_action("resume-batch",ref)
+        other.worker.join(30)
+        b=self.state()["batch"]
+        self.assertEqual((b["done"],b["reused"],b["status"]),(2,1,"done"))
+        self.post("resume-batch",ref,409)
+        self.post("discard-batch",{"session":"shoot","id":b["id"]})
+        self.assertIsNone(self.state()["batch"])
+        self.assertTrue(all(t["derived"] for t in self.state()["takes"]))
+        other.close()
+
     def test_end_to_end_and_security(self):
         self.post('create',{'session':'shoot','title':'Shoot'});a=self.upload(self.a);b=self.upload(self.b)
         self.assertEqual(self.upload(self.a),a)
@@ -156,6 +202,16 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertEqual(p['duration_ms'],1500);self.assertEqual(self.state('angle-b')['project']['clips'],[])
         self.command({'revision':0},'timeline.approve',{},409)
         self.post('job',{'kind':'export','session':'shoot','variant':'angle-a','revision':p['revision']},400)
+        self.post("job",{"kind":"review","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+        self.assertTrue(self.wait_job()["project"]["review_ready"])
+        link="/api/library/media?"+urlencode({"session":"shoot","variant":"angle-a","kind":"review","revision":p["revision"]})
+        code,raw,_=self.req("GET",link)
+        self.assertEqual(code,200)
+        review=self.root/"review.mp4";review.write_bytes(raw)
+        info=probe(review)
+        self.assertEqual((info.width,info.height,info.has_audio),(360,640,True))
+        self.assertLess(abs(info.duration_ms-1500),150)
+        self.assertFalse(self.state()["project"]["approved"])
         self.post('job',{'kind':'preview','session':'shoot','variant':'angle-a','revision':p['revision']},202);self.assertTrue(self.wait_job()['project']['preview_ready'])
         p=self.command(p,'timeline.approve',{})['project'];self.post('job',{'kind':'export','session':'shoot','variant':'angle-a','revision':p['revision']},202)
         self.assertTrue(self.wait_job()['project']['export_ready'])
@@ -228,6 +284,37 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertEqual(state["job"]["failed"],1)
         self.assertEqual(state["project"],p)
         pack=state["evidence_pack"];self.assertIsNotNone(pack)
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool, response_for
+        client=StudioClient(self.server.server_port)
+        def shared():
+            return call_tool("pausio_list_shared_samples",{},client)
+        with self.assertRaises(MCPToolError):shared()
+        grant={"session":"shoot","token":pack["token"],"frames":True,"audio":False}
+        self.post("share-pack",grant,400)
+        def authorize(**changes):
+            code,_,_=self.req("POST","/api/library/share-pack",{**grant,**changes},{"Origin":"http://"+self.host})
+            self.assertEqual(code,200)
+        authorize()
+        index=shared()
+        self.assertNotIn(pack["token"],json.dumps(index))
+        self.assertNotIn("first.mp4",json.dumps(index))
+        args={"scope":index["scope"],"sample_id":"s01","kind":"frames"}
+        def sample(arg):
+            return response_for({"jsonrpc":"2.0","id":4,"method":"tools/call",
+                "params":{"name":"pausio_read_shared_sample","arguments":arg}},client)["result"]
+        self.assertTrue(sample({**args,"kind":"audio"})["isError"])
+        self.assertTrue(sample({**args,"file":"../x"})["isError"])
+        for _ in range(4):
+            answer=sample(args)
+            self.assertEqual(sum(f["type"]=="image" for f in answer["content"]),3)
+            self.assertNotIn("data_base64",str(answer["structuredContent"]))
+        self.assertTrue(sample(args)["isError"])
+        authorize(audio=True,frames=False)
+        self.assertTrue(sample(args)["isError"])
+        args.update(scope=shared()["scope"],kind="audio")
+        self.assertEqual(sample(args)["content"][1]["type"],"audio")
+        authorize(frames=False)
+        self.assertTrue(sample(args)["isError"])
         query={"session":"shoot","token":pack["token"],"file":"pausio-evidence.zip"}
         url="/api/library/evidence-pack?"+urlencode(query)
         self.assertEqual(self.req("GET",url,headers={"X-Pausio-Client":""})[0],403)

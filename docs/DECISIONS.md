@@ -194,3 +194,24 @@ report component omissions instead of fabricating observations. Review
 and manually attach compatible individual files or ZIP. The sampled
 timestamps are approximate source seeks, not multicam synchronization;
 actual client and Apple Silicon media review remain gates.
+
+## ADR-022 — Recoverable preparation batches and scoped review
+
+Persist one ordered batch per recording session in the private SQLite
+registry. A session file lock covers the full attempt and releases on
+process exit. Checkpoint after each take. Resume requires a user action,
+new attempt ID, revalidation and cache verification for every item.
+Cancel at take boundaries. Keep generation of private samples and approval-
+bound exports transient. No automatic replay after a crash. A new batch
+can replace completed, partial or cancelled records. Interrupted records
+require explicit resume or removal. Removal preserves original and cache.
+
+Expose preparation counters and opt-in reviewed sample reads over local
+MCP. Separate volatile audio/frame grants bind an immutable source package
+to a random scope. The server expires or revokes the grant with the pack.
+Limit JPEGs to 12 and WAVs to four per rolling minute per Studio process.
+No bridge permission to grant access, change a batch, or export media.
+Review copies use the v11 renderer and existing master profile with a
+separate revision-bound 360x640 H.264 preset (550 kb/s maxrate, AAC
+80 kb/s when present, 64 MiB publication ceiling). Full review download
+is manual. Range review and MCP video delivery are deferred.

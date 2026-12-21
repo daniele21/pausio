@@ -76,6 +76,13 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.locator('#preview').click();wait_until(page, "() => !document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
                     self.assertIn('Loudness AAC decodificato',page.locator('#master-reports').inner_text())
                     self.assertIn('Anteprima · misurata',page.locator('#master-reports').inner_text())
+                    page.locator('#review').click()
+                    page.locator('#review-download').wait_for(state='visible',timeout=60000)
+                    with page.expect_download() as downloaded:page.locator('#review-download').click()
+                    review=root/'review.mp4';downloaded.value.save_as(review)
+                    meta=probe(review)
+                    self.assertEqual((meta.width,meta.height,meta.has_audio),(360,640,True))
+                    self.assertTrue(page.locator('#export').is_disabled())
                     page.locator('#approve').click();wait_until(page, "() => !document.querySelector('#export').disabled")
                     page.locator('#export').click();wait_until(page, "() => !document.querySelector('#download').hidden",timeout=60000)
                     self.assertIn('Export · misurato',page.locator('#master-reports').inner_text())
@@ -135,6 +142,13 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     # Pack generation leaves montage, approval and master intact.
                     self.assertEqual(page.locator('.library-clip').count(),2)
                     self.assertTrue(page.locator('#master-enabled').is_checked())
+                    self.assertIn('completata',page.locator('#batch-summary').inner_text())
+                    self.assertIn('2 / 2',page.locator('#batch-summary').inner_text())
+                    page.locator('#share-frames').check()
+                    page.locator('#share-apply').click()
+                    wait_until(page,"() => document.querySelector('#share-state').textContent.includes('Attivo per fotogrammi')")
+                    page.locator('#share-revoke').click()
+                    wait_until(page,"() => document.querySelector('#share-revoke').disabled")
                     measurements=[]
                     for w,h in [(1440,900),(1024,768),(768,900),(390,844),(320,700)]:
                         page.set_viewport_size({'width':w,'height':h});page.wait_for_timeout(150)
@@ -144,6 +158,9 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.locator('#evidence-discard').click()
                     wait_until(page,"() => document.querySelector('#evidence-pack-review').hidden && !document.querySelector('#evidence-generate').disabled")
                     self.assertEqual(errors,[])
+                    page.locator('#batch-discard').click()
+                    page.locator('#batch-panel').wait_for(state='hidden')
+                    self.assertEqual(page.locator('.library-clip').count(),2)
                     context.close();browser.close()
             finally:
                 if server.library_studio.worker:server.library_studio.worker.join(timeout=30)

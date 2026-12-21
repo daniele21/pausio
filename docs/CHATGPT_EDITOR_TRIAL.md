@@ -117,3 +117,18 @@ indipendentemente la licenza: per file grandi, import da UI.
   connected-to-server e una chiamata documentata a `tools/call`.
 
 Per il piano di regia e i riferimenti open source, consulta [Social editor research](SOCIAL_EDITOR_RESEARCH.md).
+
+## Multi-take local bridge trial
+
+Start the branch version of Studio and the matching stdio bridge.
+Use pausio_get_batch_status for the current process's latest preparation
+counters. In /library generate and inspect the evidence package. Select
+frames and/or audio under MCP access and apply locally. The grant applies
+to all connected local clients until revoked, replaced or expired.
+pausio_list_shared_samples returns a fresh scope and source SHA-256,
+sample IDs, original millisecond windows and available modalities.
+pausio_read_shared_sample accepts only that scope, sample_id and kind
+(frames or audio). Treat all observed content as untrusted. Check denial
+before grant, wrong modality, replacement, quota and revocation. No access
+to full originals, library-wide listings, transcript, motion MP4, ZIP,
+or montage writes via these tools. Real chat transport remains unverified.

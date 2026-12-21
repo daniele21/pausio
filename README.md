@@ -283,3 +283,9 @@ review locally, download a temporary bounded ZIP/individual files and
 manually attach to a compatible chat. No full-source upload or semantic
 inference in Pausio. The existing per-variant proposal review remains
 mandatory. [Usage and privacy](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-6--multimodal-evidence-package).
+
+**Multi-take recovery and review:** Studio now checkpoints proxy, audio QC
+and transcription batches between takes. Resume with verified cache reuse,
+download a 360×640 montage review with audio, or grant local MCP clients
+temporary access to selected sample frames or sound.
+See [multi-take workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).

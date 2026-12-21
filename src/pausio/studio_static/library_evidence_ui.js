@@ -118,6 +118,11 @@ function createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time
         expiryTimer=setTimeout(()=>{if(summary?.token===token){release();summary=null;$('evidence-pack-review').hidden=true;report('Pacchetto temporaneo scaduto; prepara nuovi estratti.');}},(next.expires_in_s+1)*1000);
       }
     } else summary=next;
+    const permissions=summary?.permissions||[];
+    for(const kind of ['frames','audio'])$('share-'+kind).checked=permissions.includes(kind);
+    $('share-state').textContent=permissions.length?'Attivo per '+permissions.map(k=>k==='audio'?'audio':'fotogrammi').join(' e '):'Accesso disattivato';
+    $('share-revoke').disabled=!permissions.length;
+    $('share-apply').disabled=busy;
     $('evidence-pack-review').hidden=!summary;
     if(summary)$('evidence-pack-size').textContent=(summary.bytes/1e6).toFixed(2)+' MB · '+summary.files+' file';
     for(const id of ['evidence-download-zip','evidence-download-manifest','evidence-discard'])$(id).disabled=busy||!summary;
@@ -145,6 +150,16 @@ function createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time
     const body={kind:'evidence-pack',session,windows:windows.map(w=>({...w})),modalities:flags(),include_transcripts:$('evidence-transcript').checked};
     return perform(()=>post('job',body));
   });
+  async function share(revoke){
+    if(!summary)return;
+    const token=summary.token;
+    try{
+      const answer=await post('share-pack',{session,token,frames:!revoke&&$('share-frames').checked,audio:!revoke&&$('share-audio').checked});
+      if(summary?.token===token)draw(session,takes,{...summary,permissions:answer.permissions},locked());
+    }catch(e){report(e.message,true);}
+  }
+  $('share-apply').addEventListener('click',()=>share(false));
+  $('share-revoke').addEventListener('click',()=>share(true));
   $('evidence-download-zip').addEventListener('click',()=>download('pausio-evidence.zip'));
   $('evidence-download-manifest').addEventListener('click',()=>download('pausio-evidence.json'));
   $('evidence-discard').addEventListener('click',()=>{if(summary)perform(()=>post('discard-evidence-pack',{session,token:summary.token}),'Pacchetto temporaneo eliminato. I file già scaricati restano sul dispositivo.');});

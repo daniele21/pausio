@@ -25,6 +25,15 @@
   <p id="library-status" role="status" aria-live="polite" class="library-status">Caricamento…</p>
   <progress id="library-progress" hidden aria-label="Avanzamento elaborazione"></progress>
   <div id="session-content" hidden>
+    <section class="library-panel" id="batch-panel" hidden aria-label="Coda locale">
+      <div class="library-section-head"><strong id="batch-summary" role="status"></strong>
+        <div class="library-inline">
+          <button id="batch-cancel" class="button button-outline">Ferma dopo questo take</button>
+          <button id="batch-resume" class="button button-primary">Riprendi dalla cache</button>
+          <button id="batch-discard" class="button button-outline">Rimuovi dalla coda</button>
+        </div>
+      </div>
+    </section>
     <div class="library-workbench">
       <section class="library-panel library-takes" aria-labelledby="takes-title">
         <div class="library-section-head"><h2 id="takes-title">Take originali</h2><label class="button button-primary library-upload-label" for="take-upload">+ Importa video</label><input id="take-upload" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm" multiple class="library-file-input"></div>
@@ -54,6 +63,8 @@
           <p id="project-summary" class="library-project-summary"></p>
           <div class="library-inline"><button id="undo" class="button button-outline">↶ Annulla</button><button id="redo" class="button button-outline">↷ Ripeti</button></div>
           <button id="preview" class="button button-outline">Genera anteprima</button>
+          <button id="review" class="button button-outline">Genera copia leggera con audio</button>
+          <a id="review-download" class="button button-outline" hidden download="pausio-review.mp4">Scarica revisione 360×640</a>
           <button id="approve" class="button button-outline">Conferma montaggio</button>
           <button id="export" class="button button-primary">Esporta MP4</button>
           <a id="download" class="button button-primary" hidden download>Scarica MP4</a>
@@ -114,6 +125,14 @@
             <button id="evidence-download-manifest" class="button button-outline">Scarica JSON</button>
             <button id="evidence-discard" class="button button-outline">Elimina pacchetto temporaneo</button>
           </div>
+          <fieldset class="library-evidence-consent">
+            <legend>Accesso dei client MCP collegati a questi estratti fino alla scadenza</legend>
+            <label class="library-check"><input type="checkbox" id="share-frames"> Fotogrammi</label>
+            <label class="library-check"><input type="checkbox" id="share-audio"> Voce e suoni</label>
+            <button type="button" class="button button-outline" id="share-apply">Applica accesso MCP</button>
+            <button type="button" class="button button-outline" id="share-revoke">Revoca accesso</button>
+            <span id="share-state" role="status"></span>
+          </fieldset>
           <div id="evidence-pack-files" class="library-evidence-results" aria-live="polite"></div>
         </div>
       </section>

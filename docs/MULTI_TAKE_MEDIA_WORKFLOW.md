@@ -294,3 +294,17 @@ Pausio. Discard explicitly, replace with a new package or let it expire
 after 15 minutes; downloaded files remain under the user's control.
 This is sampling, not whole-video understanding, semantic scoring,
 audio isolation, speaker tracking or proof of chat-client compatibility.
+
+## Increment 7 and early review tools
+
+Proxy, audio QC and transcription batches retain the latest ordered
+request, progress and cache counts per session. Stop after the current
+take, reopen the session and resume to verify and reuse completed work.
+Removing the queue entry keeps files intact. One batch per session and
+one active worker per Studio. Renders, uploads and evidence packages
+remain outside durable recovery. No mid-file resume.
+
+Generate a lightweight full review from the montage with the same cuts
+and audio settings. Download the 360x640 MP4 locally before approval.
+Use the separate Studio MCP controls to authorize selected evidence
+frames and/or audio. See CHATGPT_EDITOR_TRIAL.md for scope and limits.

@@ -50,7 +50,7 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='import'?'Importazione del take in corso…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
+      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
       if (['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
@@ -61,7 +61,7 @@
     lastJob = job.status;
     draw();
     clearTimeout(pollTimer);
-    if (job.status==='running') pollTimer=setTimeout(()=>refresh().catch(e=>report(e.message,true)),1000);
+    if (job.status==='running'||data.batch?.status==='running') pollTimer=setTimeout(()=>refresh().catch(e=>report(e.message,true)),1000);
   }
   async function perform(action, message) {
     if (locked()) return;
@@ -233,6 +233,32 @@
       actions.children[1].setAttribute('aria-label',`Sposta clip ${i+1} prima`); actions.children[2].setAttribute('aria-label',`Sposta clip ${i+1} dopo`);row.append(actions);if(clip.source.has_audio)row.append(audioUI.gainControl(clip,locked()));list.append(row);
     });
   }
+  let stopping=null;
+  function drawBatch(busy) {
+    const b=data.batch;
+    $('batch-panel').hidden=!b;
+    if(!b)return;
+    const names={proxy:'Proxy','audio-qc':'Analisi audio',transcript:'Trascrizione'};
+    const states={running:'in corso',done:'completata',cancelled:'fermata',interrupted:'interrotta',partial:'parziale'};
+    const running=b.status==='running', local=data.job.id===b.id;
+    $('batch-summary').textContent=[names[b.kind],running&&stopping===b.id?'arresto richiesto':states[b.status],
+      b.done+' / '+b.total,b.reused+' dalla cache',b.failed+' errori'].join(' · ');
+    $('batch-cancel').hidden=!running||!local;
+    $('batch-cancel').disabled=pending||stopping===b.id;
+    $('batch-resume').hidden=running||b.status==='done';
+    $('batch-discard').hidden=running;
+    $('batch-resume').disabled=$('batch-discard').disabled=busy;
+  }
+  for(const action of ['cancel','resume','discard']){
+    $('batch-'+action).addEventListener('click',async()=>{
+      if(!data.batch||pending)return;
+      const body={session,id:data.batch.id};
+      if(action!=='cancel')return perform(()=>post(action+'-batch',body));
+      stopping=body.id;drawBatch(true);
+      try{await post('cancel-batch',body);await refresh();}
+      catch(e){stopping=null;report(e.message,true);drawBatch(locked());}
+    });
+  }
   function draw() {
     const busy=locked();
     setOptions($('session-picker'),data.sessions.map(s=>[s.id,`${s.title} (${s.take_count})`]),session,'Scegli una sessione');
@@ -244,13 +270,16 @@
     $('create-variant').querySelector('button').disabled=busy;
     const p=data.project; $('project-actions').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
-    drawTakes(); drawTimeline(); drawObservations(); audioUI.draw(p,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
+    drawBatch(busy); drawTakes(); drawTimeline(); drawObservations(); audioUI.draw(p,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;
     $('add-clip').disabled=busy||!chosen||!p; $('repair-proxy').disabled=busy||!chosen;
     if(!p){resetAssembly();return;}
     $('project-summary').textContent=`${p.clips.length} clip · ${time(p.duration_ms)} · ${p.approved?'Confermato':'Da confermare'}`;
     $('undo').disabled=busy||!p.can_undo; $('redo').disabled=busy||!p.can_redo;
+    $('review').disabled=busy||!p.clips.length;
+    $('review-download').hidden=!p.review_ready;
+    $('review-download').href=apiURL('media',{...scope(),kind:'review',revision:p.revision});
     $('preview').disabled=busy||!p.clips.length; $('approve').disabled=busy||!p.clips.length||p.approved; $('export').disabled=busy||!p.approved;
     $('project-download').href=apiURL('project',scope()); $('project-upload').disabled=busy;
     $('download').hidden=!p.export_ready; $('download').href=apiURL('media',{...scope(),kind:'export',revision:p.revision});
@@ -279,6 +308,7 @@
   $('mark-in').addEventListener('click',()=>mark('clip-start'));$('mark-out').addEventListener('click',()=>mark('clip-end'));
   $('add-clip').addEventListener('click',()=>{const a=$('clip-start'),b=$('clip-end');if(!chosen||!a.checkValidity()||!b.checkValidity()||!a.value||!b.value){report('Scegli un intervallo valido.',true);return;}command('clip.add',{asset_id:chosen.asset_id,start_ms:Math.round(Number(a.value)*1000),end_ms:Math.round(Number(b.value)*1000)});});
   $('undo').addEventListener('click',()=>command('history.undo'));$('redo').addEventListener('click',()=>command('history.redo'));
+  $('review').addEventListener('click',()=>render('review'));
   $('approve').addEventListener('click',()=>command('timeline.approve'));$('preview').addEventListener('click',()=>render('preview'));$('export').addEventListener('click',()=>render('export'));
   $('project-upload').addEventListener('change',()=>{const f=$('project-upload').files[0];$('project-upload').value='';if(!f||!data.project)return;if(f.size>4*1024*1024){report('Progetto troppo grande.',true);return;}if(!confirm('Sostituire il montaggio della variante attiva con il progetto selezionato?'))return;const revision=data.project.revision;perform(async()=>{await post('import-project',{...scope(),revision,document:JSON.parse(await f.text())});resetAssembly();},'Progetto importato.');});
   refresh().then(()=>{if(data.job.status==='idle')report('Pronto.');}).catch(async e=>{session='';variant='';updateURL();try{await refresh();}catch(_){}report(e.message,true);});

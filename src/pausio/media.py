@@ -273,7 +273,8 @@ def render(
     """
     if not source.is_file():
         raise MediaError(f"source not found: {source}")
-    if size not in {(1080, 1920), (540, 960)}:
+    review = clip_sources is not None and size == (360, 640)
+    if not review and size not in {(1080, 1920), (540, 960)}:
         raise MediaError("unsupported render size")
     if clip_sources is not None:
         if (not 1 <= len(segments) <= 24 or len(clip_sources) != len(segments)
@@ -522,10 +523,10 @@ def render(
         args.extend(["-filter_complex", ";".join(filters), "-map", video_label])
         if audio_label:
             args.extend(["-map", audio_label,
-                         "-c:a", "aac", "-b:a", "160k"])
+                         "-c:a", "aac", "-b:a", "80k" if review else "160k"])
         args.extend([
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-            *(["-threads", "4", "-maxrate", "12M", "-bufsize", "24M", "-map_metadata", "-1"] if clip_sources is not None else []),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28" if review else "22",
+            *(["-threads", "4", "-maxrate", "550k" if review else "12M", "-bufsize", "1100k" if review else "24M", "-map_metadata", "-1"] if clip_sources is not None else []),
             "-movflags", "+faststart", str(destination),
         ])
         return args
