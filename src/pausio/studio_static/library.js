@@ -133,12 +133,41 @@
       drawObservations();
     } catch(e){if(n===observationSequence&&active===session)report(e.message,true);}
   }
+  function drawAccess() {
+    const a=data.mcp_access;
+    $('access-grant').disabled=locked()||!selectedEvidence.size||selectedEvidence.size>32;
+    $('access-grant').textContent='Autorizza per 15 minuti · '+selectedEvidence.size+' take';
+    $('access-revoke').disabled=!a?.active;
+    $('access-status').textContent=a?.active ?
+      [a.session,a.count+' take','misure audio',a.text?'testo':'',a.prepare?'preparazione locale':'',
+       Math.ceil(a.seconds/60)+' min residui'].filter(Boolean).join(' · ') : 'Accesso disattivato';
+  }
+  $('access-grant').addEventListener('click',()=>perform(async()=>{
+    await post('grant-session',{session,assets:[...selectedEvidence],text:$('access-text').checked,prepare:$('access-prepare').checked});
+    $('access-text').checked=$('access-prepare').checked=false;
+  }));
+  $('access-revoke').addEventListener('click',async()=>{
+    try { data.mcp_access=await post('revoke-session',{});drawAccess(); }
+    catch(e){report(e.message,true);}
+  });
+  setInterval(async()=>{
+    if(document.hidden||locked()||!data.mcp_access?.active)return;
+    const current=data, grant=data.mcp_access;
+    try {
+      const next=await request(apiURL('state'));
+      if(data!==current||locked()||grant!==data.mcp_access)return;
+      data.mcp_access=next.mcp_access;
+      drawAccess();
+      if(JSON.stringify(next.job)!==JSON.stringify(data.job))await refresh();
+    } catch(e){report(e.message,true);}
+  },5000);
   function drawObservations() {
-    if(evidenceSession!==session){evidenceSession=session;selectedEvidence=new Set();$('include-transcripts').checked=false;observation=null;proposal=null;observationSequence++;}
+    if(evidenceSession!==session){$('access-text').checked=$('access-prepare').checked=false;evidenceSession=session;selectedEvidence=new Set();$('include-transcripts').checked=false;observation=null;proposal=null;observationSequence++;}
     const busy=locked(), grid=$('observation-grid');
     $('analyze-audio').disabled=$('transcribe-takes').disabled=busy||!data.takes.some(eligible);
     $('asr-language').disabled=busy;
     $('download-evidence').disabled=busy||!selectedEvidence.size;
+    drawAccess();
     $('select-evidence').disabled=busy||!data.takes.length;
     $('include-transcripts').disabled=busy;
     $('proposal-upload').disabled=busy||!data.project;
@@ -147,7 +176,7 @@
     for(const t of data.takes){
       const card=element('article','library-observation-card');
       const select=element('label','library-check'), check=element('input');check.type='checkbox';check.checked=selectedEvidence.has(t.asset_id);check.disabled=busy;
-      check.addEventListener('change',()=>{if(check.checked)selectedEvidence.add(t.asset_id);else selectedEvidence.delete(t.asset_id);$('download-evidence').disabled=locked()||!selectedEvidence.size;});
+      check.addEventListener('change',()=>{if(check.checked)selectedEvidence.add(t.asset_id);else selectedEvidence.delete(t.asset_id);drawAccess();$('download-evidence').disabled=locked()||!selectedEvidence.size;});
       select.append(check,document.createTextNode(' Includi nel dossier'));
       card.append(element('p','library-filename',t.label),select);
       const qc=available(t,'audio-qc')[0], asrs=available(t,'transcript');

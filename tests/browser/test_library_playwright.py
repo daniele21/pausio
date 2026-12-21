@@ -45,6 +45,16 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.locator('#analyze-audio').click()
                     wait_until(page, "() => document.querySelectorAll('.library-metrics').length===2 && !document.querySelector('#analyze-audio').disabled",timeout=45000)
                     page.locator('#select-evidence').click()
+                    from pausio.local_mcp import StudioClient, call_tool
+                    client = StudioClient(server.server_port)
+                    page.locator('#access-grant').click()
+                    wait_until(page, "() => !document.querySelector('#access-revoke').disabled")
+                    grant = call_tool('pausio_list_sessions', {}, client)['sessions'][0]
+                    self.assertFalse(grant['text'] or grant['prepare'])
+                    self.assertEqual(len(call_tool('pausio_list_takes', {'scope':grant['scope']}, client)['takes']), 2)
+                    page.locator('#access-revoke').click()
+                    wait_until(page, "() => document.querySelector('#access-revoke').disabled")
+                    self.assertFalse(call_tool('pausio_list_sessions', {}, client)['sessions'])
                     with page.expect_download() as downloaded:page.locator('#download-evidence').click()
                     evidence_file=root/'evidence.json';downloaded.value.save_as(evidence_file)
                     evidence=json.loads(evidence_file.read_text());self.assertEqual(len(evidence['takes']),2);self.assertFalse(evidence['transcripts_included'])

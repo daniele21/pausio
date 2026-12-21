@@ -136,6 +136,62 @@ class MultiSourceHTTP(unittest.TestCase):
             if job['status']!='running':self.assertEqual(job['status'],'done',job);return state
             time.sleep(.15)
         self.fail('job did not finish')
+    def test_scoped_session_preparation(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        client = StudioClient(self.server.server_port)
+
+        def call(name, **args):
+            return call_tool("pausio_"+name, args, client)
+
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("create", {"session":"other","title":"Private"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        a, b = self.upload(self.a), self.upload(self.b)
+        self.assertEqual(call("list_sessions"), {"sessions":[]})
+        grant = dict(session="shoot", assets=[a], text=False, prepare=False)
+        origin = {"Origin":"http://"+self.host}
+        path = "/api/library/grant-session"
+        self.assertNotEqual(self.req("POST", path, grant)[0], 200)
+        self.assertNotEqual(self.req("POST", path, dict(grant, session="other"), origin)[0], 200)
+        self.assertEqual(self.req("POST", path, grant, origin)[0], 200)
+        old = call("list_sessions")["sessions"][0]["scope"]
+        with self.assertRaises(MCPToolError):
+            call("prepare_takes", scope=old, assets=[a], kind="proxy")
+        self.assertEqual(self.req("POST", path, dict(grant, prepare=True), origin)[0], 200)
+        scope = call("list_sessions")["sessions"][0]["scope"]
+        with self.assertRaises(MCPToolError):
+            call("list_takes", scope=old)
+        self.assertEqual([t["asset_id"] for t in call("list_takes",scope=scope)["takes"]], [a])
+        for asset, text in [(a,True),(b,False),(a,0)]:
+            with self.assertRaises(MCPToolError):
+                call("get_take_evidence", scope=scope, asset_id=asset, include_transcript=text)
+        with self.assertRaises(MCPToolError):
+            call("prepare_takes", scope=scope, assets=[a,b], kind="proxy")
+        for kind in ("proxy","audio-qc"):
+            call("prepare_takes", scope=scope, assets=[a], kind=kind)
+            self.wait_job()
+            self.assertEqual(call("list_takes", scope=scope)["job"]["status"], "done")
+        take = call("get_take_evidence", scope=scope, asset_id=a, include_transcript=False)
+        self.assertTrue(take["audio_qc"])
+        self.assertNotIn("label", take)
+        windows = [dict(asset_id=a,start_ms=0,end_ms=600)]
+        with self.assertRaises(MCPToolError):
+            call("prepare_samples", scope=scope, windows=[dict(windows[0],asset_id=b)], frames=True, audio=True)
+        call("prepare_samples", scope=scope, windows=windows, frames=True, audio=True)
+        state = self.wait_job()
+        self.assertFalse(state["project"]["clips"])
+        self.assertTrue(state["evidence_pack"])
+        with self.assertRaises(MCPToolError):
+            call("list_shared_samples")
+        with self.assertRaises(MCPToolError):
+            call("prepare_samples", scope=scope, windows=windows, frames=True, audio=True)
+        self.assertEqual(self.req("POST","/api/library/revoke-session",{},origin)[0],200)
+        with self.assertRaises(MCPToolError):
+            call("list_takes", scope=scope)
+        self.assertEqual(self.req("POST", path, grant, origin)[0], 200)
+        self.server.library_studio.access.until = 0
+        self.assertEqual(call("list_sessions"), {"sessions":[]})
+
     def test_batch_lease_cancel_restart_and_cache(self):
         from pausio.studio_library import SessionStudio
         from pausio.local_mcp import StudioClient, call_tool

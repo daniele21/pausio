@@ -48,6 +48,17 @@ class FakeStudio:
 
 
 class LocalMCPProtocolTests(unittest.TestCase):
+    def test_session_tools_are_closed(self):
+        from pausio.mcp_tool_catalog import SESSION_TOOLS
+        for tool in SESSION_TOOLS:
+            self.assertFalse(tool["inputSchema"]["additionalProperties"])
+            self.assertEqual(tool["annotations"]["readOnlyHint"], "prepare" not in tool["name"])
+            with self.assertRaises(MCPToolError):
+                call_tool(tool["name"], {"path":"/tmp"}, FakeStudio())
+        for action in ("grant-session", "revoke-session"):
+            with self.assertRaises(MCPToolError):
+                StudioClient(1).request("POST", "/api/library/"+action, {})
+
     def test_scoped_batch_status(self):
         studio=FakeStudio()
         self.assertIn("pausio_get_batch_status",{t["name"] for t in TOOLS})

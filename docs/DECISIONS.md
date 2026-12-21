@@ -215,3 +215,7 @@ Review copies use the v11 renderer and existing master profile with a
 separate revision-bound 360x640 H.264 preset (550 kb/s maxrate, AAC
 80 kb/s when present, 64 MiB publication ceiling). Full review download
 is manual. Range review and MCP video delivery are deferred.
+
+## Temporary selection for multi-take MCP
+
+Studio owns a single volatile 15-minute grant bound to session and selected asset digests. Replacement rotates the scope. Discovery excludes unselected sessions and filenames. Local jobs reuse SessionStudio validation, cache and worker paths. Preparation permission conveys neither transcript read permission nor sample delivery permission. Existing independent package grants survive session revocation. MCP cannot replace a pending package or unfinished batch. The Studio grant endpoint requires same-origin interaction and stays outside the MCP endpoint list.

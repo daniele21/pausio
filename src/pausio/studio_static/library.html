@@ -96,6 +96,21 @@
         <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta JSON</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
       </div>
       <div class="library-divider"></div>
+      <section aria-labelledby="access-title">
+        <h3 id="access-title">Accesso temporaneo per ChatGPT e altri client MCP</h3>
+        <p class="muted">Autorizzi tutti i client MCP collegati a leggere ID, durata, stato e misure audio dei take selezionati per il dossier. Ogni nuova autorizzazione sostituisce la precedente. Per cambiare i take, autorizza di nuovo.</p>
+        <div class="library-inline">
+          <label class="library-check"><input id="access-text" type="checkbox"> Consenti lettura trascrizioni</label>
+          <label class="library-check"><input id="access-prepare" type="checkbox"> Consenti proxy, analisi, trascrizioni ed estratti locali</label>
+        </div>
+        <div class="library-inline">
+          <button id="access-grant" class="button button-outline">Autorizza per 15 minuti</button>
+          <button id="access-revoke" class="button button-outline">Revoca accesso</button>
+        </div>
+        <p id="access-status" role="status"></p>
+        <p class="muted">La revoca lascia terminare i lavori avviati. La condivisione di immagini e audio si gestisce separatamente negli estratti.</p>
+      </section>
+      <div class="library-divider"></div>
       <section id="multimodal-evidence" aria-labelledby="multimodal-title">
         <div class="library-section-head"><h3 id="multimodal-title">Estratti per l’analisi visiva e vocale</h3><span class="library-chip">Solo locale</span></div>
         <p class="muted">Scegli fino a 6 intervalli da 0,5 a 6 secondi. Confronta posizione, gesti, tono e rumore tramite i file originali ridotti. Pausio non valuta semanticamente i take.</p>

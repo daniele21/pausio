@@ -17,7 +17,7 @@ import urllib.request
 from urllib.parse import quote, urlencode
 from typing import Any, TextIO
 
-from pausio.mcp_tool_catalog import (EDIT_TYPES, TOOLS, capabilities_report,
+from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, TOOLS, capabilities_report,
                                       project_projection)
 from pausio.scene_templates import catalog as scene_template_catalog
 from pausio.mcp_observation import VisualContextError, observe, mcp_image_result
@@ -44,7 +44,7 @@ class StudioClient:
 
     def request(self, method: str, path: str, payload: dict | None = None) -> dict:
         if method not in {"GET", "POST"} or path not in {
-            "/api/state", "/api/command", "/api/jobs", "/api/library/batch-status", "/api/library/read-pack",
+            "/api/library/session-tools", "/api/state", "/api/command", "/api/jobs", "/api/library/batch-status", "/api/library/read-pack",
             "/api/visual-fx/suggest", "/api/editorial/suggest"
         }:
             raise MCPToolError("Unapproved Studio endpoint")
@@ -186,6 +186,11 @@ class StudioClient:
 def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
     if not isinstance(arguments, dict):
         raise MCPToolError("Tool arguments must be an object")
+    for tool in SESSION_TOOLS:
+        if name == tool["name"]:
+            if set(arguments) != set(tool["inputSchema"]["properties"]):
+                raise MCPToolError("Invalid session arguments")
+            return studio.request("POST", "/api/library/session-tools", {"operation": name, "arguments": arguments})
     if name in {"pausio_get_scene_templates", "pausio_list_assets", "pausio_get_capabilities", "pausio_get_project",
                 "pausio_get_transcript", "pausio_get_job_status",
                 "pausio_start_pause_analysis", "pausio_start_transcription",

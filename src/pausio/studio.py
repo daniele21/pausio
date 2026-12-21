@@ -1337,6 +1337,18 @@ class StudioHandler(BaseHTTPRequestHandler):
                 return
             elif action in ("resume-batch", "cancel-batch", "discard-batch"):
                 result = service.batch_action(action, self._read_json())
+            elif action in ("grant-session", "revoke-session", "session-tools"):
+                body = self._read_json()
+                with service.lock:
+                    if action == "session-tools":
+                        result = service.access.handle(service, body)
+                    elif self.headers.get("Origin") != "http://" + self.headers["Host"]:
+                        raise LibraryError("Consenso richiesto direttamente da Studio.")
+                    elif action == "grant-session":
+                        result = service.access.grant(service, body)
+                    else:
+                        service._keys(body, ())
+                        result = service.access.revoke()
             elif action == "share-pack":
                 if self.headers.get("Origin") != "http://" + self.headers["Host"]:
                     raise LibraryError("Consenso richiesto direttamente da Studio.")

@@ -33,6 +33,9 @@ from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOUR
                                      multi_output_clips, MULTI_TYPES)
 
 
+from .session_access import SessionAccess
+
+
 class SessionStudio:
     def __init__(self, directory: Path | None = None):
         self.directory = directory
@@ -44,6 +47,8 @@ class SessionStudio:
         self.pack: EvidencePack | None = None
         self.pack_timer: threading.Timer | None = None
         self.sharing = PackSharing()
+        self.access = SessionAccess()
+        self.job_scope = None
         self.closed = False
         self.stop_batch = threading.Event()
 
@@ -114,7 +119,9 @@ class SessionStudio:
 
     def state(self, session=None, variant=None):
         with self.library() as lib:
-            result = {"sessions": lib.list_sessions(), "takes": [], "variants": [], "project": None,
+            with self.lock:
+                access = self.access.summary()
+            result = {"mcp_access": access, "sessions": lib.list_sessions(), "takes": [], "variants": [], "project": None,
                       "max_asset_bytes": lib.max_asset_bytes, "job": dict(self.job),
                       "evidence_pack": self.pack_summary(session)}
             if session:
@@ -206,6 +213,7 @@ class SessionStudio:
         with self.lock:
             if self.job["status"] == "running":
                 raise LibraryError("Operazione in corso.")
+            self.job_scope = None
             self.job = {"status": "running", "kind": "import", "done": 0, "total": 1, "error": None}
         try:
             with self.library() as lib:
@@ -349,6 +357,7 @@ class SessionStudio:
         with self.lock:
             self.stop_batch.set()
             self.closed = True
+            self.access.revoke()
             self._drop_pack()
 
     def _publish_pack(self, pack):
@@ -451,7 +460,7 @@ class SessionStudio:
             return {k: self.job[k] for k in ("kind","status","done","total","failed","reused")
                     if k in self.job} if self.job.get("id") else {"status":"idle"}
 
-    def start_job(self, body, *, resume_id=None):
+    def start_job(self, body, *, resume_id=None, request_scope=None):
         with self.mutation(), self.library() as lib:
             if not isinstance(body, dict):
                 raise LibraryError("Job non valido.")
@@ -489,6 +498,7 @@ class SessionStudio:
                 total = 1
             else:
                 raise LibraryError("Job non valido.")
+            self.job_scope = request_scope
             self.job = {"status": "running", "kind": kind, "done": 0, "total": total, "error": None, "results": [], "failed": 0, "session": body["session"]}
             if kind in ("proxy", "audio-qc", "transcript"):
                 guard = batches.lease(lib, body["session"])
@@ -501,6 +511,7 @@ class SessionStudio:
                     self.worker.start()
                 except BaseException:
                     guard.__exit__(None, None, None)
+                    self.job_scope = None
                     self.job = {"status":"idle","kind":None,"total":0,"done":0,"error":None}
                     raise
             else:
