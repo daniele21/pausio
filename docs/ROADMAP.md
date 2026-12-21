@@ -195,8 +195,8 @@ See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); t
 Apply the Studio/MCP rule in AGENTS.md throughout. Each slice must state
 which capabilities are available in the local client and which remain deferred.
 
-### Independent macOS tunnel utility
+### TunnelPulse in macOS Micro-Tools
 
-Minimal native menu-bar app for start, stop, restart, polling health, local
-logs, optional Keychain key and utility login item. Local development build
-and hosted macOS tests; real account/host smoke test remains open.
+Tunnel utility integrated with PulseHub, shared appearance and standard login
+controls in [macOS Micro-Tools PR #57](https://github.com/daniele21/macos-microtools/pull/57).
+Pausio keeps the local Studio/MCP engine. Real account/host smoke test remains open.

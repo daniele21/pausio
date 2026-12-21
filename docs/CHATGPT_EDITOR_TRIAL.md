@@ -146,6 +146,6 @@ Limits per grant are 60 calls and four preparation attempts per minute. Revocati
 
 ### Optional macOS menu-bar supervisor
 
-See [Pausio Tunnel](../macos/PausioTunnel/README.md) to start and stop the
+See [TunnelPulse in macOS Micro-Tools](https://github.com/daniele21/macos-microtools/pull/57) to start and stop the
 existing official named tunnel profile and monitor local readiness and
 control-plane polling. Studio and its scoped sharing controls remain separate.

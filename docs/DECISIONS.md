@@ -220,17 +220,16 @@ is manual. Range review and MCP video delivery are deferred.
 
 Studio owns a single volatile 15-minute grant bound to session and selected asset digests. Replacement rotates the scope. Discovery excludes unselected sessions and filenames. Local jobs reuse SessionStudio validation, cache and worker paths. Preparation permission conveys neither transcript read permission nor sample delivery permission. Existing independent package grants survive session revocation. MCP cannot replace a pending package or unfinished batch. The Studio grant endpoint requires same-origin interaction and stays outside the MCP endpoint list.
 
-## ADR-023 — Independent native tunnel utility
+## ADR-023 — Tunnel supervision belongs to macOS Micro-Tools
 
-Keep macOS tunnel supervision outside Studio/Python in `macos/PausioTunnel`.
-Reuse the official configured stdio tunnel profile; no automatic connection,
-new network ingress, credential provisioning API, or agent authority.
-Run a foreground client under an owned pipe guard with a per-user lock
-and loopback ephemeral health listener. A healthy local process alone does
-not confirm the connection; use documented readiness and recent successful
-poll evidence (degrade on unknown signals). Retain only bounded safe lifecycle
-diagnostics and open the official local dashboard for live logs. Optional
-runtime key is scoped to the profile in Keychain. The login item opens the
-utility disconnected. Only GitHub-hosted ephemeral macOS CI is used to compile
-the native target and exercise synthetic process and health fixtures; no secret,
-user Mac runner, or public notarized release.
+Keep macOS tunnel supervision outside Studio/Python in
+[macOS Micro-Tools / TunnelPulse](https://github.com/daniele21/macos-microtools/pull/57).
+The initial independent native prototype was superseded by a PulseHub-discoverable
+tool with the shared menu renderer, appearance preferences, standard
+install/update/login and popover contracts. Do not retain a second implementation
+in Pausio. Reuse the official preconfigured stdio tunnel profile (default
+`pausio`), opt-in local controls, loopback-only health and scoped runtime key.
+The guard remains separate from the GUI so PulseHub stop releases the owned
+tunnel. No new network ingress, agent authority, media/editor control, or
+automatic remote connection. Pausio owns only its deterministic local services
+and MCP interface. Real user-host connectivity remains a separate acceptance gate.
