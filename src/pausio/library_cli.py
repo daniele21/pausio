@@ -153,7 +153,7 @@ def run_library(args: argparse.Namespace) -> int:
         else:
             raise LibraryError("Unknown library action.")
     if workspace is not None:
-        run_studio(port=args.port, open_browser=not args.no_open, workspace=workspace)
+        run_studio(port=args.port, open_browser=not args.no_open, workspace=workspace, library_directory=args.data_dir)
         return 0
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return status

@@ -26,6 +26,11 @@ from pausio.planner import CUT_PRESETS, validate_cut_settings
 
 FORMAT = "pausio.project"
 VERSION = 10
+MULTI_SOURCE_VERSION = 11
+MULTI_SOURCE_MEDIA = {"kind": "multi-source"}
+MAX_MULTI_CLIPS = 24
+MAX_MULTI_DURATION_MS = 600_000
+MULTI_TYPES = frozenset({"clip.add", "clip.trim", "clip.move", "clip.remove", "timeline.approve"})
 PREVIOUS_VERSION = 9
 V8_VERSION = 8
 V7_VERSION = 7
@@ -377,9 +382,90 @@ class ProjectView:
     graphic_overlays: tuple[dict, ...] = ()
     image_overlays: tuple[dict, ...] = ()
     scene_templates: tuple[dict, ...] = ()
+    clips: tuple[dict, ...] = ()
+
+
+def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
+    """Ordered, repeatable source intervals; output time is derived, never edited."""
+    clips: list[dict] = []
+    seen: set[str] = set()
+    used_clips: set[str] = set()
+    sources: dict[str, dict] = {}
+    approved = False
+    for raw in commands:
+        cmd = _object(raw, {"id", "type", "payload"}, "command")
+        event = _id(cmd["id"], "command.id")
+        if event in seen:
+            raise ProjectFormatError("duplicate command id")
+        seen.add(event)
+        kind, payload = cmd["type"], cmd["payload"]
+        if not isinstance(kind, str) or kind not in MULTI_TYPES:
+            raise ProjectFormatError("unsupported multi-source command")
+        if kind == "timeline.approve":
+            _object(payload, set(), kind)
+            if not clips:
+                raise ProjectFormatError("Aggiungi almeno una clip prima di confermare.")
+            approved = True
+            continue
+        if kind == "clip.add":
+            _object(payload, {"clip_id", "source", "start_ms", "end_ms"}, kind)
+            ident = _id(payload["clip_id"], "clip_id")
+            if ident in used_clips or len(clips) >= MAX_MULTI_CLIPS:
+                raise ProjectFormatError("duplicate clip or clip limit reached")
+            used_clips.add(ident)
+            source = _validate_media(payload["source"])
+            old = sources.setdefault(source["sha256"], source)
+            # Filenames are cosmetic, but the same source hash must have one clock.
+            if any(old[k] != source[k] for k in ("duration_ms", "has_audio")):
+                raise ProjectFormatError("conflicting source metadata")
+            clips.append({"clip_id": ident, "source": source,
+                          "start_ms": payload["start_ms"], "end_ms": payload["end_ms"]})
+        else:
+            fields = {"clip_id"} | ({"start_ms", "end_ms"} if kind == "clip.trim" else
+                                     {"index"} if kind == "clip.move" else set())
+            _object(payload, fields, kind)
+            ident = _id(payload["clip_id"], "clip_id")
+            index = next((i for i, c in enumerate(clips) if c["clip_id"] == ident), None)
+            if index is None:
+                raise ProjectFormatError("clip target does not exist")
+            if kind == "clip.remove":
+                clips.pop(index)
+            elif kind == "clip.move":
+                target = _integer(payload["index"], "index")
+                if not 0 <= target < len(clips):
+                    raise ProjectFormatError("clip index outside timeline")
+                clips.insert(target, clips.pop(index))
+            else:
+                clips[index] = {**clips[index], "start_ms": payload["start_ms"], "end_ms": payload["end_ms"]}
+        total = 0
+        for clip in clips:
+            start = _integer(clip["start_ms"], "start_ms")
+            end = _integer(clip["end_ms"], "end_ms")
+            if not 0 <= start < end <= clip["source"]["duration_ms"] or end-start < 100:
+                raise ProjectFormatError("Intervallo clip non valido (minimo 100 ms).")
+            total += end-start
+        if total > MAX_MULTI_DURATION_MS:
+            raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
+        approved = False
+    return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved)
+
+
+def multi_output_clips(tape: ProjectTape) -> list[dict]:
+    """Source/output half-open interval mapping for UI and renderer."""
+    if not tape.is_multi_source:
+        raise ProjectFormatError("Expected multi-source project")
+    output = 0
+    rows = []
+    for clip in tape.view.clips:
+        end = output + clip["end_ms"] - clip["start_ms"]
+        rows.append({**copy.deepcopy(clip), "output_start_ms": output, "output_end_ms": end})
+        output = end
+    return rows
 
 
 def _replay(media: dict, commands: tuple[dict, ...]) -> ProjectView:
+    if media == MULTI_SOURCE_MEDIA:
+        return _replay_multi(commands)
     duration = media["duration_ms"]
     current: list[dict] = []
     suggestion: list[dict] | None = None
@@ -780,7 +866,8 @@ class ProjectTape:
         history_cursor: int | None = None,
         revision: int | None = None,
     ) -> None:
-        self.media = _validate_media(media)
+        self.is_multi_source = media == MULTI_SOURCE_MEDIA
+        self.media = copy.deepcopy(MULTI_SOURCE_MEDIA) if self.is_multi_source else _validate_media(media)
         if not isinstance(commands, (list, tuple)) or len(commands) > MAX_COMMANDS:
             raise ProjectFormatError(f"commands must be an array of at most {MAX_COMMANDS}")
         self.commands = tuple(copy.deepcopy(list(commands)))
@@ -832,7 +919,7 @@ class ProjectTape:
     def append(self, kind: str, payload: dict, *, event_id: str | None = None) -> ProjectTape:
         if self.history_cursor >= MAX_COMMANDS or self.revision >= MAX_REVISION:
             raise ProjectFormatError("command history limit reached; create a new project")
-        if not isinstance(kind, str) or kind not in _TYPES:
+        if not isinstance(kind, str) or kind not in (MULTI_TYPES if self.is_multi_source else _TYPES):
             raise ProjectFormatError(f"unsupported command type: {kind}")
         if not isinstance(payload, dict):
             raise ProjectFormatError("command payload must be an object")
@@ -847,6 +934,8 @@ class ProjectTape:
         )
 
     def edit_plan(self, source: str) -> EditPlan | None:
+        if self.is_multi_source:
+            raise ProjectFormatError("Multi-source projects require original-source clip mapping")
         if not self.view.segments:
             return None
         return EditPlan(
@@ -859,7 +948,7 @@ class ProjectTape:
     def as_dict(self) -> dict:
         return {
             "format": FORMAT,
-            "schema_version": VERSION,
+            "schema_version": MULTI_SOURCE_VERSION if self.is_multi_source else VERSION,
             "media": copy.deepcopy(self.media),
             "commands": copy.deepcopy(list(self.commands)),
             "history_cursor": self.history_cursor,
@@ -873,6 +962,13 @@ class ProjectTape:
         version = document.get("schema_version")
         if type(version) is not int:
             raise ProjectFormatError("project schema_version must be an integer")
+        if version == MULTI_SOURCE_VERSION:
+            obj = _object(document, {"format", "schema_version", "media", "commands", "history_cursor", "revision"}, "project")
+            if obj["media"] != MULTI_SOURCE_MEDIA:
+                raise ProjectFormatError("v11 requires multi-source media mode")
+            return cls(obj["media"], obj["commands"], history_cursor=obj["history_cursor"], revision=obj["revision"])
+        if document.get("media") == MULTI_SOURCE_MEDIA:
+            raise ProjectFormatError("multi-source projects require schema v11")
         if version == LEGACY_VERSION:
             obj = _object(
                 document, {"format", "schema_version", "media", "commands"}, "legacy project"
@@ -894,6 +990,8 @@ class ProjectTape:
         raise ProjectFormatError("unsupported project format or schema version")
 
     def require_media(self, *, sha256: str, duration_ms: int, has_audio: bool) -> None:
+        if self.is_multi_source:
+            raise ProjectFormatError("Apri un progetto multi-sorgente dalla libreria sessioni.")
         if (
             self.media["sha256"] != sha256
             or self.media["duration_ms"] != duration_ms

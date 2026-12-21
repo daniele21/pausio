@@ -165,8 +165,11 @@ class LibraryE2E(unittest.TestCase):
             self.assertEqual(len(lib.list_media("rattle")), 1)
             # Independent writers must not bypass the SQLite reservation.
             with lib._write():
-                with self.assertRaises(LibraryError):
-                    MediaLibrary(self.root)
+                # Readers can poll the registry while a proxy writer runs.
+                with MediaLibrary(self.root) as reader:
+                    self.assertEqual(len(reader.list_media("rattle")), 1)
+                    with self.assertRaises(LibraryError):
+                        reader.create_session("second")
             self.assertTrue(lib.original("rattle", good["asset_id"]).is_file())
             self.assertFalse(list(lib.originals.glob(".stage-*")))
         with MediaLibrary(self.root, max_asset_bytes=20) as lib:

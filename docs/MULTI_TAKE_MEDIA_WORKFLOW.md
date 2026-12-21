@@ -1,6 +1,6 @@
 # Multi-take media foundation (increment 1)
 
-## Status and scope
+## Increment 1 — initial scope (historical)
 
 Implements the first local CLI vertical slice of the Social production workflow: sessions, multi-take import, original identity, explicit proxy/ASR preparation, reusable local caches and isolated **single-source** Studio workspaces. This is not yet a multi-source editor, a new timeline format, automatic A/B assembly or a background-job system. The existing v10 project format, typed edits, approval, render pipeline and MCP permissions stay unchanged.
 
@@ -44,13 +44,67 @@ ASR is optional, cached-weight-only on supported Apple Silicon, up to 30 minutes
 - SQLite immediate write transactions serialize ingestion/preparation. Media published atomically before row commit; after interrupted publish, an identical orphan original may be adopted on reimport (hash comparison). Stale staging files are removed under writer lock; unknown or original files never deleted automatically. Cache entries missing after crash regenerate. A batch publishes per-file, not all-or-nothing; failed items are reported.
 - Fixed media input demuxer/protocol allowlist and subprocess timeouts, max dimensions/duration/tracks, bounded proxy output size, preflight space checks. Native decoders are not OS-sandboxed; use updated FFmpeg. Resource budget is local and serial, not Internet abuse protection.
 
-## Next milestones (not shipped in this increment)
+## Milestones identified after increment 1 (see current status below)
 
 1. Native Studio session browser and selectable proxy playback with original/derived clock mapping; validate rotated, VFR, offsets, HDR/color, seek alignment on real Samsung footage. Background queue with persisted state, cancellation/progress and resource throttling.
 2. Versioned multi-source edit model (proposed v11): ordered output clips reference asset IDs and integer half-open source intervals; same canonical reducer, preserved v10 migration/history, clip-anchored captions and source/output mapping. Existing renderer normalized per clip before concat, final from verified originals.
 3. Session-wide editorial comparison and independent multi-source A/B project timelines. Bounded and revision-checked atomic command batches; scoped MCP observation only after real client compatibility proof, explicit media/ASR consent and manual approval.
 4. Audio loudness/denoise, local cache quota and safe reference-aware archival/removal, mobile durable capture and resumable transfer. Keep the existing roadmap's audio and agentic deliverables aligned.
 
-## Validation
+## Increment 1 validation
 
 Automated tests: generated distinct clips, actual FFmpeg proxy, rotate/no-audio, dedup across sessions, cache hit/corruption/failure, empty/unsupported/symlink/oversize/disk-full import, writer contention, CLI partial batch, source hash immutability, separate v10 workspaces + real commands/approval/recovery, mocked ASR cache and attach. Apple Silicon real MLX inference, audio listening, full VFR/seek parity, long real high-bitrate >2 GiB footage and Studio UI proxy integration remain to be tested. A synthetic valid MP4 padded with a free box above 2 GiB was imported successfully in a local Linux stress test; this exercises byte streaming, not long-recording decoder performance. No personal media or transcripts in Git.
+
+## Increment 2/3 — session workbench and v11 montage
+
+Launch `pausio studio`, then **Sessioni multi-take** from the editor, or open
+`http://127.0.0.1:<studio-port>/library` on the same computer. `--library-dir`
+selects the same dedicated private library root used by the CLI. Existing v10
+workspaces are not changed. SQLite v1 registries migrate in place to v2 by
+adding an `assemblies` table in one transaction.
+
+1. Create/select a recording session and select up to 32 files per import batch.
+   Browser uploads are streamed directly to the private registry, 1 MiB chunks,
+   default **8 GiB per file**; duplicate originals share content-addressed storage.
+   File progress is real transferred bytes; a failed take does not undo successful
+   takes. Retry from the beginning after interruption (no resumable offsets yet).
+2. Generate 360p or 720p proxies for individual takes or the next 32 missing
+   takes. Jobs run off the HTTP thread, one costly library writer per SQLite
+   registry; state polling remains available during encoding. Cached proxies are
+   reusable across sessions and can be cleared with explicit library-wide consent.
+3. Create independent variants (e.g. `angle-a`, `angle-b`), play a take, mark its
+   source in/out (seconds displayed, integer ms stored) and add a clip. Proxy
+   cursor marks are approximate; use original playback where browser codecs allow,
+   and verify cuts visually/acoustically in the rendered preview. Repeated source
+   intervals across clips and arbitrary clip order are supported.
+4. Trim, move, remove, undo/redo; SQLite saves every accepted command before
+   returning a snapshot. A separate revisioned project import/export retains
+   redo history and validates all original source references, including inactive
+   commands. Existing v10 JSON still opens only in the single-source editor.
+5. Generate a 540×960 FFmpeg preview directly from originals. Confirm the
+   montage explicitly, then export 1080×1920 MP4. Render output is staged,
+   probed and published atomically; files are revision/fingerprint bound. A new
+   edit invalidates approval and stale render access. Previous derived renders of
+   the same kind/variant are reclaimed only after a successful new render.
+
+### v11 scope and bounds
+
+The existing `ProjectTape` history/cursor/revision code now dispatches a pure
+multi-source reducer for `media.kind=multi-source`, with `clip.add` (stable ID,
+validated source fingerprint, label/duration/audio clock), `clip.trim`,
+`clip.move`, `clip.remove`, and `timeline.approve`. A clip's exact output-time
+interval is derived by summing its predecessors. The shared `media.render`
+compiler accepts a validated ordered original input/interval mapping: accurate
+per-clip input seek, normalized portrait geometry with padding, 30 fps,
+48 kHz stereo audio, silence for clips without audio when other clips have it,
+then the same concat and output encoder. Maximum 24 clips, 10 minutes output,
+100 ms minimum clip. No VFR frame-exact or HDR tone-mapping guarantee; cuts are
+quantized to output frames; real phone A/V offset quality still needs review.
+Proxy jobs are in-memory (derived cache is durable); after interruption retry.
+No v11 captions, graphics, ASR-based proposals, music, existing v10 FX, or MCP
+mutation endpoints yet. No raw file paths or media bytes in portable projects.
+Studio is loopback-only, uses existing Host/Origin checks and bounded request
+workers, and uses validated IDs for every media request. Original bytes are
+hashed on initial playback/stat change and before/after final rendering.
+The current native decoder is not sandboxed. The old editor's local-delete
+button does not delete media library originals; cache cleanup only removes proxies.

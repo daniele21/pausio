@@ -14,6 +14,7 @@ import os
 import sys
 import re
 import shutil
+import sqlite3
 import tempfile
 import threading
 import time
@@ -40,6 +41,8 @@ from pausio.project_commands import ProjectTape, ProjectFormatError, UI_COMMANDS
 from pausio.visual_fx_auto import propose_visual_fx
 from pausio.editorial_planner import propose_editorial_plan
 from pausio.face_reframe import propose_face_anchor, FaceAnalysisUnavailable
+from pausio.studio_library import SessionStudio
+from pausio.media_library import LibraryError, DEFAULT_MAX_BYTES
 from pausio.studio_persistence import StudioSessionStore, RecoveryError, default_studio_directory
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
@@ -50,10 +53,14 @@ MAX_AUDIO_BYTES = 60 * 1024 * 1024
 MAX_ACTIVE_CONNECTIONS = 24
 SOCKET_IDLE_TIMEOUT_S = 15
 STUDIO_LISTEN_BACKLOG = 32
+LIBRARY_UPLOAD_DEADLINE_S = 3600
 AUDIO_EXTENSIONS = frozenset({'.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg'})
 ALLOWED_VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".mkv", ".webm"})
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/library": ("library.html", "text/html; charset=utf-8"),
+    "/library.css": ("library.css", "text/css; charset=utf-8"),
+    "/library.js": ("library.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/image_overlay_ui.css": ("image_overlay_ui.css", "text/css; charset=utf-8"),
     "/audio_monitor_ui.js": ("audio_monitor_ui.js", "text/javascript; charset=utf-8"),
@@ -1076,8 +1083,9 @@ class StudioServer(ThreadingHTTPServer):
     allow_reuse_address = True
     request_queue_size = STUDIO_LISTEN_BACKLOG
 
-    def __init__(self, address: tuple[str, int], workspace: StudioWorkspace):
+    def __init__(self, address: tuple[str, int], workspace: StudioWorkspace, library_directory: Path | None = None):
         self.workspace = workspace
+        self.library_studio = SessionStudio(library_directory)
         self._client_slots = threading.BoundedSemaphore(MAX_ACTIVE_CONNECTIONS)
         super().__init__(address, StudioHandler)
 
@@ -1215,6 +1223,9 @@ class StudioHandler(BaseHTTPRequestHandler):
         try:
             self._check_post_security()
             path = urlsplit(self.path).path
+            if path.startswith("/api/library/"):
+                self._library_post(path.removeprefix("/api/library/"))
+                return
             if path == "/api/import":
                 self._import()
                 return
@@ -1297,6 +1308,76 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._failed(409 if "in corso" in str(exc) or "Versione" in str(exc) else 400, str(exc))
         except Exception:
             self._failed(500, "Errore interno. Controlla il terminale di Pausio.")
+
+    def _library_post(self, action: str) -> None:
+        service = self.server.library_studio
+        try:
+            if action == "upload":
+                if self.headers.get("Content-Type") != "application/octet-stream":
+                    raise LibraryError("Upload video non valido.")
+                size = self._content_length(DEFAULT_MAX_BYTES)
+                deadline = time.monotonic() + LIBRARY_UPLOAD_DEADLINE_S
+                # read1 returns after at most one underlying socket read; a
+                # slow streaming client cannot reset the wall-time budget.
+                def read_chunk(amount):
+                    if time.monotonic() >= deadline:
+                        raise LibraryError("Tempo massimo di importazione superato.")
+                    return self.rfile.read1(amount)
+                from types import SimpleNamespace
+                result = service.import_stream(self.headers.get("X-Pausio-Session", ""),
+                                               unquote(self.headers.get("X-Filename", "")), SimpleNamespace(read=read_chunk), size)
+            elif action == "job":
+                self._json(202, service.start_job(self._read_json()))
+                return
+            elif action in {"create", "variant", "command", "import-project", "clear-proxies"}:
+                result = service.mutate(action, self._read_json())
+            else:
+                self._failed(404, "Endpoint libreria non trovato.")
+                return
+            self._json(200, result)
+        except (LibraryError, ProjectFormatError, StudioError) as exc:
+            self._failed(409 if "in corso" in str(exc) or "Versione" in str(exc) or "busy" in str(exc) else 400, str(exc))
+        except (MediaError, OSError, sqlite3.Error, TypeError, ValueError):
+            self._failed(400, "Operazione libreria non riuscita; riprova o verifica il file.")
+
+    def _library_get(self, action: str, headers_only: bool = False) -> None:
+        # Browser video requests cannot attach a custom header. Same-origin
+        # resource policy and Fetch Metadata prevent cross-site embedding/reads.
+        if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none") or self.headers.get("Origin") not in (None, "http://"+self.headers["Host"]):
+            if headers_only:
+                self._headers(403, 0, "text/plain")
+                self.end_headers()
+            else:
+                self._failed(403, "Origine non autorizzata.")
+            return
+        try:
+            raw = urlsplit(self.path).query
+            if len(raw) > 400:
+                raise LibraryError("Query non valida.")
+            query = parse_qs(raw, strict_parsing=True)
+            if any(len(v) != 1 for v in query.values()):
+                raise LibraryError("Query non valida.")
+            args = {k: v[0] for k, v in query.items()}
+            service = self.server.library_studio
+            if action == "state" and not headers_only and set(args) in (set(), {"session"}, {"session", "variant"}):
+                self._json(200, service.state(**args))
+            elif action == "project" and not headers_only and set(args) == {"session", "variant"}:
+                data = json.dumps(service.project(**args), ensure_ascii=False, indent=2).encode()
+                self._headers(200, len(data), "application/json; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="pausio-multi.pausio.json"')
+                self.end_headers()
+                self.wfile.write(data)
+            elif action == "media" and set(args) in ({"session", "asset"}, {"session", "asset", "proxy"}, {"session", "variant", "kind", "revision"}):
+                path = service.media_path(**args)
+                self._stream_media(path, path.stat().st_size, headers_only, exported=args.get("kind") == "export")
+            else:
+                self._failed(404, "Risorsa libreria non trovata.")
+        except (LibraryError, ProjectFormatError, OSError, sqlite3.Error, TypeError, ValueError):
+            if headers_only:
+                self._headers(404, 0, "text/plain")
+                self.end_headers()
+            else:
+                self._failed(400, "Risorsa non disponibile; verifica la sessione o rigenera il proxy.")
 
     def _import_image(self) -> None:
         if self.headers.get("Content-Type") != "application/octet-stream":
@@ -1417,6 +1498,9 @@ class StudioHandler(BaseHTTPRequestHandler):
             except OSError:
                 self._failed(500, "Asset UI non disponibile.")
             return
+        if path.startswith("/api/library/"):
+            self._library_get(path.removeprefix("/api/library/"))
+            return
         if path == "/api/state":
             self._json(200, self.server.workspace.snapshot())
             return
@@ -1517,7 +1601,9 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._headers(204, 0, "image/x-icon")
             self.end_headers()
             return
-        if path.startswith("/api/audio/"):
+        if path == "/api/library/media":
+            self._library_get("media", headers_only=True)
+        elif path.startswith("/api/audio/"):
             self._media(False, True, audio_sha=path.removeprefix("/api/audio/"))
         elif path in {"/api/media", "/api/export", "/api/preview", "/api/preview/range"}:
             self._media(path == "/api/export", True,
@@ -1563,6 +1649,11 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._failed(404, "Video non disponibile.")
                 return
             total = path.stat().st_size
+        self._stream_media(path, total, headers_only, exported=exported, audio_mime=audio_mime,
+                           preview=preview, preview_range=preview_range)
+
+    def _stream_media(self, path: Path, total: int, headers_only: bool, *, exported=False,
+                      audio_mime=None, preview=False, preview_range=False) -> None:
         if total <= 0:
             self._failed(404, "Video vuoto.")
             return
@@ -1616,7 +1707,8 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def create_server(*, port: int = 8765, workspace: StudioWorkspace | None = None) -> StudioServer:
+def create_server(*, port: int = 8765, workspace: StudioWorkspace | None = None,
+                  library_directory: Path | None = None) -> StudioServer:
     """Bind directly to the first free loopback TCP port at or above `port`.
 
     Bind itself is the availability check: a separate probe followed by bind
@@ -1630,7 +1722,9 @@ def create_server(*, port: int = 8765, workspace: StudioWorkspace | None = None)
     candidates = (0,) if port == 0 else range(port, 65536)
     for candidate in candidates:
         try:
-            return StudioServer(("127.0.0.1", candidate), active_workspace)
+            if library_directory is None:
+                return StudioServer(("127.0.0.1", candidate), active_workspace)
+            return StudioServer(("127.0.0.1", candidate), active_workspace, library_directory=library_directory)
         except OSError as exc:
             if exc.errno != errno.EADDRINUSE:
                 raise
@@ -1641,13 +1735,13 @@ def create_server(*, port: int = 8765, workspace: StudioWorkspace | None = None)
 
 def run_studio(
     *, port: int = 8765, open_browser: bool = True, data_dir: Path | None = None,
-    workspace: StudioWorkspace | None = None,
+    workspace: StudioWorkspace | None = None, library_directory: Path | None = None,
 ) -> None:
     if workspace is not None and data_dir is not None:
         raise ValueError("Provide either an existing workspace or a data directory.")
     workspace = workspace if workspace is not None else StudioWorkspace(data_dir=data_dir or default_studio_directory())
     try:
-        server = create_server(port=port, workspace=workspace)
+        server = create_server(port=port, workspace=workspace, library_directory=library_directory)
     except BaseException:
         workspace.close()
         raise

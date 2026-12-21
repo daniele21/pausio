@@ -249,3 +249,11 @@ individual takes in independent existing Studio workspaces. No raw media upload
 and no implicit model download. See [the workflow and exact CLI commands](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
 The current v10 editor is still single-source; multi-source timeline, Studio
 proxy playback and background queue are planned, not implemented in this slice.
+
+**Multi-take in Studio (increment 2/3):** open `pausio studio`, then **Sessioni
+multi-take**. Import several takes, prepare 360p/720p viewing proxies, create
+independent editorial variants, trim/reorder source clips, preview the actual
+render and explicitly approve/export a vertical MP4. Original video bytes
+remain local and deduplicated; v10 single-source projects still work. Use
+`--library-dir /Volumes/YourSSD/PausioLibrary` for an existing private media
+library. See [workflow and v11 limitations](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-23--session-workbench-and-v11-montage).

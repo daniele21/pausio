@@ -204,3 +204,9 @@ Quando cambia l'API MCP, aggiornare contemporaneamente **mcp_tool_catalog.py**, 
 - [Osservazione video](VISUAL_OBSERVATION_V1.md) e [osservazione audio](AUDIO_OBSERVATION_V1.md) — consensi, timestamp e quote.
 - [Editorial Motion System](EDITORIAL_MOTION_SYSTEM_V1.md) — 8 scene, regia modulare, vincoli.
 - [Piano editing agentico](AGENTIC_EDITING_PLAN.md) — roadmap; le voci PROPOSED non sono feature disponibili.
+
+**Studio multi-take (v11, locale):** `pausio studio --library-dir <directory>`
+(equivalente alla libreria CLI) → `/library` → sessioni, import multi-file,
+proxy, montaggi e anteprima/export. I comandi `clip.add/trim/move/remove` e
+`timeline.approve` sono operativi nella UI v11; non sono esposti via MCP in
+questa versione. Il catalogo MCP esistente resta limitato all'editor v10.

@@ -209,3 +209,19 @@ la scena dichiara `template` e il catalogo restituisce anche `layout`,
 Restano massimo 16 eventi non sovrapposti; nelle lacune non è renderizzata
 alcuna grafica: la ripresa originale è visibile. Nessuna nuova API d'inferenza
 o un secondo renderer. [Contratto visual](EDITORIAL_MOTION_SYSTEM_V1.md).
+
+## v11: ordered multi-source montage
+
+The [v11 schema](../schemas/pausio-project-v11.schema.json) is a separate mode of
+`ProjectTape` with `media: {"kind":"multi-source"}`. `clip.add` carries
+`{clip_id, source:{filename,sha256,duration_ms,has_audio}, start_ms,end_ms}`;
+`clip.trim` carries `{clip_id,start_ms,end_ms}`; `clip.move` carries
+`{clip_id,index}` (zero-based destination); `clip.remove` carries `{clip_id}`;
+`timeline.approve` carries `{}`. All intervals are half-open, on the referenced
+original's clock. Clip order, not source time, controls output order; repeats
+and source overlaps across different clips are allowed. IDs, bounds, limits,
+revision and inactive redo tail are validated. Every output edit invalidates
+approval. Source metadata and bytes are verified against the chosen session on
+project import and render. v1–v10 import/export behavior is unchanged; v11 must
+be opened from the session workspace. v10 effects/captions are not interpreted
+as v11 events. Maximum 24 clips and 10 minutes output in this first slice.

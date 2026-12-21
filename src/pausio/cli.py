@@ -40,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     studio_cmd.add_argument("--no-open", action="store_true")
     studio_cmd.add_argument("--data-dir", type=Path, help="Private local Studio autosave folder")
+    studio_cmd.add_argument("--library-dir", type=Path, help="Private local media library directory")
 
     mcp_cmd = commands.add_parser("mcp", help="Run local-only MCP stdio bridge to an already running Pausio Studio")
     mcp_cmd.add_argument("--studio-port", type=int, default=8765, help="Actual Studio loopback port (auto-selected port may differ)")
@@ -80,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "library":
             return run_library(args)
         if args.command == "studio":
-            run_studio(port=args.port, open_browser=not args.no_open, data_dir=args.data_dir)
+            run_studio(port=args.port, open_browser=not args.no_open, data_dir=args.data_dir, library_directory=args.library_dir)
             return 0
         if args.command == "mcp":
             serve_stdio(port=args.studio_port)

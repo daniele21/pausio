@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/daniele21/pausio/blob/main/schemas/pausio-project-v11.schema.json",
+  "title": "Pausio portable project v11 \u2014 ordered multi-source montage",
+  "description": "Source references are bound to exact original SHA-256; clip source intervals are half-open in integer milliseconds. Replay also validates bounds, unique IDs, history and 10-minute/24-clip limits.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schema_version",
+    "media",
+    "commands",
+    "history_cursor",
+    "revision"
+  ],
+  "properties": {
+    "format": {
+      "const": "pausio.project"
+    },
+    "schema_version": {
+      "const": 11,
+      "type": "integer"
+    },
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "multi-source"
+        }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "clip.add"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip_id",
+                  "source",
+                  "start_ms",
+                  "end_ms"
+                ],
+                "properties": {
+                  "clip_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "source": {
+                    "$ref": "#/$defs/source"
+                  },
+                  "start_ms": {
+                    "$ref": "#/$defs/ms"
+                  },
+                  "end_ms": {
+                    "$ref": "#/$defs/ms"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "clip.trim"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip_id",
+                  "start_ms",
+                  "end_ms"
+                ],
+                "properties": {
+                  "clip_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "start_ms": {
+                    "$ref": "#/$defs/ms"
+                  },
+                  "end_ms": {
+                    "$ref": "#/$defs/ms"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "clip.move"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip_id",
+                  "index"
+                ],
+                "properties": {
+                  "clip_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "clip.remove"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip_id"
+                ],
+                "properties": {
+                  "clip_id": {
+                    "$ref": "#/$defs/id"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "timeline.approve"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              }
+            }
+          }
+        ]
+      }
+    },
+    "history_cursor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2000,
+      "description": "Applied prefix length; remaining command tail is redo history."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647,
+      "description": "Monotonic project revision, increased by commands and undo/redo. Not the command count."
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 172800000
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filename",
+        "sha256",
+        "duration_ms",
+        "has_audio"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[^/\\\\\\u0000]+$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 172800000
+        },
+        "has_audio": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

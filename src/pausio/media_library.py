@@ -1,6 +1,6 @@
-"""Private, content-addressed recording sessions; independent of edit format v10.
+"""Private, content-addressed recording sessions; with private session and montage persistence.
 
-Local CLI only. SQLite metadata transactions serialize writes; media is published
+Local CLI and Studio. SQLite metadata transactions serialize writes; media is published
 atomically before the reference commits. Interrupted operations can leave an
 unreferenced verified original, never a dangling committed reference. No storage
 reclamation of originals is automatic.
@@ -32,7 +32,7 @@ DEFAULT_MAX_BYTES = 8 * GIB
 MAX_ASSET_BYTES = 64 * GIB
 DISK_RESERVE_BYTES = 256 * 1024**2
 CHUNK_BYTES = 1024**2
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_BATCH = 32
 ASR_CACHE_VERSION = 1
 MAX_ASR_DURATION_MS = 30 * 60 * 1000
@@ -124,9 +124,12 @@ class MediaLibrary:
         try:
             self.db.execute("PRAGMA foreign_keys=ON")
             self.db.execute("PRAGMA synchronous=FULL")
+            version = self.db.execute("PRAGMA user_version").fetchone()[0]
+            if version == SCHEMA_VERSION:
+                return
             with self._write():
                 version = self.db.execute("PRAGMA user_version").fetchone()[0]
-                if version not in (0, SCHEMA_VERSION):
+                if version not in (0, 1, SCHEMA_VERSION):
                     raise LibraryError("Unsupported library schema; refusing to alter it.")
                 if version == 0:
                     for command in (
@@ -136,6 +139,8 @@ class MediaLibrary:
                         "CREATE TABLE derived (asset_id TEXT REFERENCES assets(sha256), kind TEXT NOT NULL, cache_key TEXT NOT NULL, size_bytes INTEGER NOT NULL, sha256 TEXT NOT NULL, metadata TEXT NOT NULL, PRIMARY KEY(asset_id,kind,cache_key))",
                     ):
                         self.db.execute(command)
+                if version in (0, 1):
+                    self.db.execute("CREATE TABLE assemblies (session_id TEXT REFERENCES sessions(id), variant TEXT NOT NULL, document TEXT NOT NULL, PRIMARY KEY(session_id,variant))")
                     self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         except BaseException:
             self.db.close()
@@ -219,55 +224,66 @@ class MediaLibrary:
     def import_video(self, session_id: str, source: Path) -> dict:
         source = source.expanduser().absolute()
         if source.is_symlink() or source.suffix.lower() not in VIDEO_EXTENSIONS:
-            raise LibraryError("Select a regular local MP4, MOV, M4V, MKV or WebM file (not a symlink).")
-        label = _label(source.name)
+            raise LibraryError("Select a regular local video (not a symlink).")
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(source, flags), "rb") as incoming:
+            before = os.fstat(incoming.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise LibraryError("Non-regular video file.")
+            def unchanged():
+                if incoming.read(1) or not _same_file(before, os.fstat(incoming.fileno())):
+                    raise LibraryError("Source changed during import.")
+            return self.import_stream(session_id, source.name, incoming, before.st_size, after_read=unchanged)
+
+    def import_stream(self, session_id: str, filename: str, incoming, size: int, *, after_read=None) -> dict:
+        """Direct browser/CLI streaming ingestion, one staging copy; trust declared length only as a cap."""
+        label = _label(filename)
+        suffix = Path(label).suffix.lower()
+        if "/" in label or "\\" in label or suffix not in VIDEO_EXTENSIONS:
+            raise LibraryError("Only supported video basenames are allowed.")
+        if type(size) is not int or not 0 < size <= self.max_asset_bytes:
+            raise LibraryError("Empty or oversized video.")
         with self._write():
             self._require_session(session_id)
             self._purge_staging(self.originals)
-            with os.fdopen(os.open(source, flags), "rb") as incoming:
-                before = os.fstat(incoming.fileno())
-                if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= self.max_asset_bytes:
-                    raise LibraryError("Empty, non-regular or oversized video.")
-                self._space(before.st_size)
-                fd, name = tempfile.mkstemp(prefix=".stage-", suffix=source.suffix.lower(), dir=self.originals)
-                staged = Path(name)
-                try:
-                    digest = hashlib.sha256()
-                    written = 0
-                    with os.fdopen(fd, "wb") as target:
-                        while chunk := incoming.read(CHUNK_BYTES):
-                            written += len(chunk)
-                            if written > before.st_size:
-                                raise LibraryError("Source changed during import.")
-                            target.write(chunk)
-                            digest.update(chunk)
-                        target.flush()
-                        os.fsync(target.fileno())
-                    if written != before.st_size or not _same_file(before, os.fstat(incoming.fileno())):
-                        raise LibraryError("Source changed during import.")
-                    sha = digest.hexdigest()
-                    known = self.db.execute("SELECT * FROM assets WHERE sha256=?", (sha,)).fetchone()
-                    reused = known is not None
-                    if known is not None:
-                        self._verify(self._original_path(known), written, sha)
+            self._space(size)
+            fd, name = tempfile.mkstemp(prefix=".stage-", suffix=suffix, dir=self.originals)
+            staged = Path(name)
+            try:
+                digest = hashlib.sha256()
+                remaining = size
+                with os.fdopen(fd, "wb") as target:
+                    while remaining:
+                        chunk = incoming.read(min(CHUNK_BYTES, remaining))
+                        if not chunk or len(chunk) > remaining:
+                            raise LibraryError("Video upload interrupted or invalid length.")
+                        target.write(chunk)
+                        digest.update(chunk)
+                        remaining -= len(chunk)
+                    if after_read is not None:
+                        after_read()
+                    target.flush()
+                    os.fsync(target.fileno())
+                sha = digest.hexdigest()
+                known = self.db.execute("SELECT * FROM assets WHERE sha256=?", (sha,)).fetchone()
+                reused = known is not None
+                if known is not None:
+                    self._verify(self._original_path(known), size, sha)
+                else:
+                    metadata = inspect_library_video(staged)
+                    final = self.originals / (sha + suffix)
+                    if final.exists() or final.is_symlink():
+                        self._verify(final, size, sha)
                     else:
-                        metadata = inspect_library_video(staged)
-                        final = self.originals / (sha + staged.suffix)
-                        # If interrupted after publish and before DB commit, adopt
-                        # only identical bytes. Never overwrite an existing original.
-                        if final.exists() or final.is_symlink():
-                            self._verify(final, written, sha)
-                        else:
-                            os.link(staged, final)
-                        _sync_directory(self.originals)
-                        self.db.execute("INSERT INTO assets(sha256,suffix,size_bytes,metadata) VALUES(?,?,?,?)",
-                                        (sha, staged.suffix, written, json.dumps(metadata)))
-                    self.db.execute("INSERT OR IGNORE INTO takes(session_id,asset_id,label) VALUES(?,?,?)",
-                                    (session_id, sha, label))
-                    return {"asset_id": sha, "label": label, "size_bytes": written, "reused": reused}
-                finally:
-                    staged.unlink(missing_ok=True)
+                        os.link(staged, final)
+                    _sync_directory(self.originals)
+                    self.db.execute("INSERT INTO assets(sha256,suffix,size_bytes,metadata) VALUES(?,?,?,?)",
+                                    (sha, suffix, size, json.dumps(metadata)))
+                self.db.execute("INSERT OR IGNORE INTO takes(session_id,asset_id,label) VALUES(?,?,?)",
+                                (session_id, sha, label))
+                return {"asset_id": sha, "label": label, "size_bytes": size, "reused": reused}
+            finally:
+                staged.unlink(missing_ok=True)
 
     def _derived_path(self, asset_id: str, kind: str, cache_key: str) -> Path:
         suffix = {"proxy": ".mp4", "transcript": ".json"}.get(kind)

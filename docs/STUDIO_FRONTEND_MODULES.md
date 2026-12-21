@@ -17,3 +17,8 @@ There is **no npm installation, bundler or framework dependency**.
 3. Do not introduce duplicate timeline/edit state. Use the project revision and serialized command tape.
 4. Move legacy code by *behavioral extraction*: no logic changes in the same PR, verify HTTP static-asset availability and full Playwright editor flows.
 5. Next candidates: timeline UI/scrubbing and Studio job orchestration. Do not split purely to chase line counts; explicitly check dependencies and lifecycle first.
+
+- `library.js`, `library.css`, `library.html`: session workbench within Studio,
+  backed by `studio_library.py` and the same `ProjectTape`/`media.render` engine.
+  Browsing selection is ephemeral; clip edits are typed v11 events and all
+  authoritative timeline state comes from the server. No framework/dependency.

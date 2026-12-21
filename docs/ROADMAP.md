@@ -136,3 +136,14 @@ See [detailed agentic editing execution plan](AGENTIC_EDITING_PLAN.md) for depen
 - [ ] MT-05: Audio mastering/quality, mobile durable recording, retention and full Rattle pilot.
 
 See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); the first two slices do not claim Studio proxy playback or multi-source render.
+
+### Multi-take increment 2/3 (implemented on feature branch)
+
+- Studio `/library`: browser session creation, direct streaming multi-upload,
+  proxy preparation and playback with original/derived distinction, cache cleanup.
+- v11 typed montage: ordered multi-source trim/reorder/remove, independent
+  variants, undo/redo, portable import/export, rendered preview and approval-gated
+  final from verified originals. Existing v10 editor unchanged.
+- Remaining: persisted cancel/resume job queue, exact proxy clock parity and
+  real-device HDR/VFR/offset QA, clip-anchored transcript/captions and effects,
+  technical audio QC + editorial MCP pilot, mobile resumable transfer.

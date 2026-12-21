@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css">
+  <script defer src="/library.js"></script>
+</head>
+<body class="library-page">
+<header class="library-topbar">
+  <a class="brand-lockup" href="/"><span class="brand-icon" aria-hidden="true"><span></span><span></span><i></i></span><span class="brand-word">pausio<span class="brand-dot">.</span></span></a>
+  <span class="muted">Studio / Sessioni</span><a class="button button-outline" href="/">Editor singolo</a>
+</header>
+<main class="library-main">
+  <div class="library-heading">
+    <div><h1>Sessioni di registrazione</h1><p class="muted">Organizza i take, scegli le clip e crea più montaggi dagli stessi originali.</p></div>
+    <span class="private-indicator"><span class="private-dot"></span> Elaborazione locale</span>
+  </div>
+  <div class="library-session-bar library-panel">
+    <label for="session-picker">Sessione</label><select id="session-picker" aria-label="Sessione"></select>
+    <form id="create-session" class="library-inline"><label for="session-title">Nuova sessione</label><input id="session-title" maxlength="120" placeholder="Es. Video Rattle" required><button class="button button-primary">Crea</button></form>
+  </div>
+  <p id="library-status" role="status" aria-live="polite" class="library-status">Caricamento…</p>
+  <progress id="library-progress" hidden aria-label="Avanzamento elaborazione"></progress>
+  <div id="session-content" hidden>
+    <div class="library-workbench">
+      <section class="library-panel library-takes" aria-labelledby="takes-title">
+        <div class="library-section-head"><h2 id="takes-title">Take originali</h2><label class="button button-primary library-upload-label" for="take-upload">+ Importa video</label><input id="take-upload" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm" multiple class="library-file-input"></div>
+        <p id="take-summary" class="muted"></p>
+        <div class="library-proxy-controls"><label for="proxy-profile">Proxy</label><select id="proxy-profile"><option value="720p">720p · dettaglio</option><option value="360p">360p · leggero</option></select><button id="prepare-all" class="button button-outline">Prepara mancanti</button></div>
+        <div id="take-list" class="library-take-list"></div>
+        <button id="clear-cache" class="button button-outline">Gestisci cache proxy</button>
+      </section>
+      <section class="library-panel library-monitor" aria-labelledby="monitor-title">
+        <div class="library-section-head"><h2 id="monitor-title">Visione take</h2><span id="player-mode" class="library-chip">Nessun take</span></div>
+        <div class="library-video-well"><video id="take-player" controls playsinline preload="metadata" hidden></video><p id="player-empty" class="muted">Seleziona un take dalla libreria.</p></div>
+        <p id="selected-take" class="library-filename"></p>
+        <p id="proxy-note" class="muted">I proxy servono per la visione. Il render usa sempre gli originali.</p>
+        <button id="repair-proxy" class="button button-outline" disabled>Verifica / rigenera proxy del take</button>
+        <div class="library-source-range">
+          <div class="library-time-field"><label for="clip-start">Inizio sorgente (s)</label><input id="clip-start" type="number" min="0" step="0.001" value="0"><button id="mark-in" class="button button-outline" type="button">Usa cursore</button></div>
+          <div class="library-time-field"><label for="clip-end">Fine sorgente (s)</label><input id="clip-end" type="number" min="0" step="0.001" value="0"><button id="mark-out" class="button button-outline" type="button">Usa cursore</button></div>
+          <button id="add-clip" class="button button-primary">+ Aggiungi alla timeline</button>
+        </div>
+      </section>
+      <section class="library-panel library-project" aria-labelledby="variant-title">
+        <h2 id="variant-title">Montaggi</h2><p class="muted">Una variante per ogni angolazione editoriale.</p>
+        <label for="variant-picker">Variante attiva</label><select id="variant-picker"></select>
+        <form id="create-variant" class="library-stack"><label for="variant-name">Nuova variante (ID)</label><input id="variant-name" required maxlength="60" pattern="[a-z0-9][a-z0-9_-]*" placeholder="angle-a"><button class="button button-outline">+ Crea variante</button></form>
+        <div class="library-divider"></div>
+        <div id="project-actions" hidden>
+          <p id="project-summary" class="library-project-summary"></p>
+          <div class="library-inline"><button id="undo" class="button button-outline">↶ Annulla</button><button id="redo" class="button button-outline">↷ Ripeti</button></div>
+          <button id="preview" class="button button-outline">Genera anteprima</button>
+          <button id="approve" class="button button-outline">Conferma montaggio</button>
+          <button id="export" class="button button-primary">Esporta MP4</button>
+          <a id="download" class="button button-primary" hidden download>Scarica MP4</a>
+          <a id="project-download" class="button button-outline" download>Esporta progetto v11</a>
+          <label for="project-upload" class="button button-outline library-upload-label">Importa progetto v11</label><input id="project-upload" class="library-file-input" type="file" accept=".json">
+        </div>
+        <p class="muted library-limit">Montaggio di base: tagli, ordine e audio originale. Effetti e sottotitoli v10 non sono ancora disponibili qui.</p>
+      </section>
+    </div>
+    <section class="library-panel library-timeline" aria-labelledby="timeline-title">
+      <div class="library-section-head"><h2 id="timeline-title">Timeline del montaggio</h2><span id="timeline-duration" class="library-chip">0:00</span></div>
+      <p class="muted">L'ordine delle clip definisce il video finale. Ogni intervallo è riferito al suo take originale.</p>
+      <div id="timeline-track" class="library-track" aria-label="Durata e ordine delle clip"></div>
+      <div id="timeline-clips" class="library-clip-list"></div>
+      <div id="rendered-preview" hidden><h3>Anteprima renderizzata dagli originali</h3><video id="assembly-player" controls playsinline preload="metadata"></video></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

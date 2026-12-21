@@ -1,0 +1,152 @@
+"""Pure v11 replay and real HTTP/FFmpeg session-workbench tests."""
+from __future__ import annotations
+import copy
+import hashlib
+import http.client
+import io
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from urllib.parse import urlencode, quote
+
+from pausio.media_library import MediaLibrary, LibraryError
+from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOURCE_MEDIA,
+                                     multi_output_clips)
+from pausio.studio import StudioWorkspace, create_server
+from pausio.media import probe
+
+
+def clip(source, ident, start=0, end=500):
+    return {"clip_id": ident*32, "source": source, "start_ms": start, "end_ms": end}
+
+
+class MultiSourceCommands(unittest.TestCase):
+    def test_roundtrip_reorder_repeat_and_history(self):
+        a={"sha256":"a"*64,"filename":"a.mp4","duration_ms":2000,"has_audio":True}
+        b={"sha256":"b"*64,"filename":"b.mp4","duration_ms":2000,"has_audio":False}
+        p=ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add",clip(a,"1",1000,1500)).append("clip.add",clip(b,"2")).append("clip.add",clip(a,"3"))
+        p=p.append("clip.move",{"clip_id":"3"*32,"index":0}).append("timeline.approve",{})
+        self.assertTrue(p.view.approved)
+        self.assertEqual([x["source"]["sha256"] for x in multi_output_clips(p)], [a["sha256"],a["sha256"],b["sha256"]])
+        self.assertEqual([x["output_start_ms"] for x in multi_output_clips(p)],[0,500,1000])
+        restored=ProjectTape.from_dict(p.as_dict());self.assertEqual(restored.as_dict(),p.as_dict())
+        q=p.undo();self.assertFalse(q.view.approved);self.assertEqual(q.redo().view,p.view)
+        branch=q.append("clip.trim",{"clip_id":"3"*32,"start_ms":100,"end_ms":400});self.assertFalse(branch.can_redo)
+        self.assertFalse(branch.view.approved); self.assertGreater(branch.revision,p.revision)
+        with self.assertRaises(ProjectFormatError):p.append("clip.trim",{"clip_id":"3"*32,"start_ms":False,"end_ms":900})
+        with self.assertRaises(ProjectFormatError):p.append("segment.remove",{"segment_id":"3"*32})
+        with self.assertRaises(ProjectFormatError):p.edit_plan('x')
+        bad=q.as_dict();bad['commands'][-1]['type']='unknown'
+        with self.assertRaises(ProjectFormatError):ProjectTape.from_dict(bad)
+        bad=p.as_dict();bad['schema_version']=10
+        with self.assertRaises(ProjectFormatError):ProjectTape.from_dict(bad)
+        with self.assertRaises(ProjectFormatError):ProjectTape(a).append('clip.add',clip(a,'1'))
+
+
+def fixtures(folder):
+    a=folder/'first.mp4';b=folder/'second.mp4'
+    subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=red:s=240x320:r=30:d=2,drawbox=x=0:y=0:w=iw:h=ih:color=yellow:t=fill:enable=gte(t\\,1)',
+                    '-f','lavfi','-i','sine=frequency=440:sample_rate=44100:duration=2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-c:a','aac','-shortest',str(a)],check=True,timeout=30)
+    subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=blue:s=320x240:r=24:d=2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',str(b)],check=True,timeout=30)
+    return a,b
+
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
+class MultiSourceHTTP(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); self.root=Path(self.temp.name);self.lib=self.root/'library'
+        self.a,self.b=fixtures(self.root);self.workspace=StudioWorkspace();self.server=create_server(port=0,workspace=self.workspace,library_directory=self.lib)
+        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
+        self.host=f'127.0.0.1:{self.server.server_port}'
+    def tearDown(self):
+        if self.server.library_studio.worker:self.server.library_studio.worker.join(timeout=30)
+        self.server.shutdown();self.server.server_close();self.thread.join(timeout=2);self.workspace.close();self.temp.cleanup()
+    def req(self, method, path, body=None, headers=None):
+        conn=http.client.HTTPConnection(self.host,timeout=20)
+        headers={'X-Pausio-Client':'studio',**(headers or {})}
+        if isinstance(body,dict):body=json.dumps(body).encode();headers['Content-Type']='application/json'
+        try:
+            conn.request(method,path,body=body,headers=headers);response=conn.getresponse();raw=response.read()
+            return response.status,raw,dict(response.getheaders())
+        finally:conn.close()
+    def post(self, action, body, expected=200):
+        status,raw,_=self.req('POST','/api/library/'+action,body);self.assertEqual(status,expected,raw.decode(errors='replace'));return json.loads(raw)
+    def state(self,variant='angle-a'):
+        q=urlencode({'session':'shoot','variant':variant});status,raw,_=self.req('GET','/api/library/state?'+q);self.assertEqual(status,200,raw);return json.loads(raw)
+    def upload(self,path):
+        status,raw,_=self.req('POST','/api/library/upload',path.read_bytes(),{'Content-Type':'application/octet-stream','X-Pausio-Session':'shoot','X-Filename':quote(path.name)});self.assertEqual(status,200,raw);return json.loads(raw)['asset_id']
+    def command(self,p,kind,payload,expected=200):
+        return self.post('command',{'session':'shoot','variant':'angle-a','revision':p['revision'],'type':kind,'payload':payload},expected)
+    def wait_job(self):
+        deadline=time.monotonic()+45
+        while time.monotonic()<deadline:
+            state=self.state();job=state['job']
+            if job['status']!='running':self.assertEqual(job['status'],'done',job);return state
+            time.sleep(.15)
+        self.fail('job did not finish')
+    def test_end_to_end_and_security(self):
+        self.post('create',{'session':'shoot','title':'Shoot'});a=self.upload(self.a);b=self.upload(self.b)
+        self.assertEqual(self.upload(self.a),a)
+        p=self.post('variant',{'session':'shoot','variant':'angle-a'})['project'];self.post('variant',{'session':'shoot','variant':'angle-b'})
+        self.post('job',{'kind':'proxy','session':'shoot','assets':[a,b],'profile':'360p'},202)
+        state=self.wait_job();proxy=state['takes'][0]['derived'][0]['cache_key']
+        url='/api/library/media?'+urlencode({'session':'shoot','asset':a,'proxy':proxy})
+        status,body,h=self.req('GET',url,headers={'Range':'bytes=0-63'});self.assertEqual(status,206);self.assertEqual(len(body),64);self.assertIn('Content-Range',h)
+        self.assertEqual(self.req('HEAD',url)[0],200)
+        self.assertEqual(self.req('GET',url,headers={'Sec-Fetch-Site':'cross-site'})[0],403)
+        self.assertEqual(self.req('GET',url,headers={'Host':'evil.test'})[0],403)
+        self.assertEqual(self.req('POST','/api/library/create',{'session':'evil','title':'evil'},headers={'Origin':'https://evil.test'})[0],400)
+        self.assertEqual(self.req('POST','/api/library/upload',b'no',{'Content-Type':'application/octet-stream','X-Pausio-Session':'shoot','X-Filename':'..%2Fbad.mp4'})[0],400)
+        self.post('create',{'session':'other','title':'Other'})
+        self.assertEqual(self.req('GET','/api/library/media?'+urlencode({'session':'other','asset':a}))[0],400)
+        for asset,start,end in [(a,1100,1600),(b,200,700),(a,0,500)]:
+            p=self.command(p,'clip.add',{'asset_id':asset,'start_ms':start,'end_ms':end})['project']
+        self.assertEqual(p['duration_ms'],1500);self.assertEqual(self.state('angle-b')['project']['clips'],[])
+        self.command({'revision':0},'timeline.approve',{},409)
+        self.post('job',{'kind':'export','session':'shoot','variant':'angle-a','revision':p['revision']},400)
+        self.post('job',{'kind':'preview','session':'shoot','variant':'angle-a','revision':p['revision']},202);self.assertTrue(self.wait_job()['project']['preview_ready'])
+        p=self.command(p,'timeline.approve',{})['project'];self.post('job',{'kind':'export','session':'shoot','variant':'angle-a','revision':p['revision']},202)
+        self.assertTrue(self.wait_job()['project']['export_ready'])
+        final_url='/api/library/media?'+urlencode({'session':'shoot','variant':'angle-a','kind':'export','revision':p['revision']})
+        status,raw,headers=self.req('GET',final_url);self.assertEqual(status,200);self.assertIn('attachment',headers['Content-Disposition'])
+        target=self.root/'result.mp4';target.write_bytes(raw);info=probe(target)
+        self.assertEqual((info.width,info.height,info.has_audio),(1080,1920,True));self.assertLess(abs(info.duration_ms-1500),150)
+        # Inspect actual pixels and audio samples at the three selected output regions.
+        rgbs=[];rms=[]
+        for t in (0.25,0.75,1.25):
+            pixel=subprocess.check_output(['ffmpeg','-v','error','-ss',str(t),'-i',str(target),'-frames:v','1','-vf','crop=2:2,scale=1:1','-f','rawvideo','-pix_fmt','rgb24','-'],timeout=20)
+            rgbs.append(tuple(pixel[:3]))
+            pcm=subprocess.check_output(['ffmpeg','-v','error','-ss',str(t),'-i',str(target),'-t','0.08','-vn','-ac','1','-ar','8000','-f','s16le','-'],timeout=20)
+            samples=struct.unpack('<'+'h'*(len(pcm)//2),pcm);rms.append((sum(x*x for x in samples)/len(samples))**.5)
+        self.assertGreater(rgbs[0][0],160);self.assertGreater(rgbs[0][1],160);self.assertGreater(rgbs[1][2],160);self.assertGreater(rgbs[2][0],160);self.assertLess(rgbs[2][1],80)
+        self.assertGreater(rms[0],500);self.assertLess(rms[1],50);self.assertGreater(rms[2],500)
+        self.assertEqual(hashlib.sha256(self.a.read_bytes()).hexdigest(),a)
+        # Source hash mismatch and stale output must fail closed.
+        status,raw,_=self.req('GET','/api/library/project?session=shoot&variant=angle-a');self.assertEqual(status,200);doc=json.loads(raw)
+        bad=copy.deepcopy(doc);bad['commands'][0]['payload']['source']['sha256']='f'*64
+        self.post('import-project',{'session':'shoot','variant':'angle-b','revision':0,'document':bad},400)
+        imported=self.post('import-project',{'session':'shoot','variant':'angle-b','revision':0,'document':doc})['project'];self.assertEqual(imported['clips'],p['clips'])
+        p=self.command(p,'clip.move',{'clip_id':p['clips'][2]['clip_id'],'index':0})['project'];self.assertFalse(p['approved']);self.assertFalse(p['export_ready']);self.assertEqual(self.req('GET',final_url)[0],400)
+        self.command(p,'history.undo',{});self.assertTrue(self.state()['project']['can_redo'])
+        with MediaLibrary(self.lib) as lib:
+            self.assertEqual(len(lib.list_media('shoot')),2)
+            with self.assertRaises(LibraryError):lib.import_stream('shoot','partial.mp4',io.BytesIO(b'123'),100)
+            self.assertFalse(list(lib.originals.glob('.stage-*')))
+            self.assertTrue(lib.original('shoot',a).is_file())
+        self.post('clear-proxies',{'confirm':True});self.assertTrue(all(not t['derived'] for t in self.state()['takes']))
+
+    def test_v1_registry_migration(self):
+        with MediaLibrary(self.lib) as lib:
+            lib.create_session('shoot');lib.import_video('shoot',self.a)
+            lib.db.execute('DROP TABLE assemblies');lib.db.execute('PRAGMA user_version=1')
+        with MediaLibrary(self.lib) as lib:
+            self.assertEqual(lib.db.execute('PRAGMA user_version').fetchone()[0],2)
+            self.assertEqual(len(lib.list_media('shoot')),1)
+        self.post('variant',{'session':'shoot','variant':'angle-a'})

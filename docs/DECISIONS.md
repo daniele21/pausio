@@ -121,3 +121,18 @@ This ADR defines direction only, not a shipped media-layer schema or renderer.
 **Decision:** Implement a separate private, versioned SQLite recording-session and media registry for local acquisition and derivative caching. SHA-256 identifies originals globally; session membership is many-to-many; no base64 source media or user paths enter portable project files. Immutable original assets and disposable derived proxies are separated. Store validated source metadata plus cache settings/versions, verify digests before reuse, and stage/publish files before committing references. Serialize local writers, preflight storage, and never automatically evict originals.
 
 **Compatibility:** v10 ProjectTape remains canonical for every output-affecting edit. Expose a local CLI library/open command that creates independent, persistent **single-source** Studio workspaces sharing verified original bytes by hardlink. Cached ASR can be explicitly attached; final render uses original media. No new MCP surface or alternate editing engine. Proxy playback integration, multi-source v11 migration, background jobs and reference-aware deletion are later slices. See [multi-take workflow](MULTI_TAKE_MEDIA_WORKFLOW.md) for precise contracts and QA limits.
+
+## ADR-018 — Multi-source montage mode without reinterpreting v10 (implemented)
+
+- Keep `pausio.project` v10 for existing single-source features and use v11
+  `media.kind=multi-source` for ordered clip assembly. Do not silently migrate
+  source-anchored captions/effects into another timebase.
+- Share `ProjectTape` history, revision, validation and the FFmpeg renderer;
+  use source fingerprints per clip and derive output ranges deterministically.
+- Save variants in the same private registry transaction (schema v2);
+  source references must belong to the selected recording session.
+- Browser proxies are approximate viewing assets, not final render inputs.
+  Explicit final approval and revision-bound output remain mandatory.
+- Jobs are local, bounded and asynchronous; no remote/agent exposure or raw
+  media transfer beyond the local browser. Persistent job/cancellation support
+  and v11 caption/effect time mapping remain follow-up gates.

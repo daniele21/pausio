@@ -1,0 +1,64 @@
+"""Real session UI: multi-upload, proxy playback, edits, preview and download."""
+from __future__ import annotations
+import json, os, subprocess, tempfile, threading, unittest
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from pausio.studio import StudioWorkspace, create_server
+from pausio.media import probe
+
+ARTIFACTS=Path(os.environ.get('PAUSIO_UI_ARTIFACTS','/tmp/pausio-ui-audit'))
+
+class SessionWorkbenchAudit(unittest.TestCase):
+    def test_multitake_ui(self):
+        ARTIFACTS.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); inputs=[]
+            for i,(color,tone) in enumerate([('red',440),('blue',880)]):
+                target=root/f'take-{i+1}.mp4'
+                subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i',f'color={color}:s=240x320:r=24:d=2',
+                                '-f','lavfi','-i',f'sine={tone}:duration=2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-c:a','aac','-shortest',str(target)],check=True,timeout=30)
+                inputs.append(str(target))
+            workspace=StudioWorkspace();server=create_server(port=0,workspace=workspace,library_directory=root/'library')
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    options={'headless':True,'args':['--no-sandbox']}
+                    if os.environ.get('PAUSIO_CHROMIUM_EXECUTABLE'):options['executable_path']=os.environ['PAUSIO_CHROMIUM_EXECUTABLE']
+                    browser=pw.chromium.launch(**options);context=browser.new_context(viewport={'width':1440,'height':900},accept_downloads=True);page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/');page.get_by_role('link',name='Sessioni multi-take →').click();page.wait_for_url('**/library')
+                    page.locator('#session-title').fill('Rattle test');page.locator('#create-session button').click();page.locator('#take-upload').wait_for(state='attached')
+                    page.wait_for_function("!document.querySelector('#take-upload').disabled && !document.querySelector('#session-content').hidden")
+                    page.locator('#take-upload').set_input_files(inputs);page.wait_for_function("document.querySelectorAll('.library-take').length===2 && !document.querySelector('#take-upload').disabled",timeout=30000)
+                    page.locator('#proxy-profile').select_option('360p');page.locator('#prepare-all').click()
+                    page.wait_for_function("[...document.querySelectorAll('.library-take button')].filter(b=>b.textContent.startsWith('360p ·')).length===2 && !document.querySelector('#prepare-all').disabled",timeout=45000)
+                    page.locator('#variant-name').fill('angle-a');page.locator('#create-variant button').click();page.wait_for_function("!document.querySelector('#project-actions').hidden && !document.querySelector('#variant-name').disabled")
+                    take=page.locator('.library-take').nth(0);take.get_by_role('button',name='360p ·',exact=False).click()
+                    page.wait_for_function("document.querySelector('#take-player').readyState>=1",timeout=20000)
+                    self.assertIn('proxy=',page.locator('#take-player').get_attribute('src'))
+                    page.locator('#clip-start').fill('0.200');page.locator('#clip-end').fill('1.000');page.locator('#add-clip').click();page.wait_for_function("document.querySelectorAll('.library-clip').length===1 && !document.querySelector('#add-clip').disabled")
+                    page.locator('.library-take').nth(1).get_by_role('button',name='360p ·',exact=False).click();page.wait_for_function("document.querySelector('#take-player').readyState>=1",timeout=20000)
+                    page.locator('#clip-start').fill('0.500');page.locator('#clip-end').fill('1.300');page.locator('#add-clip').click();page.wait_for_function("document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#add-clip').disabled")
+                    page.get_by_role('button',name='Sposta clip 2 prima').click();page.wait_for_function("document.querySelector('.library-clip .library-filename').textContent.includes('take-2')")
+                    page.locator('#undo').click();page.wait_for_function("document.querySelector('.library-clip .library-filename').textContent.includes('take-1')")
+                    page.locator('#redo').click();page.wait_for_function("document.querySelector('.library-clip .library-filename').textContent.includes('take-2')")
+                    row=page.locator('.library-clip').first;row.get_by_label('Fine sorgente (s)').fill('1.100');row.get_by_role('button',name='Salva trim').click();page.wait_for_function("document.querySelector('#timeline-duration').textContent==='0:01.400'")
+                    self.assertTrue(page.locator('#export').is_disabled())
+                    page.locator('#preview').click();page.wait_for_function("!document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
+                    page.locator('#approve').click();page.wait_for_function("!document.querySelector('#export').disabled")
+                    page.locator('#export').click();page.wait_for_function("!document.querySelector('#download').hidden",timeout=60000)
+                    with page.expect_download() as downloaded:page.locator('#download').click()
+                    final=root/'export.mp4';downloaded.value.save_as(final);self.assertEqual((probe(final).width,probe(final).height),(1080,1920))
+                    # Confirm persisted history after full page reload and independent B.
+                    page.reload();page.wait_for_function("document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#download').hidden")
+                    page.locator('#variant-name').fill('angle-b');page.locator('#create-variant button').click();page.wait_for_function("document.querySelector('#variant-picker').value==='angle-b' && document.querySelectorAll('.library-clip').length===0")
+                    page.locator('#variant-picker').select_option('angle-a');page.wait_for_function("document.querySelectorAll('.library-clip').length===2")
+                    measurements=[]
+                    for w,h in [(1440,900),(1024,768),(768,900),(390,844),(320,700)]:
+                        page.set_viewport_size({'width':w,'height':h});page.wait_for_timeout(150)
+                        width=page.evaluate('document.documentElement.scrollWidth');measurements.append({'width':w,'height':h,'scrollWidth':width});self.assertLessEqual(width,w+1)
+                        page.screenshot(path=str(ARTIFACTS/f'library-{w}.png'),full_page=True)
+                    (ARTIFACTS/'library-layout.json').write_text(json.dumps(measurements,indent=2));self.assertEqual(errors,[])
+                    context.close();browser.close()
+            finally:
+                if server.library_studio.worker:server.library_studio.worker.join(timeout=30)
+                server.shutdown();server.server_close();thread.join(timeout=2);workspace.close()

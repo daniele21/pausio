@@ -261,6 +261,7 @@ def render(
     scene_templates: list[dict] | None = None,
     image_overlays: list[tuple[Path, dict]] | None = None,
     output_window: tuple[int, int] | None = None,
+    clip_sources: tuple[tuple[Path, bool], ...] | None = None,
 ) -> list[str]:
     """Render ordered intervals in one re-encode; preserve aspect ratio with padding.
 
@@ -271,6 +272,15 @@ def render(
         raise MediaError(f"source not found: {source}")
     if size not in {(1080, 1920), (540, 960)}:
         raise MediaError("unsupported render size")
+    if clip_sources is not None:
+        if (not 1 <= len(segments) <= 24 or len(clip_sources) != len(segments)
+                or sum(s.end_ms-s.start_ms for s in segments) > 600_000
+                or any(s.end_ms-s.start_ms < 100 for s in segments)
+                or any(type(a) is not bool for _, a in clip_sources)
+                or any(not p.is_file() or p.is_symlink() or p.resolve() == output.resolve() for p, _ in clip_sources)
+                or any((captions, audio_fx, audio_mix, video_fx, video_transitions, graphic_overlays, scene_templates, image_overlays))):
+            raise MediaError("Invalid multi-source render or unsupported v11 effects.")
+        has_audio = any(audio for _, audio in clip_sources)
     if source.resolve() == output.resolve():
         raise MediaError("input and output must be different files")
     if output.suffix.lower() != ".mp4":
@@ -335,7 +345,16 @@ def render(
     concat_inputs: list[str] = []
     for i, seg in enumerate(segments):
         start, end = seg.start_ms / 1000, seg.end_ms / 1000
-        if motion_groups:
+        if clip_sources is not None:
+            # Per-input accurate seeking: no decode through long preceding takes.
+            # Normalize each clip BEFORE concat; 30fps output is frame-quantized.
+            span = end-start
+            chain = (f"[{i}:v:0]fps=30:start_time=0,"
+                     f"scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                     f"pad={size[0]}:{size[1]}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
+                     f"tpad=stop_mode=clone:stop_duration=0.1,trim=duration={span:.3f},setpts=PTS-STARTPTS")
+            components.append(chain + f"[v{i}]")
+        elif motion_groups:
             # Native 30fps vertical source per KEEP. Each zoompan d=1 outputs
             # exactly one frame for each normalized input frame. A no-FX region
             # still needs the same pixel format, geometry and timebase.
@@ -358,9 +377,19 @@ def render(
             components.append(chain+f"[v{i}]")
         concat_inputs.append(f"[v{i}]")
         if has_audio:
-            components.append(
-                f"[0:a:0]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{i}]"
-            )
+            if clip_sources is not None:
+                span = end-start
+                if clip_sources[i][1]:
+                    # Fill real timestamp gaps and any short tail; never steal
+                    # audio from another take. Every concat segment has stereo PCM.
+                    components.append(f"[{i}:a:0]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,"
+                                      f"apad,atrim=duration={span:.3f},asetpts=PTS-STARTPTS[a{i}]")
+                else:
+                    components.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={span:.3f}[a{i}]")
+            else:
+                components.append(
+                    f"[0:a:0]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{i}]"
+                )
             concat_inputs.append(f"[a{i}]")
     components.append(
         f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a={1 if has_audio else 0}"
@@ -456,8 +485,15 @@ def render(
                 )
             else:
                 filters.append("[voice]alimiter=limit=0.95[outa]")
-        args = [render_ffmpeg, "-hide_banner", "-nostdin", "-y",
-                "-i", str(source)]
+        args = [render_ffmpeg, "-hide_banner", "-nostdin", "-y"]
+        if clip_sources is not None:
+            args += ["-filter_complex_threads", "2"]
+            for seg, (path, _) in zip(segments, clip_sources):
+                args += ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm",
+                         "-threads", "2", "-ss", f"{seg.start_ms/1000:.3f}",
+                         "-t", f"{(seg.end_ms-seg.start_ms)/1000+0.15:.3f}", "-i", str(path)]
+        else:
+            args += ["-i", str(source)]
         for path, _ in effects:
             args.extend(["-i", str(path)])
         for path, _ in images:
@@ -473,6 +509,7 @@ def render(
                          "-c:a", "aac", "-b:a", "160k"])
         args.extend([
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            *(["-threads", "4", "-maxrate", "12M", "-bufsize", "24M", "-map_metadata", "-1"] if clip_sources is not None else []),
             "-movflags", "+faststart", str(destination),
         ])
         return args
