@@ -1640,9 +1640,12 @@ def create_server(*, port: int = 8765, workspace: StudioWorkspace | None = None)
 
 
 def run_studio(
-    *, port: int = 8765, open_browser: bool = True, data_dir: Path | None = None
+    *, port: int = 8765, open_browser: bool = True, data_dir: Path | None = None,
+    workspace: StudioWorkspace | None = None,
 ) -> None:
-    workspace = StudioWorkspace(data_dir=data_dir or default_studio_directory())
+    if workspace is not None and data_dir is not None:
+        raise ValueError("Provide either an existing workspace or a data directory.")
+    workspace = workspace if workspace is not None else StudioWorkspace(data_dir=data_dir or default_studio_directory())
     try:
         server = create_server(port=port, workspace=workspace)
     except BaseException:

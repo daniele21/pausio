@@ -239,3 +239,13 @@ conservano il volto, tranne il dato che prende deliberatamente lo schermo.
 La mappa «Volto/Overlay/Grafica/Split» serve a navigare l'unica timeline.
 L'agente usa i consueti comandi tipizzati `scene.template.add/update/remove`
 e il catalogo `pausio_get_scene_templates` (formato v10).
+
+## Recording sessions + local media library (development)
+
+The first multi-take foundation is available from the CLI: create a session,
+import a batch of video takes, deduplicate originals by SHA-256 across sessions,
+prepare cached proxies and optionally cached local MLX transcripts, and open
+individual takes in independent existing Studio workspaces. No raw media upload
+and no implicit model download. See [the workflow and exact CLI commands](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
+The current v10 editor is still single-source; multi-source timeline, Studio
+proxy playback and background queue are planned, not implemented in this slice.

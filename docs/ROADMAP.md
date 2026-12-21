@@ -125,3 +125,14 @@ See [detailed agentic editing execution plan](AGENTIC_EDITING_PLAN.md) for depen
 - [ ] **ED-MOTION-02:** validated **atomic proposal batch** with one undo unit,
   caption-safe area collision preflight, visual audit on real creator footage.
   Scene preview quality remains subject to human judgment.
+
+## Multi-take Social workflow (new staged increment)
+
+- [x] MT-01: Private recording-session/media registry; batch local import, streaming SHA-256, deduplicated originals, configurable per-file budget, quota reserve, recoverable atomic references.
+- [x] MT-02a: CLI proxy profiles and real FFmpeg validation, derived cache reuse and explicit proxy-only cleanup; optional cached local ASR sidecars, explicitly attachable to independent v10 Studio workspaces.
+- [ ] MT-02b: Native session browser, proxy playback parity, asynchronous persistent queue, progress/cancel/retry and real Apple Silicon benchmark; resumable local transfer.
+- [ ] MT-03: Multi-source typed timeline v11 preserving v10 projects, per-clip normalization, captions/FX/scene mapping and FFmpeg parity.
+- [ ] MT-04: Editorial A/B multi-take projects and atomic agent proposals; real MCP client integration and review.
+- [ ] MT-05: Audio mastering/quality, mobile durable recording, retention and full Rattle pilot.
+
+See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); the first two slices do not claim Studio proxy playback or multi-source render.

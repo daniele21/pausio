@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import sqlite3
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +17,7 @@ from pausio.media import MediaError, detect_silences, probe, render, select_ffmp
 from pausio.planner import AI_NATURAL, propose_segments
 from pausio.studio import run_studio
 from pausio.local_mcp import serve_stdio
+from pausio.library_cli import add_library_parser, run_library
 
 
 def _json(value: object) -> str:
@@ -29,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"pausio {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    add_library_parser(commands)
     commands.add_parser("doctor", help="Check FFmpeg/FFprobe and libass subtitle support")
     studio_cmd = commands.add_parser("studio", help="Open the local Pausio Studio UI")
     studio_cmd.add_argument(
@@ -74,6 +77,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "library":
+            return run_library(args)
         if args.command == "studio":
             run_studio(port=args.port, open_browser=not args.no_open, data_dir=args.data_dir)
             return 0
@@ -175,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
             }), end="")
             return 0
         raise ValueError(f"unknown command: {args.command}")
-    except (MediaError, LocalASRError, ValueError, OSError, json.JSONDecodeError) as exc:
+    except (MediaError, LocalASRError, ValueError, OSError, sqlite3.Error, json.JSONDecodeError) as exc:
         print(f"pausio: {exc}", file=sys.stderr)
         return 2
 

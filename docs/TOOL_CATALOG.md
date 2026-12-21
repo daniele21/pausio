@@ -119,7 +119,7 @@ I template correnti sono otto; recuperarne sempre lo schema con **pausio_get_sce
 
 **Non confondere** la capacità di renderizzare una scheda o un template con la generazione automatica di un B-roll completo.
 
-## 5. La CLI: 7 comandi, distinti dai tool MCP
+## 5. La CLI, distinta dai tool MCP
 
 | Comando | Uso tipico | Differenza rispetto a MCP/Studio |
 | --- | --- | --- |
@@ -130,6 +130,8 @@ I template correnti sono otto; recuperarne sempre lo schema con **pausio_get_sce
 | **pausio plan FILE -o PLAN.json** | Propone KEEP conservativi da analisi dei silenzi | Piano separato da rivedere manualmente |
 | **pausio transcribe FILE -o TRANSCRIPT.json** | Trascrizione standalone locale | Il flag --allow-model-download autorizza **esplicitamente** pesi non in cache |
 | **pausio render PLAN.json -o OUTPUT.mp4** | Render da piano CLI dopo revisione | Flusso CLI su file, **non** scorciatoia per approvare una timeline Studio |
+
+La CLI include inoltre `pausio library` per sessioni di riprese, import multiplo, proxy e ASR locale in cache, e apertura di singole take nello Studio v10. Questa superficie è esclusivamente CLI locale e non espone nuovi tool MCP. [Guida media library](MULTI_TAKE_MEDIA_WORKFLOW.md).
 
 La CLI e il MCP non espongono necessariamente le stesse operazioni o lo stesso contesto. Evitare di mescolare un piano CLI e il progetto Studio senza una procedura di importazione valida.
 

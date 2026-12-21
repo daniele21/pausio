@@ -1,0 +1,56 @@
+# Multi-take media foundation (increment 1)
+
+## Status and scope
+
+Implements the first local CLI vertical slice of the Social production workflow: sessions, multi-take import, original identity, explicit proxy/ASR preparation, reusable local caches and isolated **single-source** Studio workspaces. This is not yet a multi-source editor, a new timeline format, automatic A/B assembly or a background-job system. The existing v10 project format, typed edits, approval, render pipeline and MCP permissions stay unchanged.
+
+## Usage on the Mac
+
+From an installed development checkout:
+
+```sh
+pausio library create rattle --title "Rattle - social"
+pausio library add rattle ~/Movies/Rattle/*.mp4
+pausio library show rattle
+pausio library prepare rattle --profile 720p
+# Apple Silicon, optional mlx-whisper installed and selected model already cached:
+pausio library prepare rattle --transcribe --language it
+# Full asset_id is in show output. Use the same asset in independent workspaces:
+pausio library open rattle ASSET_SHA256 --variant angle-a
+pausio library open rattle ASSET_SHA256 --variant angle-b
+# Attach an explicitly chosen cached transcript to a workspace that has no transcript:
+pausio library open rattle ASSET_SHA256 --variant angle-a --transcript-key CACHE_KEY
+```
+
+All commands are explicit local user actions; no new HTTP or MCP upload tool. To use a dedicated APFS SSD directory, add `--data-dir /Volumes/YourSSD/PausioLibrary` immediately after `library`. The chosen directory must be private (0700 on POSIX). Defaults: macOS `~/Library/Application Support/Pausio/media-library`; other systems `$XDG_DATA_HOME/pausio/media-library` (or `~/.local/share/pausio/media-library`).
+
+`library add` streams a 1 MiB-at-a-time private staging file. Default maximum is 8 GiB **per take**, configurable via `--max-gib 1..64`. 256 MiB free-space reserve, up to 32 files per command, explicit partial batch results. No source path scanning. A failed/interrupted copy does not commit its take. Reissue the command to retry; partial byte-offset resume is **not implemented**. Files can be MP4/MOV/M4V/MKV/WebM with supported codecs, one video, up to one audio track, 4K pixel ceiling, rate <=120fps and duration <=2h; malformed/unsupported formats are rejected. Browser WebM without trustworthy duration may need user-controlled remux before import.
+
+The registry uses SHA-256 identity globally across sessions. Originals remain private, immutable by Pausio and separately stored from derived assets. The source copy is verified before proxy/ASR/open operations. Duplicate imports share one stored original, although each ingestion streams its own staging file before its digest is known. Backups and originals are never evicted automatically.
+
+Proxy profiles: 720p (up to 720 short / 1280 long side) and 360p, no upscaling or cropping, H.264/AAC MP4, autorotate display orientation, FFmpeg software encoding, no forced constant frame rate. The encoder/profile version is part of the cache key; actual media dimensions, streams and duration are probed on completion. Proxy integrity is verified on hit. Derived proxies are **browsing assets**, not a frame-accurate edit clock or inputs to final render. Studio playback and rendering still use the original until proxy timebase parity is validated and integrated.
+
+`library path rattle ASSET_SHA256` returns the verified local original path. With `--proxy-key CACHE_KEY` or `--transcript-key CACHE_KEY`, it returns a verified derived path. No paths or transcript text are sent to any chat provider. `library clear-proxies` previews shared proxy cache count/bytes. Add `--confirm` to remove only proxies for *all* sessions; originals, edit projects and transcripts are untouched. They will be regenerated when requested.
+
+ASR is optional, cached-weight-only on supported Apple Silicon, up to 30 minutes per take. Missing model or unavailable MLX returns a per-item error; proxy results stay committed. Transcript hash/cache key includes source SHA (in the namespace), model, language, local snapshot identifier, backend version and cache contract version. Existing local ASR engine produces real source-time segments/words, validated through Studio's existing private checkpoint validator; raw source paths stripped. No dependency added, no automatic downloads.
+
+`library open` preloads a take into a dedicated private v10 Studio workspace using a same-filesystem hardlink (no extra media copy); it will fail on filesystems without hardlink support rather than silently copy. Use APFS on Mac. A workspace already bound to another source or reporting recovery failure is not replaced. One take can have multiple independent variant workspaces. Studio's delete-local-data button in such a workspace only removes that workspace's local link and state, **not the original managed by the library**. The user must approve an edited timeline before every final export as before.
+
+## Data and trust boundaries
+
+- SQLite schema v1: sessions, assets, takes (session membership), derived (asset, kind, cache key, size, SHA-256, metadata). Local only; separate from portable v10 edit commands. No absolute input paths persisted.
+- Private root, 0700 directories, 0600 media/DB files, no root/child symlinks, fixed allowlisted file names and extensions, safe staging files, streaming hash, immutable originals. User-selected parent paths are the local OS-user trust boundary; not a sandbox against another same-user process.
+- Explicit local CLI -> media library -> bounded FFprobe / FFmpeg or local MLX. No new HTTP route, remote tool, network or file-sharing capability. Studio remains loopback-only.
+- SQLite immediate write transactions serialize ingestion/preparation. Media published atomically before row commit; after interrupted publish, an identical orphan original may be adopted on reimport (hash comparison). Stale staging files are removed under writer lock; unknown or original files never deleted automatically. Cache entries missing after crash regenerate. A batch publishes per-file, not all-or-nothing; failed items are reported.
+- Fixed media input demuxer/protocol allowlist and subprocess timeouts, max dimensions/duration/tracks, bounded proxy output size, preflight space checks. Native decoders are not OS-sandboxed; use updated FFmpeg. Resource budget is local and serial, not Internet abuse protection.
+
+## Next milestones (not shipped in this increment)
+
+1. Native Studio session browser and selectable proxy playback with original/derived clock mapping; validate rotated, VFR, offsets, HDR/color, seek alignment on real Samsung footage. Background queue with persisted state, cancellation/progress and resource throttling.
+2. Versioned multi-source edit model (proposed v11): ordered output clips reference asset IDs and integer half-open source intervals; same canonical reducer, preserved v10 migration/history, clip-anchored captions and source/output mapping. Existing renderer normalized per clip before concat, final from verified originals.
+3. Session-wide editorial comparison and independent multi-source A/B project timelines. Bounded and revision-checked atomic command batches; scoped MCP observation only after real client compatibility proof, explicit media/ASR consent and manual approval.
+4. Audio loudness/denoise, local cache quota and safe reference-aware archival/removal, mobile durable capture and resumable transfer. Keep the existing roadmap's audio and agentic deliverables aligned.
+
+## Validation
+
+Automated tests: generated distinct clips, actual FFmpeg proxy, rotate/no-audio, dedup across sessions, cache hit/corruption/failure, empty/unsupported/symlink/oversize/disk-full import, writer contention, CLI partial batch, source hash immutability, separate v10 workspaces + real commands/approval/recovery, mocked ASR cache and attach. Apple Silicon real MLX inference, audio listening, full VFR/seek parity, long real high-bitrate >2 GiB footage and Studio UI proxy integration remain to be tested. A synthetic valid MP4 padded with a free box above 2 GiB was imported successfully in a local Linux stress test; this exercises byte streaming, not long-recording decoder performance. No personal media or transcripts in Git.

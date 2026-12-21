@@ -115,3 +115,9 @@ or audio shared only with explicit consent; user approves final output.
 
 **Implementation:** See [SOCIAL_COMPOSITION_COMPONENTS.md](SOCIAL_COMPOSITION_COMPONENTS.md).
 This ADR defines direction only, not a shipped media-layer schema or renderer.
+
+## ADR 017 — Recording sessions and content-addressed media foundation
+
+**Decision:** Implement a separate private, versioned SQLite recording-session and media registry for local acquisition and derivative caching. SHA-256 identifies originals globally; session membership is many-to-many; no base64 source media or user paths enter portable project files. Immutable original assets and disposable derived proxies are separated. Store validated source metadata plus cache settings/versions, verify digests before reuse, and stage/publish files before committing references. Serialize local writers, preflight storage, and never automatically evict originals.
+
+**Compatibility:** v10 ProjectTape remains canonical for every output-affecting edit. Expose a local CLI library/open command that creates independent, persistent **single-source** Studio workspaces sharing verified original bytes by hardlink. Cached ASR can be explicitly attached; final render uses original media. No new MCP surface or alternate editing engine. Proxy playback integration, multi-source v11 migration, background jobs and reference-aware deletion are later slices. See [multi-take workflow](MULTI_TAKE_MEDIA_WORKFLOW.md) for precise contracts and QA limits.
