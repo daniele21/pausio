@@ -194,3 +194,9 @@ See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); t
 
 Apply the Studio/MCP rule in AGENTS.md throughout. Each slice must state
 which capabilities are available in the local client and which remain deferred.
+
+### Independent macOS tunnel utility
+
+Minimal native menu-bar app for start, stop, restart, polling health, local
+logs, optional Keychain key and utility login item. Local development build
+and hosted macOS tests; real account/host smoke test remains open.

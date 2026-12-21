@@ -216,6 +216,8 @@ Il bridge `pausio mcp --studio-port 8765` espone un insieme verificabile di stru
 
 **[Guida pratica, tool disponibili e prova del collegamento](docs/CHATGPT_EDITOR_TRIAL.md)**. Per ChatGPT in cloud serve una connessione MCP autorizzata, ad esempio Secure MCP Tunnel quando disponibile, con requisiti di account e autenticazione separati dalla sottoscrizione ChatGPT.
 
+**[Pausio Tunnel per macOS](macos/PausioTunnel/README.md)** — utility nativa indipendente per avviare, monitorare e arrestare il client Secure MCP Tunnel già configurato.
+
 **[Riferimenti di montaggio social e priorità architetturali](docs/SOCIAL_EDITOR_RESEARCH.md)** — ArtCraft/EffectCraft, AutoBroll e MakeMyClip.
 
 ### Scene grafiche controllabili da ChatGPT

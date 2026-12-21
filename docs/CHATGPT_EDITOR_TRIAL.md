@@ -143,3 +143,9 @@ In Studio select 1–32 dossier takes and click Autorizza per 15 minuti. This gr
 4. Call `pausio_prepare_samples` with scope, frames and audio booleans and 1–6 windows of asset_id, start_ms and end_ms in source time (500–6000 ms each). Inspect and share the package separately in Studio before using the shared-sample tools.
 
 Limits per grant are 60 calls and four preparation attempts per minute. Revocation blocks future session requests. Local work can finish. Revoke separately shared samples in the package controls. No approval or timeline change occurs here.
+
+### Optional macOS menu-bar supervisor
+
+See [Pausio Tunnel](../macos/PausioTunnel/README.md) to start and stop the
+existing official named tunnel profile and monitor local readiness and
+control-plane polling. Studio and its scoped sharing controls remain separate.
