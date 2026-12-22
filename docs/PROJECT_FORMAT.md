@@ -209,3 +209,47 @@ la scena dichiara `template` e il catalogo restituisce anche `layout`,
 Restano massimo 16 eventi non sovrapposti; nelle lacune non è renderizzata
 alcuna grafica: la ripresa originale è visibile. Nessuna nuova API d'inferenza
 o un secondo renderer. [Contratto visual](EDITORIAL_MOTION_SYSTEM_V1.md).
+
+## v11: ordered multi-source montage
+
+The [v11 schema](../schemas/pausio-project-v11.schema.json) is a separate mode of
+`ProjectTape` with `media: {"kind":"multi-source"}`. `clip.add` carries
+`{clip_id, source:{filename,sha256,duration_ms,has_audio}, start_ms,end_ms}`;
+`clip.trim` carries `{clip_id,start_ms,end_ms}`; `clip.move` carries
+`{clip_id,index}` (zero-based destination); `clip.remove` carries `{clip_id}`;
+`timeline.approve` carries `{}`. All intervals are half-open, on the referenced
+original's clock. Clip order, not source time, controls output order; repeats
+and source overlaps across different clips are allowed. IDs, bounds, limits,
+revision and inactive redo tail are validated. Every output edit invalidates
+approval. Source metadata and bytes are verified against the chosen session on
+project import and render. v1–v10 import/export behavior is unchanged; v11 must
+be opened from the session workspace. v10 effects/captions are not interpreted
+as v11 events. Maximum 24 clips and 10 minutes output in this first slice.
+
+`clip.replace` (additive v11 event) carries `{"clips":[...]}` where each
+entry has the same exact fields as `clip.add`, with fresh clip IDs.
+It replaces the complete ordered list in a single event and invalidates
+approval. Replay still checks metadata consistency against previous events,
+including the inactive redo tail. A file-based `pausio.montage-proposal` v1
+is not itself a ProjectTape; Studio validates its expected revision, source
+IDs and intervals, previews the result read-only, then constructs this
+event from registry metadata only after explicit Apply. Old v11 files remain
+readable; older v11 editors reject the new event rather than misrendering it.
+Raw evidence and transcripts remain outside portable projects.
+
+
+### v11 audio events (additive)
+
+`audio.master.configure` stores a complete, validated per-variant profile:
+`enabled` and `level_clips` booleans, `denoise` enum `off|light`,
+`target_lufs` integer −24..−12, `true_peak_tenths` integer −30..−10.
+Default without events: disabled, level clips true, denoise off, −16 LUFS,
+−15 tenths dBTP. `clip.audio.gain` stores `clip_id` and integer `gain_db`
+−18..12; requires an active audio-bearing clip. Gain follows clip ID
+on trim/move, disappears on remove/replace, and returns on undo.
+Both edits invalidate approval and old revisions. Replay is pure; measured
+gain/loudnorm statistics are calculated from original source intervals by
+the local renderer, not from untrusted portable commands. Actual render
+reports are private derived artifacts, not portable project state.
+Older v11 readers reject unknown audio events; previous v11 projects remain
+valid and untouched unless a mastering/gain command is explicitly applied.

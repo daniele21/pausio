@@ -51,3 +51,24 @@ video.mp4 → inspect → analyze → propose **editable** timeline → review �
 ## Practical limitations
 
 V0.1 has one local source video, one audio track at most, and a sequence of kept intervals; no title cards, crossfades, music, subtitles, speaker separation, intelligent crop or semantic edits. Real phone media can have VFR timestamps, rotation metadata, codecs and timing anomalies. E2E tests must be expanded with Android footage before claiming production readiness.
+
+## Multi-take acquisition foundation
+
+`library_cli.py` invokes `media_library.py` (private SQLite registry, original/derived stores)
+and `library_media.py` (bounded source probe and real proxy encoder). Registry metadata is not
+an edit plan; optional ASR cache reuses the existing MLX adapter and private transcript validator.
+A chosen take can open the same Studio with an independent v10 workspace and a local hardlink
+to the original asset. Future multi-source projects must evolve ProjectTape and the existing
+FFmpeg compiler, not create a second editor. See [multi-take workflow](MULTI_TAKE_MEDIA_WORKFLOW.md).
+
+### Multi-source Studio workbench (v11)
+
+`studio_library.py` is the application-service adapter for `/library` in the
+same loopback Studio server. It persists canonical `ProjectTape` v11 documents
+in the existing private media registry (SQLite schema v2); the pure reducer owns
+ordered source clips and derived output intervals. `media.render` shares its
+concat/output compiler with v10, normalizing each original input before concat
+for v11. The focused `library.js`/`library.css` workspace browses proxy/original
+assets, submits revision-checked events and displays rendered previews. It has no
+independent authoritative timeline or renderer. Legacy single-source Studio/MCP
+remain v10. See [multi-take workflow](MULTI_TAKE_MEDIA_WORKFLOW.md).

@@ -1,0 +1,177 @@
+"""Real session UI: multi-upload, proxy playback, edits, preview and download."""
+from __future__ import annotations
+import json, math, os, subprocess, tempfile, threading, time, unittest
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from pausio.studio import StudioWorkspace, create_server
+from pausio.media import probe
+
+ARTIFACTS=Path(os.environ.get('PAUSIO_UI_ARTIFACTS','/tmp/pausio-ui-audit'))
+
+def wait_until(page, predicate, timeout=30000):
+    # Evaluate through the browser protocol, not eval() inside the protected
+    # page's polling script. Keep the production CSP unchanged.
+    deadline=time.monotonic()+timeout/1000
+    while time.monotonic()<deadline:
+        if page.evaluate(predicate):
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError(f"Timed out: {predicate}")
+
+
+class SessionWorkbenchAudit(unittest.TestCase):
+    def test_multitake_ui(self):
+        ARTIFACTS.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); inputs=[]
+            for i,(color,tone) in enumerate([('red',440),('blue',880)]):
+                target=root/f'take-{i+1}.mp4'
+                subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i',f'color={color}:s=240x320:r=24:d=2',
+                                '-f','lavfi','-i',f'sine={tone}:duration=2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-c:a','aac','-shortest',str(target)],check=True,timeout=30)
+                inputs.append(str(target))
+            workspace=StudioWorkspace();server=create_server(port=0,workspace=workspace,library_directory=root/'library')
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    options={'headless':True,'args':['--no-sandbox']}
+                    if os.environ.get('PAUSIO_CHROMIUM_EXECUTABLE'):options['executable_path']=os.environ['PAUSIO_CHROMIUM_EXECUTABLE']
+                    browser=pw.chromium.launch(**options);context=browser.new_context(viewport={'width':1440,'height':900},accept_downloads=True);page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                    page.goto(f'http://127.0.0.1:{server.server_port}/');page.get_by_role('link',name='Sessioni multi-take →').click();page.wait_for_url('**/library')
+                    page.locator('#session-title').fill('Rattle test');page.locator('#create-session button').click();page.locator('#take-upload').wait_for(state='attached')
+                    wait_until(page, "() => !document.querySelector('#take-upload').disabled && !document.querySelector('#session-content').hidden")
+                    page.locator('#take-upload').set_input_files(inputs);wait_until(page, "() => document.querySelectorAll('.library-take').length===2 && !document.querySelector('#take-upload').disabled",timeout=30000)
+                    page.locator('#proxy-profile').select_option('360p');page.locator('#prepare-all').click()
+                    wait_until(page, "() => [...document.querySelectorAll('.library-take button')].filter(b=>b.textContent.startsWith('360p ·')).length===2 && !document.querySelector('#prepare-all').disabled",timeout=45000)
+                    page.locator('#analyze-audio').click()
+                    wait_until(page, "() => document.querySelectorAll('.library-metrics').length===2 && !document.querySelector('#analyze-audio').disabled",timeout=45000)
+                    page.locator('#select-evidence').click()
+                    from pausio.local_mcp import StudioClient, call_tool
+                    client = StudioClient(server.server_port)
+                    page.locator('#access-grant').click()
+                    wait_until(page, "() => !document.querySelector('#access-revoke').disabled")
+                    grant = call_tool('pausio_list_sessions', {}, client)['sessions'][0]
+                    self.assertFalse(grant['text'] or grant['prepare'])
+                    self.assertEqual(len(call_tool('pausio_list_takes', {'scope':grant['scope']}, client)['takes']), 2)
+                    page.locator('#access-revoke').click()
+                    wait_until(page, "() => document.querySelector('#access-revoke').disabled")
+                    self.assertFalse(call_tool('pausio_list_sessions', {}, client)['sessions'])
+                    with page.expect_download() as downloaded:page.locator('#download-evidence').click()
+                    evidence_file=root/'evidence.json';downloaded.value.save_as(evidence_file)
+                    evidence=json.loads(evidence_file.read_text());self.assertEqual(len(evidence['takes']),2);self.assertFalse(evidence['transcripts_included'])
+                    page.locator('#variant-name').fill('angle-a');page.locator('#create-variant button').click();wait_until(page, "() => !document.querySelector('#project-actions').hidden && !document.querySelector('#variant-name').disabled")
+                    take=page.locator('.library-take').nth(0);take.get_by_role('button',name='360p ·',exact=False).click()
+                    wait_until(page, "() => document.querySelector('#take-player').readyState>=1",timeout=20000)
+                    self.assertIn('proxy=',page.locator('#take-player').get_attribute('src'))
+                    page.locator('#clip-start').fill('0.200');page.locator('#clip-end').fill('1.000');page.locator('#add-clip').click();wait_until(page, "() => document.querySelectorAll('.library-clip').length===1 && !document.querySelector('#add-clip').disabled")
+                    page.locator('.library-take').nth(1).get_by_role('button',name='360p ·',exact=False).click();wait_until(page, "() => document.querySelector('#take-player').readyState>=1",timeout=20000)
+                    page.locator('#clip-start').fill('0.500');page.locator('#clip-end').fill('1.300');page.locator('#add-clip').click();wait_until(page, "() => document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#add-clip').disabled")
+                    page.get_by_role('button',name='Sposta clip 2 prima').click();wait_until(page, "() => document.querySelector('.library-clip .library-filename').textContent.includes('take-2')")
+                    page.locator('#undo').click();wait_until(page, "() => document.querySelector('.library-clip .library-filename').textContent.includes('take-1')")
+                    page.locator('#redo').click();wait_until(page, "() => document.querySelector('.library-clip .library-filename').textContent.includes('take-2')")
+                    row=page.locator('.library-clip').first;row.get_by_label('Fine sorgente (s)').fill('1.100');row.get_by_role('button',name='Salva trim').click();wait_until(page, "() => document.querySelector('#timeline-duration').textContent==='0:01.400'")
+                    self.assertFalse(page.locator('#master-enabled').is_checked())
+                    page.locator('#master-enabled').check()
+                    page.locator('#master-lufs').fill('-17')
+                    page.locator('#master-save').click()
+                    wait_until(page, "() => document.querySelector('#master-state').textContent==='Attivo' && !document.querySelector('#master-save').disabled")
+                    gain=page.locator('.library-clip').first
+                    gain.get_by_label('Gain clip (dB)').fill('-2')
+                    gain.get_by_role('button',name='Salva gain').click()
+                    wait_until(page, "() => document.querySelector('.library-clip-gain input').value==='-2' && !document.querySelector('#undo').disabled")
+                    page.locator('#undo').click()
+                    wait_until(page, "() => document.querySelector('.library-clip-gain input').value==='0' && !document.querySelector('#redo').disabled")
+                    page.locator('#redo').click()
+                    wait_until(page, "() => document.querySelector('.library-clip-gain input').value==='-2' && !document.querySelector('#preview').disabled")
+                    self.assertTrue(page.locator('#export').is_disabled())
+                    page.locator('#preview').click();wait_until(page, "() => !document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
+                    self.assertIn('Loudness AAC decodificato',page.locator('#master-reports').inner_text())
+                    self.assertIn('Anteprima · misurata',page.locator('#master-reports').inner_text())
+                    page.locator('#review').click()
+                    page.locator('#review-download').wait_for(state='visible',timeout=60000)
+                    with page.expect_download() as downloaded:page.locator('#review-download').click()
+                    review=root/'review.mp4';downloaded.value.save_as(review)
+                    meta=probe(review)
+                    self.assertEqual((meta.width,meta.height,meta.has_audio),(360,640,True))
+                    self.assertTrue(page.locator('#export').is_disabled())
+                    page.locator('#approve').click();wait_until(page, "() => !document.querySelector('#export').disabled")
+                    page.locator('#export').click();wait_until(page, "() => !document.querySelector('#download').hidden",timeout=60000)
+                    self.assertIn('Export · misurato',page.locator('#master-reports').inner_text())
+                    with page.expect_download() as downloaded:page.locator('#download').click()
+                    final=root/'export.mp4';downloaded.value.save_as(final);self.assertEqual((probe(final).width,probe(final).height),(1080,1920))
+                    # Confirm persisted history after full page reload and independent B.
+                    page.reload();wait_until(page, "() => document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#download').hidden")
+                    page.locator('#variant-name').fill('angle-b');page.locator('#create-variant button').click();wait_until(page, "() => document.querySelector('#variant-picker').value==='angle-b' && document.querySelectorAll('.library-clip').length===0")
+                    self.assertFalse(page.locator('#master-enabled').is_checked())
+                    proposal={'format':'pausio.montage-proposal','schema_version':1,'session':evidence['session'],'variant':'angle-b','expected_revision':0,'clips':[{'asset_id':t['asset_id'],'start_ms':200,'end_ms':800} for t in evidence['takes']]}
+                    proposal_file=root/'proposal.json';proposal_file.write_text(json.dumps(proposal))
+                    page.locator('#proposal-upload').set_input_files(str(proposal_file))
+                    page.locator('#proposal-review').wait_for(state='visible')
+                    self.assertEqual(page.locator('.library-clip').count(),0)
+                    page.locator('#apply-proposal').click()
+                    wait_until(page, "() => document.querySelectorAll('.library-clip').length===2 && document.querySelector('#export').disabled && !document.querySelector('#undo').disabled")
+                    page.locator('#undo').click()
+                    wait_until(page, "() => document.querySelectorAll('.library-clip').length===0")
+                    page.locator('#variant-picker').select_option('angle-a');wait_until(page, "() => document.querySelectorAll('.library-clip').length===2")
+                    self.assertTrue(page.locator('#master-enabled').is_checked())
+                    self.assertEqual(page.locator('#master-lufs').input_value(),'-17')
+                    # Select private content explicitly: no modalities or package by default.
+                    for ident in ('frames','audio','motion','transcript'):
+                        self.assertFalse(page.locator('#evidence-'+ident).is_checked())
+                    self.assertTrue(page.locator('#evidence-generate').is_disabled())
+                    page.locator('#evidence-take').select_option(evidence['takes'][0]['asset_id'])
+                    page.locator('#evidence-sample').click()
+                    page.locator('#evidence-take').select_option(evidence['takes'][1]['asset_id'])
+                    page.locator('#evidence-start').fill('0.200');page.locator('#evidence-end').fill('1.400')
+                    page.locator('#evidence-add').click()
+                    self.assertEqual(page.locator('.library-evidence-window').count(),2)
+                    self.assertTrue(page.locator('#evidence-generate').is_disabled())
+                    for ident in ('frames','audio','motion'):
+                        page.locator('#evidence-'+ident).check()
+                    page.locator('#evidence-generate').click()
+                    wait_until(page,"() => document.querySelectorAll('#evidence-pack-files article').length===2 && !document.querySelector('#evidence-download-zip').disabled",timeout=60000)
+                    for name,selector in [('Mostra Fotogramma','#evidence-pack-files img'),('Mostra Audio originale','#evidence-pack-files audio'),('Mostra Video muto','#evidence-pack-files video')]:
+                        page.get_by_role('button',name=name,exact=False).first.click()
+                        page.locator(selector).first.wait_for(state='visible')
+                    wait_until(page,"() => document.querySelector('#evidence-pack-files img').naturalWidth>0 && document.querySelector('#evidence-pack-files audio').readyState>=1 && document.querySelector('#evidence-pack-files video').readyState>=1",timeout=20000)
+                    # A recognized container is not enough: advance each actual
+                    # local media clock and pause before capturing screenshots.
+                    for selector in ('#evidence-pack-files audio','#evidence-pack-files video'):
+                        media=page.locator(selector).first
+                        media.evaluate("el => el.play()")
+                        wait_until(page,f"() => document.querySelector('{selector}').currentTime>0.15",timeout=12000)
+                        media.evaluate("el => el.pause()")
+                        duration=media.evaluate("el => el.duration");self.assertTrue(math.isfinite(duration));self.assertGreater(duration,0)
+                    with page.expect_download() as downloaded:page.locator('#evidence-download-zip').click()
+                    bundle=root/'evidence.zip';downloaded.value.save_as(bundle)
+                    import zipfile
+                    with zipfile.ZipFile(bundle) as z:
+                        doc=json.loads(z.read('pausio-evidence.json'))
+                        self.assertEqual(len(doc['samples']),2)
+                        self.assertFalse(doc['transcripts_included'])
+                        self.assertEqual(len(z.namelist()),11)
+                    # Pack generation leaves montage, approval and master intact.
+                    self.assertEqual(page.locator('.library-clip').count(),2)
+                    self.assertTrue(page.locator('#master-enabled').is_checked())
+                    self.assertIn('completata',page.locator('#batch-summary').inner_text())
+                    self.assertIn('2 / 2',page.locator('#batch-summary').inner_text())
+                    page.locator('#share-frames').check()
+                    page.locator('#share-apply').click()
+                    wait_until(page,"() => document.querySelector('#share-state').textContent.includes('Attivo per fotogrammi')")
+                    page.locator('#share-revoke').click()
+                    wait_until(page,"() => document.querySelector('#share-revoke').disabled")
+                    measurements=[]
+                    for w,h in [(1440,900),(1024,768),(768,900),(390,844),(320,700)]:
+                        page.set_viewport_size({'width':w,'height':h});page.wait_for_timeout(150)
+                        width=page.evaluate('document.documentElement.scrollWidth');measurements.append({'width':w,'height':h,'scrollWidth':width});self.assertLessEqual(width,w+1)
+                        page.screenshot(path=str(ARTIFACTS/f'library-{w}.png'),full_page=True)
+                    (ARTIFACTS/'library-layout.json').write_text(json.dumps(measurements,indent=2));self.assertEqual(errors,[])
+                    page.locator('#evidence-discard').click()
+                    wait_until(page,"() => document.querySelector('#evidence-pack-review').hidden && !document.querySelector('#evidence-generate').disabled")
+                    self.assertEqual(errors,[])
+                    page.locator('#batch-discard').click()
+                    page.locator('#batch-panel').wait_for(state='hidden')
+                    self.assertEqual(page.locator('.library-clip').count(),2)
+                    context.close();browser.close()
+            finally:
+                if server.library_studio.worker:server.library_studio.worker.join(timeout=30)
+                server.shutdown();server.server_close();thread.join(timeout=2);workspace.close()

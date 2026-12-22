@@ -116,6 +116,128 @@ or audio shared only with explicit consent; user approves final output.
 **Implementation:** See [SOCIAL_COMPOSITION_COMPONENTS.md](SOCIAL_COMPOSITION_COMPONENTS.md).
 This ADR defines direction only, not a shipped media-layer schema or renderer.
 
+## ADR 017 — Recording sessions and content-addressed media foundation
+
+**Decision:** Implement a separate private, versioned SQLite recording-session and media registry for local acquisition and derivative caching. SHA-256 identifies originals globally; session membership is many-to-many; no base64 source media or user paths enter portable project files. Immutable original assets and disposable derived proxies are separated. Store validated source metadata plus cache settings/versions, verify digests before reuse, and stage/publish files before committing references. Serialize local writers, preflight storage, and never automatically evict originals.
+
+**Compatibility:** v10 ProjectTape remains canonical for every output-affecting edit. Expose a local CLI library/open command that creates independent, persistent **single-source** Studio workspaces sharing verified original bytes by hardlink. Cached ASR can be explicitly attached; final render uses original media. No new MCP surface or alternate editing engine. Proxy playback integration, multi-source v11 migration, background jobs and reference-aware deletion are later slices. See [multi-take workflow](MULTI_TAKE_MEDIA_WORKFLOW.md) for precise contracts and QA limits.
+
+## ADR-018 — Multi-source montage mode without reinterpreting v10 (implemented)
+
+- Keep `pausio.project` v10 for existing single-source features and use v11
+  `media.kind=multi-source` for ordered clip assembly. Do not silently migrate
+  source-anchored captions/effects into another timebase.
+- Share `ProjectTape` history, revision, validation and the FFmpeg renderer;
+  use source fingerprints per clip and derive output ranges deterministically.
+- Save variants in the same private registry transaction (schema v2);
+  source references must belong to the selected recording session.
+- Browser proxies are approximate viewing assets, not final render inputs.
+  Explicit final approval and revision-bound output remain mandatory.
+- Jobs are local, bounded and asynchronous; no remote/agent exposure or raw
+  media transfer beyond the local browser. Persistent job/cancellation support
+  and v11 caption/effect time mapping remain follow-up gates.
+
+
+## ADR-019 — Local evidence and file-based editorial proposal
+
+Separate deterministic source observations from editorial decisions. Store
+bounded FFmpeg audio QC and MLX source-clock ASR in verified private derived
+sidecars; neither changes the project. Job failures are per take. Dossier
+export is explicitly local, selective, and excludes transcripts by default.
+No automatic chat transfer, API keys, remote inference or new MCP tools.
+
+A strict `pausio.montage-proposal` v1 is scoped to one session, variant and
+expected revision with source SHA-256 intervals only. Preview is read-only;
+Apply revalidates the original hash and revision, commits one deterministic
+`clip.replace` command, invalidates approval and supports undo/redo.
+Export remains a distinct human-approved step. Additive event compatibility:
+new Studio reads all previous v11 projects; old Studio rejects unknown
+events. No audio normalization or semantic assessment in QC. Persisted
+cache is independent of the still-in-memory job runner.
+
+
+## ADR-020 — Opt-in v11 audio mastering, single A/V renderer
+
+Keep source QC separate from output-affecting audio decisions. Additive
+`audio.master.configure` and `clip.audio.gain` events preserve v11 and
+retain old audio behavior by default. No freeform filter strings, automatic
+agent application or changes to v10. Automatic gains derive from trimmed
+source measurements, not cached whole-take QC. The same chain is compiled
+for audio-only measurement and the existing A/V concat, with bounded gain,
+stationary-noise denoise explicitly opt-in and measured latency compensation,
+two-pass loudnorm with AAC headroom and decoded final verification. No video
+intermediate pass or new renderer.
+
+Render diagnostics are derived local sidecars, not project edits; publish
+a report bound to the exact staged file identity before atomic video rename.
+Validate the report and revision on read; processed media needs a valid
+report. Retain the prior rendered file until generation succeeds and clean
+only superseded render artifacts. A failed master never overwrites originals.
+No model/license dependency or remote transfer. Target shortfalls produce
+warnings and never silently grant approval. Real speech and Mac clock/
+naturalness validation remain acceptance gates.
+
+## ADR-021 — Selective file-based multimodal observations
+
+Reuse source-clock frame and audio extraction with local library input
+whitelist and an additional fixed-profile muted motion sample; no second
+editor, semantic model or remote API. Separate modalities require explicit
+selection; observations and cached transcript are read-only and proposals
+retain the existing typed v11/revision/approval contract. Bounds: six
+distinct 0.5–6 s windows, three interior frames each, mono 16 kHz audio
+capped to requested sample count, silent 12 fps H.264, archive ≤12 MiB,
+one local job and one process-memory package expires in 15 minutes.
+Generated names and SHA-256 manifest, no original media, absolute source
+paths, automatic uploads, network protocols, arbitrary filters or archive
+ingestion. Verify original membership/hash before and after preparation;
+report component omissions instead of fabricating observations. Review
+and manually attach compatible individual files or ZIP. The sampled
+timestamps are approximate source seeks, not multicam synchronization;
+actual client and Apple Silicon media review remain gates.
+
+## ADR-022 — Recoverable preparation batches and scoped review
+
+Persist one ordered batch per recording session in the private SQLite
+registry. A session file lock covers the full attempt and releases on
+process exit. Checkpoint after each take. Resume requires a user action,
+new attempt ID, revalidation and cache verification for every item.
+Cancel at take boundaries. Keep generation of private samples and approval-
+bound exports transient. No automatic replay after a crash. A new batch
+can replace completed, partial or cancelled records. Interrupted records
+require explicit resume or removal. Removal preserves original and cache.
+
+Expose preparation counters and opt-in reviewed sample reads over local
+MCP. Separate volatile audio/frame grants bind an immutable source package
+to a random scope. The server expires or revokes the grant with the pack.
+Limit JPEGs to 12 and WAVs to four per rolling minute per Studio process.
+No bridge permission to grant access, change a batch, or export media.
+Review copies use the v11 renderer and existing master profile with a
+separate revision-bound 360x640 H.264 preset (550 kb/s maxrate, AAC
+80 kb/s when present, 64 MiB publication ceiling). Full review download
+is manual. Range review and MCP video delivery are deferred.
+
+## Temporary selection for multi-take MCP
+
+Studio owns a single volatile 15-minute grant bound to session and selected asset digests. Replacement rotates the scope. Discovery excludes unselected sessions and filenames. Local jobs reuse SessionStudio validation, cache and worker paths. Preparation permission conveys neither transcript read permission nor sample delivery permission. Existing independent package grants survive session revocation. MCP cannot replace a pending package or unfinished batch. The Studio grant endpoint requires same-origin interaction and stays outside the MCP endpoint list.
+
+## ADR-023 — Tunnel supervision belongs to macOS Micro-Tools
+
+Keep macOS tunnel supervision outside Studio/Python in
+[macOS Micro-Tools / TunnelPulse](https://github.com/daniele21/macos-microtools/pull/57).
+The initial independent native prototype was superseded by a PulseHub-discoverable
+tool with the shared menu renderer, appearance preferences, standard
+install/update/login and popover contracts. Do not retain a second implementation
+in Pausio. Reuse the official preconfigured stdio tunnel profile (default
+`pausio`), opt-in local controls, loopback-only health and scoped runtime key.
+The guard remains separate from the GUI so PulseHub stop releases the owned
+tunnel. No new network ingress, agent authority, media/editor control, or
+automatic remote connection. Pausio owns only its deterministic local services
+and MCP interface. Real user-host connectivity remains a separate acceptance gate.
+
 ## Local service discovery v1
 
 Studio atomically publishes `service.json` in its locked private session directory after binding, with only integer `version`, `pid`, and actual `port`. Graceful shutdown removes it before releasing the workspace lock; stale files are rejected using process liveness. `pausio mcp` resolves the selected workspace on each request; an explicit `--studio-port` remains fixed and `--data-dir` selects a non-default workspace. Missing/invalid discovery never falls back to another project or scans ports. No remote URL, credentials, project data, or tool-controlled file paths are accepted. HTTP stays on loopback with redirects disabled. The descriptor is a local coordination mechanism, not authentication.
+
+The same dynamically resolved Studio server serves v10 and v11 library endpoints. The port descriptor does not grant library access: temporary selection, transcript consent, preparation consent and sample grants remain enforced independently.
+
+Operator SIGINT/SIGTERM set a stop flag instead of raising inside a request-thread dispatch; the bounded accept loop exits and removes the descriptor before closing the session. This avoids interrupting the connection semaphore handoff.

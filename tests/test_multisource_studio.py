@@ -1,0 +1,564 @@
+"""Pure v11 replay and real HTTP/FFmpeg session-workbench tests."""
+from __future__ import annotations
+import copy
+import hashlib
+import http.client
+import io
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlencode, quote
+
+from pausio.media_library import MediaLibrary, LibraryError
+from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOURCE_MEDIA, default_multi_audio,
+                                     multi_output_clips)
+from pausio.studio import StudioWorkspace, create_server
+from pausio.media import probe
+
+
+def clip(source, ident, start=0, end=500):
+    return {"clip_id": ident*32, "source": source, "start_ms": start, "end_ms": end}
+
+
+class MultiSourceCommands(unittest.TestCase):
+    def test_roundtrip_reorder_repeat_and_history(self):
+        a={"sha256":"a"*64,"filename":"a.mp4","duration_ms":2000,"has_audio":True}
+        b={"sha256":"b"*64,"filename":"b.mp4","duration_ms":2000,"has_audio":False}
+        p=ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add",clip(a,"1",1000,1500)).append("clip.add",clip(b,"2")).append("clip.add",clip(a,"3"))
+        p=p.append("clip.move",{"clip_id":"3"*32,"index":0}).append("timeline.approve",{})
+        self.assertTrue(p.view.approved)
+        self.assertEqual([x["source"]["sha256"] for x in multi_output_clips(p)], [a["sha256"],a["sha256"],b["sha256"]])
+        self.assertEqual([x["output_start_ms"] for x in multi_output_clips(p)],[0,500,1000])
+        restored=ProjectTape.from_dict(p.as_dict());self.assertEqual(restored.as_dict(),p.as_dict())
+        q=p.undo();self.assertFalse(q.view.approved);self.assertEqual(q.redo().view,p.view)
+        branch=q.append("clip.trim",{"clip_id":"3"*32,"start_ms":100,"end_ms":400});self.assertFalse(branch.can_redo)
+        self.assertFalse(branch.view.approved); self.assertGreater(branch.revision,p.revision)
+        with self.assertRaises(ProjectFormatError):p.append("clip.trim",{"clip_id":"3"*32,"start_ms":False,"end_ms":900})
+        with self.assertRaises(ProjectFormatError):p.append("segment.remove",{"segment_id":"3"*32})
+        with self.assertRaises(ProjectFormatError):p.edit_plan('x')
+        bad=q.as_dict();bad['commands'][-1]['type']='unknown'
+        with self.assertRaises(ProjectFormatError):ProjectTape.from_dict(bad)
+        bad=p.as_dict();bad['schema_version']=10
+        with self.assertRaises(ProjectFormatError):ProjectTape.from_dict(bad)
+        with self.assertRaises(ProjectFormatError):ProjectTape(a).append('clip.add',clip(a,'1'))
+
+    def test_replace_replay_and_inactive_history_validation(self):
+        a={"sha256":"a"*64,"filename":"a.mp4","duration_ms":2000,"has_audio":True}
+        b={"sha256":"b"*64,"filename":"b.mp4","duration_ms":2000,"has_audio":True}
+        p=ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add",clip(a,"1")).append("timeline.approve",{})
+        q=p.append("clip.replace",{"clips":[clip(b,"2"),clip(a,"3",600,900)]})
+        self.assertFalse(q.view.approved)
+        self.assertEqual(q.undo().view,p.view)
+        self.assertEqual(ProjectTape.from_dict(q.undo().as_dict()).redo().view,q.view)
+        with self.assertRaises(ProjectFormatError):
+            p.append("clip.replace",{"clips":[clip(b,"1")]})
+        with self.assertRaises(ProjectFormatError):
+            p.append("clip.replace",{"clips":[clip(b,"2",0,2500)]})
+        bad=q.undo().as_dict()
+        bad["commands"][-1]["payload"]["clips"][1]["source"]["duration_ms"]=999
+        with self.assertRaises(ProjectFormatError):
+            ProjectTape.from_dict(bad)
+
+    def test_audio_events_and_history(self):
+        a={"sha256":"a"*64,"filename":"a.mp4","duration_ms":2000,"has_audio":True}
+        silent={**a,"sha256":"b"*64,"has_audio":False}
+        p=ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add",clip(a,"1")).append("timeline.approve",{})
+        self.assertEqual(p.view.multi_audio,default_multi_audio())
+        cfg={**default_multi_audio(),"enabled":True,"denoise":"light"}
+        q=p.append("audio.master.configure",cfg)
+        self.assertFalse(q.view.approved)
+        self.assertEqual(q.undo().view,p.view)
+        g=q.append("clip.audio.gain",{"clip_id":"1"*32,"gain_db":-3})
+        self.assertEqual(g.view.clips[0]["gain_db"],-3)
+        self.assertEqual(ProjectTape.from_dict(g.as_dict()).view,g.view)
+        self.assertEqual(g.undo().redo().view,g.view)
+        self.assertEqual(g.append("clip.trim",{"clip_id":"1"*32,"start_ms":10,"end_ms":600}).view.clips[0]["gain_db"],-3)
+        self.assertNotIn("gain_db",g.append("clip.replace",{"clips":[clip(a,"2")]}).view.clips[0])
+        for bad in [{"target_lufs":-4},{"enabled":1},{"denoise":"custom"},{"true_peak_tenths":-1},{"x":True}]:
+            with self.assertRaises(ProjectFormatError):
+                q.append("audio.master.configure",{**cfg,**bad})
+        for bad in [True,12.5,13,-19]:
+            with self.assertRaises(ProjectFormatError):
+                q.append("clip.audio.gain",{"clip_id":"1"*32,"gain_db":bad})
+        with self.assertRaises(ProjectFormatError):
+            q.append("clip.add",clip(silent,"2")).append("clip.audio.gain",{"clip_id":"2"*32,"gain_db":2})
+        bad=g.undo().as_dict();bad["commands"][-1]["payload"]["gain_db"]=100
+        with self.assertRaises(ProjectFormatError):
+            ProjectTape.from_dict(bad)
+
+
+def fixtures(folder):
+    a=folder/'first.mp4';b=folder/'second.mp4'
+    subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=red:s=240x320:r=30:d=2,drawbox=x=0:y=0:w=iw:h=ih:color=yellow:t=fill:enable=gte(t\\,1)',
+                    '-f','lavfi','-i','sine=frequency=440:sample_rate=44100:duration=2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-c:a','aac','-shortest',str(a)],check=True,timeout=30)
+    subprocess.run(['ffmpeg','-v','error','-y','-f','lavfi','-i','color=blue:s=320x240:r=24:d=2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',str(b)],check=True,timeout=30)
+    return a,b
+
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
+class MultiSourceHTTP(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory(); self.root=Path(self.temp.name);self.lib=self.root/'library'
+        self.a,self.b=fixtures(self.root);self.workspace=StudioWorkspace();self.server=create_server(port=0,workspace=self.workspace,library_directory=self.lib)
+        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
+        self.host=f'127.0.0.1:{self.server.server_port}'
+    def tearDown(self):
+        if self.server.library_studio.worker:self.server.library_studio.worker.join(timeout=30)
+        self.server.shutdown();self.server.server_close();self.thread.join(timeout=2);self.workspace.close();self.temp.cleanup()
+    def req(self, method, path, body=None, headers=None):
+        conn=http.client.HTTPConnection(self.host,timeout=20)
+        headers={'X-Pausio-Client':'studio',**(headers or {})}
+        if isinstance(body,dict):body=json.dumps(body).encode();headers['Content-Type']='application/json'
+        try:
+            conn.request(method,path,body=body,headers=headers);response=conn.getresponse();raw=response.read()
+            return response.status,raw,dict(response.getheaders())
+        finally:conn.close()
+    def post(self, action, body, expected=200):
+        status,raw,_=self.req('POST','/api/library/'+action,body);self.assertEqual(status,expected,raw.decode(errors='replace'));return json.loads(raw)
+    def state(self,variant='angle-a'):
+        q=urlencode({'session':'shoot','variant':variant});status,raw,_=self.req('GET','/api/library/state?'+q);self.assertEqual(status,200,raw);return json.loads(raw)
+    def upload(self,path):
+        status,raw,_=self.req('POST','/api/library/upload',path.read_bytes(),{'Content-Type':'application/octet-stream','X-Pausio-Session':'shoot','X-Filename':quote(path.name)});self.assertEqual(status,200,raw);return json.loads(raw)['asset_id']
+    def command(self,p,kind,payload,expected=200):
+        return self.post('command',{'session':'shoot','variant':'angle-a','revision':p['revision'],'type':kind,'payload':payload},expected)
+    def wait_job(self):
+        deadline=time.monotonic()+45
+        while time.monotonic()<deadline:
+            state=self.state();job=state['job']
+            if job['status']!='running':self.assertEqual(job['status'],'done',job);return state
+            time.sleep(.15)
+        self.fail('job did not finish')
+    def test_scoped_session_preparation(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        from pausio.service_discovery import publish
+        # Same dynamic bridge used by TunnelPulse, including scoped library tools.
+        publish(self.root, self.server.server_port)
+        client = StudioClient(None, data_dir=self.root)
+
+        def call(name, **args):
+            return call_tool("pausio_"+name, args, client)
+
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("create", {"session":"other","title":"Private"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        a, b = self.upload(self.a), self.upload(self.b)
+        self.assertEqual(call("list_sessions"), {"sessions":[]})
+        grant = dict(session="shoot", assets=[a], text=False, prepare=False)
+        origin = {"Origin":"http://"+self.host}
+        path = "/api/library/grant-session"
+        self.assertNotEqual(self.req("POST", path, grant)[0], 200)
+        self.assertNotEqual(self.req("POST", path, dict(grant, session="other"), origin)[0], 200)
+        self.assertEqual(self.req("POST", path, grant, origin)[0], 200)
+        old = call("list_sessions")["sessions"][0]["scope"]
+        with self.assertRaises(MCPToolError):
+            call("prepare_takes", scope=old, assets=[a], kind="proxy")
+        self.assertEqual(self.req("POST", path, dict(grant, prepare=True), origin)[0], 200)
+        scope = call("list_sessions")["sessions"][0]["scope"]
+        with self.assertRaises(MCPToolError):
+            call("list_takes", scope=old)
+        self.assertEqual([t["asset_id"] for t in call("list_takes",scope=scope)["takes"]], [a])
+        for asset, text in [(a,True),(b,False),(a,0)]:
+            with self.assertRaises(MCPToolError):
+                call("get_take_evidence", scope=scope, asset_id=asset, include_transcript=text)
+        with self.assertRaises(MCPToolError):
+            call("prepare_takes", scope=scope, assets=[a,b], kind="proxy")
+        for kind in ("proxy","audio-qc"):
+            call("prepare_takes", scope=scope, assets=[a], kind=kind)
+            self.wait_job()
+            self.assertEqual(call("list_takes", scope=scope)["job"]["status"], "done")
+        take = call("get_take_evidence", scope=scope, asset_id=a, include_transcript=False)
+        self.assertTrue(take["audio_qc"])
+        self.assertNotIn("label", take)
+        windows = [dict(asset_id=a,start_ms=0,end_ms=600)]
+        with self.assertRaises(MCPToolError):
+            call("prepare_samples", scope=scope, windows=[dict(windows[0],asset_id=b)], frames=True, audio=True)
+        call("prepare_samples", scope=scope, windows=windows, frames=True, audio=True)
+        state = self.wait_job()
+        self.assertFalse(state["project"]["clips"])
+        self.assertTrue(state["evidence_pack"])
+        with self.assertRaises(MCPToolError):
+            call("list_shared_samples")
+        with self.assertRaises(MCPToolError):
+            call("prepare_samples", scope=scope, windows=windows, frames=True, audio=True)
+        self.assertEqual(self.req("POST","/api/library/revoke-session",{},origin)[0],200)
+        with self.assertRaises(MCPToolError):
+            call("list_takes", scope=scope)
+        self.assertEqual(self.req("POST", path, grant, origin)[0], 200)
+        self.server.library_studio.access.until = 0
+        self.assertEqual(call("list_sessions"), {"sessions":[]})
+
+    def test_batch_lease_cancel_restart_and_cache(self):
+        from pausio.studio_library import SessionStudio
+        from pausio.local_mcp import StudioClient, call_tool
+        from pausio import library_jobs
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        body={"session":"shoot","kind":"proxy","profile":"360p","assets":[self.upload(self.a),self.upload(self.b)]}
+        entered,release=threading.Event(),threading.Event()
+        real=MediaLibrary.prepare_proxy
+        def held(lib,*args):
+            entered.set()
+            if not release.wait(10):raise RuntimeError()
+            return real(lib,*args)
+        other=SessionStudio(self.lib)
+        with patch.object(MediaLibrary,"prepare_proxy",held):
+            job=self.post("job",body,202)
+            try:
+                self.assertTrue(entered.wait(4))
+                ref={"session":"shoot","id":job["id"]}
+                with self.assertRaises(LibraryError):other.start_job(body)
+                self.assertEqual(other.state("shoot")["batch"]["status"],"running")
+                self.post("cancel-batch",{**ref,"session":"other"},400)
+                current=call_tool("pausio_get_batch_status",{},StudioClient(self.server.server_port))
+                self.assertEqual(current,{"kind":"proxy","status":"running","total":2,"done":0,"failed":0,"reused":0})
+                self.post("cancel-batch",ref)
+            finally:release.set()
+            self.server.library_studio.worker.join(25)
+        b=other.state("shoot")["batch"]
+        self.assertEqual((b["done"],b["status"]),(1,"cancelled"))
+        # Simulate the last checkpoint after an unclean exit, without a live lease.
+        with MediaLibrary(self.lib) as lib:
+            record=library_jobs.read(lib,"shoot")
+            record["status"]="running"
+            library_jobs.save(lib,record)
+        self.assertEqual(other.state("shoot")["batch"]["status"],"interrupted")
+        with self.assertRaises(LibraryError):other.start_job(body)
+        other.batch_action("resume-batch",ref)
+        other.worker.join(30)
+        b=self.state()["batch"]
+        self.assertEqual((b["done"],b["reused"],b["status"]),(2,1,"done"))
+        self.post("resume-batch",ref,409)
+        self.post("discard-batch",{"session":"shoot","id":b["id"]})
+        self.assertIsNone(self.state()["batch"])
+        self.assertTrue(all(t["derived"] for t in self.state()["takes"]))
+        other.close()
+
+    def test_end_to_end_and_security(self):
+        self.post('create',{'session':'shoot','title':'Shoot'});a=self.upload(self.a);b=self.upload(self.b)
+        self.assertEqual(self.upload(self.a),a)
+        p=self.post('variant',{'session':'shoot','variant':'angle-a'})['project'];self.post('variant',{'session':'shoot','variant':'angle-b'})
+        self.post('job',{'kind':'proxy','session':'shoot','assets':[a,b],'profile':'360p'},202)
+        state=self.wait_job();proxy=state['takes'][0]['derived'][0]['cache_key']
+        url='/api/library/media?'+urlencode({'session':'shoot','asset':a,'proxy':proxy})
+        status,body,h=self.req('GET',url,headers={'Range':'bytes=0-63'});self.assertEqual(status,206);self.assertEqual(len(body),64);self.assertIn('Content-Range',h)
+        self.assertEqual(self.req('HEAD',url)[0],200)
+        self.assertEqual(self.req('GET',url,headers={'Sec-Fetch-Site':'cross-site'})[0],403)
+        self.assertEqual(self.req('GET',url,headers={'Host':'evil.test'})[0],403)
+        self.assertEqual(self.req('POST','/api/library/create',{'session':'evil','title':'evil'},headers={'Origin':'https://evil.test'})[0],400)
+        self.assertEqual(self.req('POST','/api/library/upload',b'no',{'Content-Type':'application/octet-stream','X-Pausio-Session':'shoot','X-Filename':'..%2Fbad.mp4'})[0],400)
+        self.post('create',{'session':'other','title':'Other'})
+        self.assertEqual(self.req('GET','/api/library/media?'+urlencode({'session':'other','asset':a}))[0],400)
+        for asset,start,end in [(a,1100,1600),(b,200,700),(a,0,500)]:
+            p=self.command(p,'clip.add',{'asset_id':asset,'start_ms':start,'end_ms':end})['project']
+        self.assertEqual(p['duration_ms'],1500);self.assertEqual(self.state('angle-b')['project']['clips'],[])
+        self.command({'revision':0},'timeline.approve',{},409)
+        self.post('job',{'kind':'export','session':'shoot','variant':'angle-a','revision':p['revision']},400)
+        self.post("job",{"kind":"review","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+        self.assertTrue(self.wait_job()["project"]["review_ready"])
+        link="/api/library/media?"+urlencode({"session":"shoot","variant":"angle-a","kind":"review","revision":p["revision"]})
+        code,raw,_=self.req("GET",link)
+        self.assertEqual(code,200)
+        review=self.root/"review.mp4";review.write_bytes(raw)
+        info=probe(review)
+        self.assertEqual((info.width,info.height,info.has_audio),(360,640,True))
+        self.assertLess(abs(info.duration_ms-1500),150)
+        self.assertFalse(self.state()["project"]["approved"])
+        self.post('job',{'kind':'preview','session':'shoot','variant':'angle-a','revision':p['revision']},202);self.assertTrue(self.wait_job()['project']['preview_ready'])
+        p=self.command(p,'timeline.approve',{})['project'];self.post('job',{'kind':'export','session':'shoot','variant':'angle-a','revision':p['revision']},202)
+        self.assertTrue(self.wait_job()['project']['export_ready'])
+        final_url='/api/library/media?'+urlencode({'session':'shoot','variant':'angle-a','kind':'export','revision':p['revision']})
+        status,raw,headers=self.req('GET',final_url);self.assertEqual(status,200);self.assertIn('attachment',headers['Content-Disposition'])
+        target=self.root/'result.mp4';target.write_bytes(raw);info=probe(target)
+        self.assertEqual((info.width,info.height,info.has_audio),(1080,1920,True));self.assertLess(abs(info.duration_ms-1500),150)
+        # Inspect actual pixels and audio samples at the three selected output regions.
+        rgbs=[];rms=[]
+        for t in (0.25,0.75,1.25):
+            pixel=subprocess.check_output(['ffmpeg','-v','error','-ss',str(t),'-i',str(target),'-frames:v','1','-vf','crop=2:2,scale=1:1','-f','rawvideo','-pix_fmt','rgb24','-'],timeout=20)
+            rgbs.append(tuple(pixel[:3]))
+            pcm=subprocess.check_output(['ffmpeg','-v','error','-ss',str(t),'-i',str(target),'-t','0.08','-vn','-ac','1','-ar','8000','-f','s16le','-'],timeout=20)
+            samples=struct.unpack('<'+'h'*(len(pcm)//2),pcm);rms.append((sum(x*x for x in samples)/len(samples))**.5)
+        self.assertGreater(rgbs[0][0],160);self.assertGreater(rgbs[0][1],160);self.assertGreater(rgbs[1][2],160);self.assertGreater(rgbs[2][0],160);self.assertLess(rgbs[2][1],80)
+        self.assertGreater(rms[0],500);self.assertLess(rms[1],50);self.assertGreater(rms[2],500)
+        self.assertEqual(hashlib.sha256(self.a.read_bytes()).hexdigest(),a)
+        # Source hash mismatch and stale output must fail closed.
+        status,raw,_=self.req('GET','/api/library/project?session=shoot&variant=angle-a');self.assertEqual(status,200);doc=json.loads(raw)
+        bad=copy.deepcopy(doc);bad['commands'][0]['payload']['source']['sha256']='f'*64
+        self.post('import-project',{'session':'shoot','variant':'angle-b','revision':0,'document':bad},400)
+        imported=self.post('import-project',{'session':'shoot','variant':'angle-b','revision':0,'document':doc})['project'];self.assertEqual(imported['clips'],p['clips'])
+        p=self.command(p,'clip.move',{'clip_id':p['clips'][2]['clip_id'],'index':0})['project'];self.assertFalse(p['approved']);self.assertFalse(p['export_ready']);self.assertEqual(self.req('GET',final_url)[0],400)
+        self.command(p,'history.undo',{});self.assertTrue(self.state()['project']['can_redo'])
+        with MediaLibrary(self.lib) as lib:
+            self.assertEqual(len(lib.list_media('shoot')),2)
+            with self.assertRaises(LibraryError):lib.import_stream('shoot','partial.mp4',io.BytesIO(b'123'),100)
+            self.assertFalse(list(lib.originals.glob('.stage-*')))
+            self.assertTrue(lib.original('shoot',a).is_file())
+        self.post('clear-proxies',{'confirm':True});self.assertTrue(all(not t['derived'] for t in self.state()['takes']))
+
+    def test_multimodal_pack_consent_samples_and_discard(self):
+        import wave
+        import zipfile
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        self.post("create",{"session":"other","title":"Other"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        p=self.state()["project"]
+        body={"kind":"evidence-pack","session":"shoot",
+              "windows":[{"asset_id":a,"start_ms":0,"end_ms":1800},
+                         {"asset_id":b,"start_ms":200,"end_ms":1200}],
+              "modalities":{"frames":True,"audio":True,"motion":True},"include_transcripts":False}
+        for bad in [{**body,"modalities":{"frames":False,"audio":False,"motion":False}},
+                    {**body,"modalities":{"frames":1,"audio":True,"motion":False}},
+                    {**body,"include_transcripts":"true"},{**body,"session":"other"},
+                    {**body,"windows":[body["windows"][0]]*7},
+                    {**body,"windows":[body["windows"][0]]*2},
+                    {**body,"windows":[{"asset_id":a,"start_ms":False,"end_ms":800}]},
+                    {**body,"windows":[{"asset_id":a,"start_ms":0,"end_ms":999999}]},
+                    {**body,"windows":[{"asset_id":a,"start_ms":0,"end_ms":200}]},
+                    {**body,"file":"/etc/passwd"}]:
+            self.post("job",bad,400)
+        self.assertIsNone(self.state()["evidence_pack"])
+        self.assertEqual(self.req("POST","/api/library/job",body,{"Origin":"https://evil.test"})[0],400)
+        from pausio.evidence_pack import build_pack
+        ready,release=threading.Event(),threading.Event()
+        def paused(*args,**kwargs):
+            ready.set()
+            if not release.wait(10):raise RuntimeError("test release timeout")
+            return build_pack(*args,**kwargs)
+        with patch("pausio.studio_library.build_pack",side_effect=paused):
+            self.post("job",body,202)
+            try:
+                self.assertTrue(ready.wait(5))
+                self.post("job",body,409)
+                self.assertIsNone(self.state()["evidence_pack"])
+            finally:release.set()
+            state=self.wait_job()
+        self.assertEqual(state["job"]["failed"],1)
+        self.assertEqual(state["project"],p)
+        pack=state["evidence_pack"];self.assertIsNotNone(pack)
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool, response_for
+        client=StudioClient(self.server.server_port)
+        def shared():
+            return call_tool("pausio_list_shared_samples",{},client)
+        with self.assertRaises(MCPToolError):shared()
+        grant={"session":"shoot","token":pack["token"],"frames":True,"audio":False}
+        self.post("share-pack",grant,400)
+        def authorize(**changes):
+            code,_,_=self.req("POST","/api/library/share-pack",{**grant,**changes},{"Origin":"http://"+self.host})
+            self.assertEqual(code,200)
+        authorize()
+        index=shared()
+        self.assertNotIn(pack["token"],json.dumps(index))
+        self.assertNotIn("first.mp4",json.dumps(index))
+        args={"scope":index["scope"],"sample_id":"s01","kind":"frames"}
+        def sample(arg):
+            return response_for({"jsonrpc":"2.0","id":4,"method":"tools/call",
+                "params":{"name":"pausio_read_shared_sample","arguments":arg}},client)["result"]
+        self.assertTrue(sample({**args,"kind":"audio"})["isError"])
+        self.assertTrue(sample({**args,"file":"../x"})["isError"])
+        for _ in range(4):
+            answer=sample(args)
+            self.assertEqual(sum(f["type"]=="image" for f in answer["content"]),3)
+            self.assertNotIn("data_base64",str(answer["structuredContent"]))
+        self.assertTrue(sample(args)["isError"])
+        authorize(audio=True,frames=False)
+        self.assertTrue(sample(args)["isError"])
+        args.update(scope=shared()["scope"],kind="audio")
+        self.assertEqual(sample(args)["content"][1]["type"],"audio")
+        authorize(frames=False)
+        self.assertTrue(sample(args)["isError"])
+        query={"session":"shoot","token":pack["token"],"file":"pausio-evidence.zip"}
+        url="/api/library/evidence-pack?"+urlencode(query)
+        self.assertEqual(self.req("GET",url,headers={"X-Pausio-Client":""})[0],403)
+        self.assertEqual(self.req("GET",url,headers={"Sec-Fetch-Site":"cross-site"})[0],403)
+        self.assertEqual(self.req("GET",url,headers={"Host":"evil.test"})[0],403)
+        for override in [{"session":"other"},{"token":"0"*32},{"file":"../pausio-evidence.json"}]:
+            self.assertEqual(self.req("GET","/api/library/evidence-pack?"+urlencode({**query,**override}))[0],400)
+        status,raw,headers=self.req("GET",url)
+        self.assertEqual(status,200);self.assertEqual(len(raw),pack["bytes"])
+        self.assertLess(len(raw),12*1024**2);self.assertIn("attachment",headers["Content-Disposition"])
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            doc=json.loads(z.read("pausio-evidence.json"))
+            self.assertEqual(doc["format"],"pausio.multimodal-evidence")
+            self.assertEqual(doc["timebase"],"original-source-ms")
+            self.assertFalse(doc["transcripts_included"])
+            self.assertEqual(doc["variants"],[{"variant":"angle-a","expected_revision":p["revision"]}])
+            self.assertEqual(len(doc["samples"]),2)
+            self.assertEqual(set(z.namelist()),{"pausio-evidence.json"}|{f["file"] for s in doc["samples"] for f in s["files"]})
+            self.assertEqual(doc["samples"][1]["unavailable"],[{"kind":"audio","reason":"no-audio-track"}])
+            self.assertFalse(doc["samples"][0]["unavailable"])
+            for sample in doc["samples"]:
+                for f in sample["files"]:
+                    content=z.read(f["file"])
+                    self.assertEqual(hashlib.sha256(content).hexdigest(),f["sha256"])
+                    self.assertEqual(len(content),f["bytes"])
+                    status,member,h=self.req("GET","/api/library/evidence-pack?"+urlencode({**query,"file":f["file"]}))
+                    self.assertEqual((status,member,h["Content-Type"]),(200,content,f["mime"]))
+                    if f["kind"]=="audio":
+                        with wave.open(io.BytesIO(content),"rb") as wav:
+                            self.assertEqual((wav.getframerate(),wav.getnchannels()),(16000,1))
+                            self.assertLess(abs(wav.getnframes()/16-1800),50)
+                    elif f["kind"]=="motion":
+                        target=self.root/f["file"];target.write_bytes(content)
+                        info=probe(target)
+                        self.assertFalse(info.has_audio);self.assertLessEqual(info.width,360);self.assertLessEqual(info.height,640)
+                        self.assertGreater(f["decoded_frames"],0);self.assertFalse(f["audio"])
+                        self.assertLess(abs(info.duration_ms-(sample["end_ms"]-sample["start_ms"])),150)
+            # Actual first/last visual sample crosses the known red/yellow transition.
+            a_frames=[f for f in doc["samples"][0]["files"] if f["kind"]=="frame"]
+            rgbs=[]
+            for f in (a_frames[0],a_frames[-1]):
+                pixel=subprocess.check_output(["ffmpeg","-v","error","-f","image2pipe","-i","pipe:0","-frames:v","1","-vf","scale=1:1","-f","rawvideo","-pix_fmt","rgb24","pipe:1"],input=z.read(f["file"]),timeout=20)
+                rgbs.append(tuple(pixel[:3]))
+            self.assertGreater(rgbs[0][0],160);self.assertLess(rgbs[0][1],80);self.assertGreater(rgbs[1][1],160)
+            self.assertNotIn(str(self.root),json.dumps(doc))
+        self.assertEqual(hashlib.sha256(self.a.read_bytes()).hexdigest(),a)
+        self.assertEqual(hashlib.sha256(self.b.read_bytes()).hexdigest(),b)
+        self.post("discard-evidence-pack",{"session":"other","token":pack["token"]},400)
+        self.post("discard-evidence-pack",{"session":"shoot","token":pack["token"]})
+        self.assertIsNone(self.state()["evidence_pack"]);self.assertEqual(self.req("GET",url)[0],400)
+        # Consent isolation: frames only must never return audio or moving pixels.
+        self.post("job",{**body,"windows":[body["windows"][0]],"modalities":{"frames":True,"audio":False,"motion":False}},202)
+        second=self.wait_job()["evidence_pack"];self.assertNotEqual(second["token"],pack["token"])
+        status,raw,_=self.req("GET","/api/library/evidence-pack?"+urlencode({**query,"token":second["token"]}))
+        self.assertEqual(status,200)
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            self.assertTrue(all(n.endswith((".jpg",".json")) for n in z.namelist()))
+        from dataclasses import replace
+        service=self.server.library_studio
+        with service.lock:service.pack=replace(service.pack,expires_at=time.monotonic()-1)
+        self.assertIsNone(self.state()["evidence_pack"])
+        # Tampered original cannot be turned into a package (even if same length).
+        with MediaLibrary(self.lib) as lib:
+            source=lib.original("shoot",a);content=source.read_bytes()
+            source.write_bytes(bytes([content[0]^1])+content[1:])
+        self.post("job",{**body,"windows":[body["windows"][0]]},202)
+        service.worker.join(timeout=20)
+        state=self.state();self.assertEqual(state["job"]["status"],"error")
+        self.assertIsNone(state["evidence_pack"]);self.assertEqual(state["project"],p)
+
+    def test_observations_and_atomic_proposal(self):
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        self.post("variant",{"session":"shoot","variant":"angle-b"})
+        self.post("job",{"kind":"audio-qc","session":"shoot","assets":[b,a]},202)
+        state=self.wait_job()
+        self.assertEqual(state["job"]["failed"],1)
+        self.assertEqual(state["job"]["done"],2)
+        qc=next(r for r in state["takes"][0]["derived"] if r["kind"]=="audio-qc")
+        path="/api/library/observation?"+urlencode({"session":"shoot","asset":a,"kind":"audio-qc","cache_key":qc["cache_key"]})
+        self.assertEqual(self.req("GET",path,headers={"X-Pausio-Client":""})[0],403)
+        self.assertEqual(self.req("GET",path,headers={"Sec-Fetch-Site":"cross-site"})[0],403)
+        self.assertEqual(self.req("GET",path)[0],200)
+        self.post("create",{"session":"other","title":"Other"})
+        self.assertEqual(self.req("GET",path.replace("shoot","other"))[0],400)
+        duration=state["takes"][0]["metadata"]["duration_ms"]
+        transcript={"schema_version":1,"source_duration_ms":duration,"provider":"pausio-local",
+                    "backend":"mlx-whisper","model":"/private/snapshot","language":"it","text":"Una frase.",
+                    "segments":[{"start_ms":100,"end_ms":600,"text":"Una frase."}],
+                    "word_timestamps_available":False,"warnings":[],"source":"/private/take.mp4"}
+        with (patch("pausio.media_library._check_local_runtime"),
+              patch("pausio.media_library._local_model_directory",return_value=self.root/"snapshot"),
+              patch("pausio.media_library.transcribe_video_local",return_value=transcript)):
+            self.post("job",{"kind":"transcript","session":"shoot","assets":[a],
+                             "model":"mlx-community/whisper-large-v3-turbo","language":"it"},202)
+            state=self.wait_job()
+        self.assertEqual(state["job"]["failed"],0)
+        record=next(r for r in state["takes"][0]["derived"] if r["kind"]=="transcript")
+        status,raw,_=self.req("GET",path.replace("audio-qc","transcript").replace(qc["cache_key"],record["cache_key"]))
+        self.assertEqual(status,200);self.assertEqual(json.loads(raw)["segments"][0]["text"],"Una frase.")
+        body={"session":"shoot","assets":[a,b],"include_transcripts":False}
+        evidence=self.post("evidence",body);self.assertIsNone(evidence["takes"][0]["transcript"])
+        evidence=self.post("evidence",{**body,"include_transcripts":True})
+        self.assertEqual(evidence["takes"][0]["transcript"]["data"]["segments"][0]["text"],"Una frase.")
+        self.assertNotIn("/private/",json.dumps(evidence))
+        self.post("evidence",{**body,"session":"other"},400)
+        self.post("evidence",{**body,"include_transcripts":"yes"},400)
+        self.post("job",{"kind":"evidence-pack","session":"shoot",
+                         "windows":[{"asset_id":a,"start_ms":0,"end_ms":600}],
+                         "modalities":{"frames":True,"audio":False,"motion":False},"include_transcripts":True},202)
+        pack=self.wait_job()["evidence_pack"]
+        status,raw,_=self.req("GET","/api/library/evidence-pack?"+urlencode({"session":"shoot","token":pack["token"],"file":"pausio-evidence.json"}))
+        self.assertEqual(status,200)
+        doc=json.loads(raw);self.assertEqual(doc["takes"][0]["transcript"]["data"]["segments"][0]["text"],"Una frase.")
+        self.assertNotIn("/private/",json.dumps(doc))
+        self.post("discard-evidence-pack",{"session":"shoot","token":pack["token"]})
+        original=self.command(self.state()["project"],"clip.add",{"asset_id":a,"start_ms":0,"end_ms":300})["project"]
+        proposal={"format":"pausio.montage-proposal","schema_version":1,"session":"shoot","variant":"angle-a",
+                  "expected_revision":original["revision"],"clips":[{"asset_id":b,"start_ms":100,"end_ms":600},
+                  {"asset_id":a,"start_ms":100,"end_ms":600}]}
+        result=self.post("proposal-validate",proposal)
+        self.assertFalse(result["applied"]);self.assertEqual(self.state()["project"],original)
+        self.post("proposal-apply",{**proposal,"clips":[{"asset_id":"f"*64,"start_ms":0,"end_ms":500}]},400)
+        self.post("proposal-apply",{**proposal,"clips":[{"asset_id":a,"start_ms":0,"end_ms":999999}]},400)
+        self.post("proposal-apply",proposal)
+        project=self.state()["project"]
+        self.assertEqual(project["revision"],original["revision"]+1)
+        self.assertFalse(project["approved"])
+        self.assertEqual([c["source"]["sha256"] for c in project["clips"]],[b,a])
+        self.assertEqual(self.state("angle-b")["project"]["clips"],[])
+        self.post("proposal-apply",proposal,409)
+        self.command(project,"history.undo",{})
+        self.assertEqual(self.state()["project"]["clips"],original["clips"])
+        self.command(self.state()["project"],"history.redo",{})
+        self.assertEqual(self.state()["project"]["clips"],project["clips"])
+
+    def test_mastering_report_and_revision_binding(self):
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        p=self.post("variant",{"session":"shoot","variant":"angle-a"})["project"]
+        self.post("variant",{"session":"shoot","variant":"angle-b"})
+        for asset,start,end in [(a,0,1800),(b,0,500)]:
+            p=self.command(p,"clip.add",{"asset_id":asset,"start_ms":start,"end_ms":end})["project"]
+        cfg={**default_multi_audio(),"enabled":True}
+        p=self.command(p,"audio.master.configure",cfg)["project"]
+        self.assertEqual(p["audio_master"],cfg)
+        self.assertEqual(self.state("angle-b")["project"]["audio_master"],default_multi_audio())
+        self.command({"revision":p["revision"]-1},"audio.master.configure",cfg,409)
+        self.command(p,"clip.audio.gain",{"clip_id":p["clips"][1]["clip_id"],"gain_db":2},400)
+        p=self.command(p,"clip.audio.gain",{"clip_id":p["clips"][0]["clip_id"],"gain_db":-2})["project"]
+        self.assertIsNone(p["preview_audio"])
+        self.post("job",{"kind":"preview","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+        p=self.wait_job()["project"];r=p["preview_audio"]
+        self.assertTrue(p["preview_ready"]);self.assertEqual(r["settings"],cfg)
+        self.assertEqual(r["clips"][0]["manual_gain_db"],-2)
+        self.assertEqual(r["clips"][1]["status"],"no-audio")
+        self.assertIsNotNone(r["output"]["integrated_lufs"])
+        # Sidecar comes from exact concrete AAC. Corrupt/missing report is not reused.
+        preview_dir=self.lib/"assemblies"/"shoot"/"angle-a"
+        sidecar=next(preview_dir.glob("preview-*-audio-*.json"))
+        saved=sidecar.read_bytes();sidecar.write_text("{}")
+        self.assertIsNone(self.state()["project"]["preview_audio"])
+        self.assertFalse(self.state()["project"]["preview_ready"])
+        sidecar.write_bytes(saved)
+        self.assertTrue(self.state()["project"]["preview_ready"])
+        # Restart application service: project + measured report are persisted.
+        from pausio.studio_library import SessionStudio
+        reopened=SessionStudio(self.lib).state("shoot","angle-a")["project"]
+        self.assertEqual(reopened["preview_audio"],r)
+        self.post("job",{"kind":"export","session":"shoot","variant":"angle-a","revision":p["revision"]},400)
+        p=self.command(p,"timeline.approve",{})["project"]
+        self.post("job",{"kind":"export","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+        p=self.wait_job()["project"];self.assertTrue(p["export_ready"]);self.assertIsNotNone(p["export_audio"])
+        p=self.command(p,"audio.master.configure",{**cfg,"enabled":False})["project"]
+        self.assertFalse(p["approved"]);self.assertFalse(p["export_ready"]);self.assertIsNone(p["export_audio"])
+        p=self.command(p,"history.undo",{})["project"]
+        self.assertTrue(p["approved"]);self.assertEqual(p["audio_master"],cfg)
+        self.assertFalse(p["export_ready"])  # new revision; no stale export access
+
+    def test_v1_registry_migration(self):
+        with MediaLibrary(self.lib) as lib:
+            lib.create_session('shoot');lib.import_video('shoot',self.a)
+            lib.db.execute('DROP TABLE assemblies');lib.db.execute('PRAGMA user_version=1')
+        with MediaLibrary(self.lib) as lib:
+            self.assertEqual(lib.db.execute('PRAGMA user_version').fetchone()[0],2)
+            self.assertEqual(len(lib.list_media('shoot')),1)
+        self.post('variant',{'session':'shoot','variant':'angle-a'})

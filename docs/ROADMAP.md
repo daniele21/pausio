@@ -125,3 +125,78 @@ See [detailed agentic editing execution plan](AGENTIC_EDITING_PLAN.md) for depen
 - [ ] **ED-MOTION-02:** validated **atomic proposal batch** with one undo unit,
   caption-safe area collision preflight, visual audit on real creator footage.
   Scene preview quality remains subject to human judgment.
+
+## Multi-take Social workflow (new staged increment)
+
+- [x] MT-01: Private recording-session/media registry; batch local import, streaming SHA-256, deduplicated originals, configurable per-file budget, quota reserve, recoverable atomic references.
+- [x] MT-02a: CLI proxy profiles and real FFmpeg validation, derived cache reuse and explicit proxy-only cleanup; optional cached local ASR sidecars, explicitly attachable to independent v10 Studio workspaces.
+- [ ] MT-02b: Native session browser, proxy playback parity, asynchronous persistent queue, progress/cancel/retry and real Apple Silicon benchmark; resumable local transfer.
+- [ ] MT-03: Multi-source typed timeline v11 preserving v10 projects, per-clip normalization, captions/FX/scene mapping and FFmpeg parity.
+- [ ] MT-04: Editorial A/B multi-take projects and atomic agent proposals; real MCP client integration and review.
+- [ ] MT-05: Audio mastering/quality, mobile durable recording, retention and full Rattle pilot.
+
+See [implementation status, usage and security](MULTI_TAKE_MEDIA_WORKFLOW.md); the first two slices do not claim Studio proxy playback or multi-source render.
+
+### Multi-take increment 2/3 (implemented on feature branch)
+
+- Studio `/library`: browser session creation, direct streaming multi-upload,
+  proxy preparation and playback with original/derived distinction, cache cleanup.
+- v11 typed montage: ordered multi-source trim/reorder/remove, independent
+  variants, undo/redo, portable import/export, rendered preview and approval-gated
+  final from verified originals. Existing v10 editor unchanged.
+- Remaining: persisted cancel/resume job queue, exact proxy clock parity and
+  real-device HDR/VFR/offset QA, clip-anchored transcript/captions and effects,
+  editorial MCP pilot, mobile resumable transfer.
+
+
+### Multi-take increment 4 (implemented)
+
+- Take-scoped local FFmpeg QC, cached transcript jobs, comparative UI and
+  source-time transcript selection; per-take outcome and retry.
+- Explicit, selective local evidence JSON and atomic per-variant proposal
+  import with revision check, read-only review, undo/redo and human approval.
+- Remaining MT-04/MT-05: listen-based evaluation, actual MLX on Apple Silicon,
+  scoped real-client MCP capability proof, persistent jobs/cancel/resume,
+  v11 captions/effects and Rattle production pilot.
+
+### Multi-take increment 5 (implemented)
+
+- Per-variant v11 mastering profile + per-clip stable manual gain, undo/redo.
+- Trimmed-original audio-only measurements, bounded clip leveling, opt-in
+  light stationary-noise filter with measured latency compensation, two-pass
+  normalization and decoded AAC QC for actual preview/final.
+- Revision- and artifact-bound local reports with source mix, corrected mix
+  and actual output metrics; explicit target warnings, no fake AI quality
+  score or automatic approval.
+- Remaining: real speech/Apple Silicon audio quality A/B, more advanced noise
+  isolation, transition fades, persistent/cancellable jobs and plan cache,
+  editorial observation assets, v11 captions/effects, MCP capability proof.
+
+### Multi-take increment 6 (implemented)
+
+- User-selected original-clock evidence windows and independent visual,
+  audio, silent-motion and cached transcript choices; reduced real JPEG,
+  PCM WAV, H.264 clips with technical provenance, failure statuses and
+  explicit local review/download. One private bounded ephemeral package,
+  existing file-based A/B proposal import and human export approval.
+- Remaining: real client attachment/capability pilot (no claim of native
+  ZIP/audio/video support), on-device human speech/camera QA, persistent
+  cancellable queue/resumable transfer, master plan cache and v11 captions.
+
+## Social production priorities after increment 6
+
+7. Durable local job recovery, cancellation, progress and verified cache reuse.
+8. Scoped multi-take MCP discovery, observations and proxy preparation.
+9. Full and range review previews with synchronized audio and size budgets.
+10. Iterative MCP variant proposals, validation, application and review.
+11. Source-bound captions and effects across v11 clips.
+12. Rattle pilot with real clients and independent editorial variants.
+
+Apply the Studio/MCP rule in AGENTS.md throughout. Each slice must state
+which capabilities are available in the local client and which remain deferred.
+
+### TunnelPulse in macOS Micro-Tools
+
+Tunnel utility integrated with PulseHub, shared appearance and standard login
+controls in [macOS Micro-Tools PR #57](https://github.com/daniele21/macos-microtools/pull/57).
+Pausio keeps the local Studio/MCP engine. Real account/host smoke test remains open.

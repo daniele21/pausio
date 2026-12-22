@@ -102,3 +102,15 @@ When changing any video zoom/crop/keyframe, jump-cut transition, automatic visua
   Never silently display unverified source data as fact or fabricated mock
   as real screenshot. Follow `docs/EDITORIAL_MOTION_SYSTEM_V1.md` and
   `docs/EDITORIAL_PASSWORD_VIDEO_PLAN.md` for this creator's test scenario.
+
+## Studio and MCP architecture rule
+
+Design every feature for both human Studio use and ChatGPT/Claude MCP use.
+Document the shared application service, UI actions, minimal tool contract,
+permissions, data/size budgets, tests and any deliberately deferred capability
+in the PR. Keep one deterministic reducer and renderer. Prefer metadata,
+verified proxies, bounded source/output samples and lightweight review previews.
+Never send original media implicitly. Require explicit scoped consent for
+private observations and human approval for final export. Test tool denial,
+stale state, UI parity and actual client compatibility separately. A catalog
+entry alone does not establish client support.

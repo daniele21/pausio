@@ -19,15 +19,20 @@ MAX_WAV_BYTES = SAMPLE_RATE * 2 * 6 + 128
 TIMEOUT_S = 30
 
 
-def audio_wav(path: Path, start_ms: int, duration_ms: int) -> bytes:
+def audio_wav(path: Path, start_ms: int, duration_ms: int, *, library_input: bool = False) -> bytes:
     if (type(start_ms) is not int or type(duration_ms) is not int or
         start_ms < 0 or not MIN_MS <= duration_ms <= MAX_MS or
         path.is_symlink() or not path.is_file()):
         raise ObservationError("Estratto audio locale non valido.")
+    from pausio.library_media import _INPUT_FLAGS
+    # AAC/VFR sources can round seeks by a sample. Cap the decoded
+    # output in the 16 kHz sample clock, not only via timestamp -t.
+    max_samples = duration_ms * SAMPLE_RATE // 1000
     args = [
         require_binary("ffmpeg"), "-hide_banner", "-loglevel", "error",
-        "-nostdin", "-ss", f"{start_ms/1000:.3f}", "-i", str(path),
+        "-nostdin", "-ss", f"{start_ms/1000:.3f}", *(_INPUT_FLAGS if library_input else []), "-i", str(path),
         "-t", f"{duration_ms/1000:.3f}", "-map", "0:a:0", "-vn",
+        "-af", f"aresample={SAMPLE_RATE},atrim=end_sample={max_samples}",
         "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
         "-f", "s16le", "pipe:1",
     ]
@@ -37,7 +42,7 @@ def audio_wav(path: Path, start_ms: int, duration_ms: int) -> bytes:
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ObservationError("Estrazione audio FFmpeg non riuscita.") from exc
     samples = result.stdout
-    if (result.returncode or not 0 < len(samples) <= SAMPLE_RATE * 2 * 6
+    if (result.returncode or not 0 < len(samples) <= max_samples * 2
         or len(samples) % 2 != 0):
         raise ObservationError("Nessuna traccia audio disponibile o campione non valido.")
     buffer = io.BytesIO()

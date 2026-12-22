@@ -98,6 +98,23 @@ class AudioMCPBoundaryTests(unittest.TestCase):
             self.studio.state[flag]=False
 
 
+@unittest.skipUnless(shutil.which("ffmpeg"), "Real FFmpeg needed")
+class AudioSampleClockTests(unittest.TestCase):
+    def test_exact_maximum_aac_stereo_sample_bound(self):
+        from pausio.audio_observation import audio_wav, SAMPLE_RATE
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)/"source.mp4"
+            subprocess.run(["ffmpeg","-v","error","-nostdin","-y","-f","lavfi","-i",
+                            "color=black:s=128x192:r=30000/1001:d=8","-f","lavfi","-i",
+                            "sine=frequency=440:sample_rate=48000:duration=8",
+                            "-c:v","libx264","-threads:v","1","-c:a","aac","-ac","2","-shortest",str(source)],
+                           check=True,timeout=30)
+            for duration in (6000,5999,501):
+                with wave.open(io.BytesIO(audio_wav(source,1001,duration,library_input=True)),"rb") as wav:
+                    self.assertEqual(wav.getframerate(),SAMPLE_RATE)
+                    self.assertEqual(wav.getnframes(),duration*16)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
                      "Real FFmpeg needed for audio observation")
 class AudioObservationHTTPTests(unittest.TestCase):

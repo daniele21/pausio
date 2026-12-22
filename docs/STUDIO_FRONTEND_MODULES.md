@@ -17,3 +17,20 @@ There is **no npm installation, bundler or framework dependency**.
 3. Do not introduce duplicate timeline/edit state. Use the project revision and serialized command tape.
 4. Move legacy code by *behavioral extraction*: no logic changes in the same PR, verify HTTP static-asset availability and full Playwright editor flows.
 5. Next candidates: timeline UI/scrubbing and Studio job orchestration. Do not split purely to chase line counts; explicitly check dependencies and lifecycle first.
+
+- `library.js`, `library.css`, `library.html`: session workbench within Studio,
+  backed by `studio_library.py` and the same `ProjectTape`/`media.render` engine.
+  Browsing selection is ephemeral; clip edits are typed v11 events and all
+  authoritative timeline state comes from the server. No framework/dependency.
+
+
+- `library_audio_ui.js`: focused inspector for the independent v11 session
+  workbench (not the single-source live audio player). It receives the
+  existing library command dispatcher and current canonical project;
+  browser form drafts are ephemeral, actual render audio is from FFmpeg.
+
+- `library_evidence_ui.js`: focused ephemeral interval/consent selection,
+  local package review and bounded download lifecycle. No separate timeline
+  state, no chat networking, no automatic action on a montage. Revoke local
+  playback URLs on discard/replacement/session switch. Requests use the
+  existing same-origin Studio transport.

@@ -1,0 +1,124 @@
+"""One temporary Studio grant. Call under SessionStudio.lock."""
+from collections import deque
+import time
+import uuid
+
+from . import library_jobs
+from .local_asr import DEFAULT_ASR_MODEL
+from .media_library import LibraryError
+
+
+class SessionAccess:
+    def __init__(self):
+        self.scope = None
+        self.reads = deque()
+        self.starts = deque()
+
+    def grant(self, studio, body):
+        studio._keys(body, ("session", "assets", "text", "prepare"))
+        if studio.closed or not isinstance(body["session"], str) or any(
+                type(body[k]) is not bool for k in ("text", "prepare")):
+            raise LibraryError("Consenso non valido.")
+        with studio.library() as lib:
+            studio._assets(lib, body["session"], body["assets"])
+        self.assets = frozenset(body["assets"])
+        self.session = body["session"]
+        self.text = body["text"]
+        self.prepare = body["prepare"]
+        self.scope = uuid.uuid4().hex
+        self.until = time.monotonic() + 900
+        self.reads.clear()
+        self.starts.clear()
+        return self.summary()
+
+    def revoke(self):
+        self.scope = None
+        return {"active": False}
+
+    def summary(self):
+        now = time.monotonic()
+        if not self.scope or now >= self.until:
+            return self.revoke()
+        return {"active": True, "session": self.session, "count": len(self.assets),
+                "text": self.text, "prepare": self.prepare, "seconds": int(self.until-now)}
+
+    @staticmethod
+    def limit(queue, count):
+        now = time.monotonic()
+        while queue and queue[0] <= now - 60:
+            queue.popleft()
+        if len(queue) >= count:
+            raise LibraryError("Limite raggiunto. Riprova tra un minuto.")
+        queue.append(now)
+
+    def check(self, asset):
+        if not isinstance(asset, str) or asset not in self.assets:
+            raise LibraryError("Take non autorizzato.")
+
+    def handle(self, studio, body):
+        studio._keys(body, ("operation", "arguments"))
+        op, args = body["operation"], body["arguments"]
+        info = self.summary()
+        if op == "pausio_list_sessions":
+            studio._keys(args, ())
+            if not self.scope:
+                return {"sessions": []}
+            self.limit(self.reads, 60)
+            return {"sessions": [{**info, "scope": self.scope}]}
+        if not self.scope or not isinstance(args, dict) or args.get("scope") != self.scope:
+            raise LibraryError("Autorizza i take in Studio.")
+        self.limit(self.reads, 60)
+        if op == "pausio_list_takes":
+            studio._keys(args, ("scope",))
+            with studio.library() as lib:
+                takes = [{"asset_id": t["asset_id"], "duration_ms": t["metadata"]["duration_ms"],
+                          "has_audio": t["metadata"]["has_audio"],
+                          "ready": sorted({d["kind"] for d in t["derived"] if d["present"]
+                                           and d["kind"] in ("proxy", "audio-qc", "transcript")})}
+                         for t in lib.list_media(self.session) if t["asset_id"] in self.assets]
+            job = None
+            if studio.job_scope == self.scope:
+                job = {k: studio.job[k] for k in ("kind", "status", "done", "total", "failed")}
+            return {"takes": takes, "job": job}
+        if op == "pausio_get_take_evidence":
+            studio._keys(args, ("scope", "asset_id", "include_transcript"))
+            self.check(args["asset_id"])
+            text = args["include_transcript"]
+            if type(text) is not bool or (text and not self.text):
+                raise LibraryError("Testo non autorizzato.")
+            take = studio.evidence({"session": self.session, "assets": [args["asset_id"]],
+                                    "include_transcripts": text})["takes"][0]
+            return {k: take[k] for k in ("asset_id", "duration_ms", "has_audio", "audio_qc", "transcript")}
+        if not self.prepare:
+            raise LibraryError("Preparazione non autorizzata.")
+        if op == "pausio_prepare_takes":
+            studio._keys(args, ("scope", "assets", "kind"))
+            kind = args["kind"]
+            if kind not in ("proxy", "audio-qc", "transcript") or not isinstance(args["assets"], list):
+                raise LibraryError("Preparazione non valida.")
+            for asset in args["assets"]:
+                self.check(asset)
+            with studio.library() as lib:
+                previous = library_jobs.summary(lib, self.session)
+                if previous and previous["status"] != "done":
+                    raise LibraryError("Completa o elimina prima il lotto in Studio.")
+            request = dict(session=self.session, assets=args["assets"], kind=kind)
+            if kind == "proxy":
+                request.update(profile="360p")
+            if kind == "transcript":
+                request.update(model=DEFAULT_ASR_MODEL, language="it")
+        elif op == "pausio_prepare_samples":
+            studio._keys(args, ("scope", "windows", "frames", "audio"))
+            if studio.pack or not isinstance(args["windows"], list):
+                raise LibraryError("Verifica intervalli e pacchetto esistente in Studio.")
+            for window in args["windows"]:
+                studio._keys(window, ("asset_id", "start_ms", "end_ms"))
+                self.check(window["asset_id"])
+            request = dict(session=self.session, kind="evidence-pack", windows=args["windows"],
+                           modalities=dict(frames=args["frames"], audio=args["audio"], motion=False),
+                           include_transcripts=False)
+        else:
+            raise LibraryError("Operazione non valida.")
+        self.limit(self.starts, 4)
+        studio.start_job(request, request_scope=self.scope)
+        return {"accepted": True, "kind": request["kind"], "shared_media": False}

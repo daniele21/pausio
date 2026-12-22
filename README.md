@@ -216,6 +216,8 @@ Il bridge `pausio mcp --studio-port 8765` espone un insieme verificabile di stru
 
 **[Guida pratica, tool disponibili e prova del collegamento](docs/CHATGPT_EDITOR_TRIAL.md)**. Per ChatGPT in cloud serve una connessione MCP autorizzata, ad esempio Secure MCP Tunnel quando disponibile, con requisiti di account e autenticazione separati dalla sottoscrizione ChatGPT.
 
+**[TunnelPulse per macOS Micro-Tools](https://github.com/daniele21/macos-microtools/pull/57)** — utility del sistema PulseHub per avviare, monitorare e arrestare il client Secure MCP Tunnel già configurato, con profilo `pausio` predefinito. Il codice della utility è mantenuto in macos-microtools.
+
 **[Riferimenti di montaggio social e priorità architetturali](docs/SOCIAL_EDITOR_RESEARCH.md)** — ArtCraft/EffectCraft, AutoBroll e MakeMyClip.
 
 ### Scene grafiche controllabili da ChatGPT
@@ -240,6 +242,58 @@ La mappa «Volto/Overlay/Grafica/Split» serve a navigare l'unica timeline.
 L'agente usa i consueti comandi tipizzati `scene.template.add/update/remove`
 e il catalogo `pausio_get_scene_templates` (formato v10).
 
+## Recording sessions + local media library (preview)
+
+The first multi-take foundation is available from the CLI: create a session,
+import a batch of video takes, deduplicate originals by SHA-256 across sessions,
+prepare cached proxies and optionally cached local MLX transcripts, and open
+individual takes in independent existing Studio workspaces. No raw media upload
+and no implicit model download. See [the workflow and exact CLI commands](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
+The v10 editor remains single-source; the separate session workbench below
+supports v11 multi-source montage. Preparation batches are recoverable; uploads and renders remain transient.
+
+**Multi-take in Studio (increment 2/3):** open `pausio studio`, then **Sessioni
+multi-take**. Import several takes, prepare 360p/720p viewing proxies, create
+independent editorial variants, trim/reorder source clips, preview the actual
+render and explicitly approve/export a vertical MP4. Original video bytes
+remain local and deduplicated; v10 single-source projects still work. Use
+`--library-dir /Volumes/YourSSD/PausioLibrary` for an existing private media
+library. See [workflow and v11 limitations](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-23--session-workbench-and-v11-montage).
+
+
+**Take comparison and assisted montage (increment 4):** from the session UI,
+measure objective audio levels/quiet intervals, generate cached local Whisper
+transcripts, jump to source segments and add them to a variant. Export a
+selective evidence JSON with optional transcripts for manual ChatGPT/Claude
+review; import a validated per-variant proposal as one undoable edit.
+No automatic sharing, semantic scoring or export approval. See
+[the editorial handoff workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-4--take-comparison-and-human-reviewed-editorial-handoff).
+
+
+**Multi-take audio mastering (increment 5):** optional per-variant voice
+leveling, manual clip gain, lightweight stationary-noise reduction and
+two-pass EBU R128 loudness normalization in the same FFmpeg compiler.
+Preview/export measure actual decoded AAC and show source-selection,
+pre-master and final levels; settings are undoable and old v11 projects
+remain unprocessed by default. See
+[the mastering workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-5--multi-take-audio-mastering).
+
+**Multi-take multimodal evidence (increment 6):** select up to six short
+original-clock intervals in Studio, explicitly choose JPEG frames, original
+mono WAV, muted lightweight MP4 motion and optional cached transcripts,
+review locally, download a temporary bounded ZIP/individual files and
+manually attach to a compatible chat. No full-source upload or semantic
+inference in Pausio. The existing per-variant proposal review remains
+mandatory. [Usage and privacy](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-6--multimodal-evidence-package).
+
+**Multi-take recovery and review:** Studio now checkpoints proxy, audio QC
+and transcription batches between takes. Resume with verified cache reuse,
+download a 360×640 montage review with audio, or grant local MCP clients
+temporary access to selected sample frames or sound.
+See [multi-take workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
+
 ### Automatic local Studio discovery
 
 After updating, restart Studio once so it publishes its actual port. Use `pausio mcp` (without `--studio-port`) for automatic discovery; explicit ports remain supported. For a custom Studio `--data-dir`, pass the same directory to `pausio mcp --data-dir`. On macOS the default private descriptor is `~/Library/Application Support/Pausio/Studio/service.json`. TunnelPulse can use this file as its optional discovery input while retaining the configured loopback path and identity marker. Existing tunnel profiles need a one-time removal of `--studio-port 8765` to opt in. Never expose the Studio HTTP port directly.
+
+In the multi-take workbench, grant only the selected takes and separate transcript/preparation permissions before invoking the scoped MCP tools. Discovery supplies the HTTP port, never the sharing grant. Existing v10 projects remain in their private Studio directory; the media library is separate. A connector may need to refresh its MCP tool catalog after upgrade.

@@ -18,7 +18,7 @@ import urllib.request
 from urllib.parse import quote, urlencode
 from typing import Any, TextIO
 
-from pausio.mcp_tool_catalog import (EDIT_TYPES, TOOLS, capabilities_report,
+from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, TOOLS, capabilities_report,
                                       project_projection)
 from pausio.scene_templates import catalog as scene_template_catalog
 from pausio.mcp_observation import VisualContextError, observe, mcp_image_result
@@ -63,7 +63,7 @@ class StudioClient:
 
     def request(self, method: str, path: str, payload: dict | None = None) -> dict:
         if method not in {"GET", "POST"} or path not in {
-            "/api/state", "/api/command", "/api/jobs",
+            "/api/library/session-tools", "/api/state", "/api/command", "/api/jobs", "/api/library/batch-status", "/api/library/read-pack",
             "/api/visual-fx/suggest", "/api/editorial/suggest"
         }:
             raise MCPToolError("Unapproved Studio endpoint")
@@ -205,6 +205,11 @@ class StudioClient:
 def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
     if not isinstance(arguments, dict):
         raise MCPToolError("Tool arguments must be an object")
+    for tool in SESSION_TOOLS:
+        if name == tool["name"]:
+            if set(arguments) != set(tool["inputSchema"]["properties"]):
+                raise MCPToolError("Invalid session arguments")
+            return studio.request("POST", "/api/library/session-tools", {"operation": name, "arguments": arguments})
     if name in {"pausio_get_scene_templates", "pausio_list_assets", "pausio_get_capabilities", "pausio_get_project",
                 "pausio_get_transcript", "pausio_get_job_status",
                 "pausio_start_pause_analysis", "pausio_start_transcription",
@@ -239,6 +244,24 @@ def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
         if state.get("transcript") is None:
             raise MCPToolError("No transcript available; transcribe the video in Pausio Studio first")
         return {"media_id": state.get("media_id"), "transcript": state["transcript"]}
+    if name == "pausio_list_shared_samples":
+        if arguments:
+            raise MCPToolError("No arguments allowed")
+        return studio.request("POST", "/api/library/read-pack", {})
+    if name == "pausio_read_shared_sample":
+        import re
+        if (set(arguments) != {"scope","sample_id","kind"}
+                or not all(isinstance(v,str) for v in arguments.values())
+                or not re.fullmatch("[a-f0-9]{32}",arguments["scope"])
+                or not re.fullmatch("s0[1-6]",arguments["sample_id"])
+                or arguments["kind"] not in ("frames","audio")):
+            raise MCPToolError("Invalid sample request")
+        return studio.request("POST", "/api/library/read-pack", arguments)
+    if name == "pausio_get_batch_status":
+        if arguments:
+            raise MCPToolError("No arguments allowed")
+        data = studio.request("POST", "/api/library/batch-status", {})
+        return {key:data[key] for key in ("kind","status","done","total","failed","reused") if key in data}
     if name == "pausio_get_job_status":
         state = studio.request("GET", "/api/state")
         return {"job": state.get("job"), "preview_ready": state.get("preview_ready"),
@@ -337,6 +360,9 @@ def response_for(message: Any, studio: StudioClient) -> dict | None:
         name, args = params.get("name"), params.get("arguments", {})
         try:
             result = call_tool(name, args, studio)
+            if name == "pausio_read_shared_sample":
+                output = mcp_image_result(result) if args["kind"]=="frames" else mcp_audio_result(result)
+                return {"jsonrpc":"2.0","id":ident,"result":output}
             if name == "pausio_get_visual_context":
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_image_result(result)}
