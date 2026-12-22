@@ -253,3 +253,16 @@ flags, disclosed adjacent to the button. A custom grant remains available
 under advanced controls. Opening Studio is never consent. Actual frame/audio
 delivery remains a separate opt-in on a visible review card; no original
 video is sent, and final approval/renderer semantics are unchanged.
+
+## ADR — Incremental parity instead of a separate rendering pipeline
+
+Extend the v11 command reducer additively, retaining old project documents
+and using existing AI Natural, ASR/caption, motion and dip validators.
+A pause proposal is not an edit; accepting it splits one clip atomically,
+preserving gain. Captions are bound to original asset SHA and mapped through
+each occurrence, while zooms are bound to clip IDs and dip transitions to
+adjacent clip IDs. Invalidating timeline edits are rejected instead of
+silently deleting visual FX. All preview sizes and final export use the
+same FFmpeg compiler with output captions after per-clip motion.
+No new remote scope, model or media upload is introduced. Assets, automated
+FX and scoped multi-take mutation parity remain separate increments.

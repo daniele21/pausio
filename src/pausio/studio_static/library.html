@@ -6,6 +6,7 @@
   <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css">
   <script defer src="/library_audio_ui.js"></script>
   <script defer src="/library_evidence_ui.js"></script>
+  <script defer src="/library_edit_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
 <body class="library-page">
@@ -106,7 +107,7 @@
           <a id="project-download" class="button button-outline" download>Esporta progetto v11</a>
           <label for="project-upload" class="button button-outline library-upload-label">Importa progetto v11</label><input id="project-upload" class="library-file-input" type="file" accept=".json">
         </div>
-        <p class="muted library-limit">Montaggio multi-take con mastering audio opzionale. Effetti e sottotitoli v10 non sono ancora disponibili qui.</p>
+        <p class="muted library-limit">Tagli AI, sottotitoli, movimenti video e mastering nella timeline multi-take. Overlay e riser restano nell’editor singolo.</p>
       </section>
     </div>
     <details id="library-advanced" class="library-panel library-observations"><summary>Strumenti avanzati di analisi</summary><section aria-labelledby="observations-title">
@@ -194,6 +195,63 @@
       <p class="muted">L'ordine delle clip definisce il video finale. Ogni intervallo è riferito al suo take originale.</p>
       <div id="timeline-track" class="library-track" aria-label="Durata e ordine delle clip"></div>
       <div id="timeline-clips" class="library-clip-list"></div>
+      <section id="pause-review" class="library-edit-panel" aria-live="polite" hidden>
+        <h3>Proposta tagli AI Natural</h3>
+        <p id="pause-summary"></p>
+        <p class="muted">Le zone a basso livello non sono necessariamente pause del parlato. Riascolta prima di applicare.</p>
+        <div id="pause-ranges"></div>
+        <div class="library-inline"><button id="pause-apply" class="button button-primary">Applica tagli</button>
+        <button id="pause-dismiss" class="button button-outline">Mantieni originale</button></div>
+      </section>
+      <details id="montage-captions" class="library-edit-panel">
+        <summary>Sottotitoli <span class="library-chip" id="montage-caption-count">0 frasi</span></summary>
+        <p class="muted">Riusa le trascrizioni locali dei take. I sottotitoli seguono i tagli e l’ordine delle clip. La stessa frase sorgente è condivisa dalle ripetizioni del take.</p>
+        <div class="library-inline">
+          <label>Lingua ASR <select id="montage-asr-language"><option value="it">Italiano</option><option value="en">Inglese</option><option value="auto">Automatica</option></select></label>
+          <button id="montage-transcribe" class="button button-outline">Trascrivi take mancanti</button>
+        </div>
+        <div id="montage-transcripts" class="library-caption-list"></div>
+        <div class="library-inline">
+          <label>Stile <select id="montage-caption-style"><option value="social">Social</option><option value="minimal">Minimal</option><option value="boxed">Riquadro</option><option value="kinetic">Kinetic</option><option value="word_focus">Parole evidenziate</option></select></label>
+          <button id="montage-caption-generate" class="button button-primary">Genera sottotitoli</button>
+          <button id="montage-caption-preset" class="button button-outline">Applica stile</button>
+          <button id="montage-caption-clear" class="button button-outline">Rimuovi sottotitoli</button>
+        </div>
+        <p id="montage-caption-status" class="muted" role="status"></p>
+        <form id="montage-caption-config" class="library-master-form" hidden>
+          <label>Font <select id="montage-caption-font"><option>Arial</option><option>Helvetica Neue</option><option>Avenir Next</option><option>Verdana</option><option>Georgia</option><option>Courier New</option><option>Impact</option><option>Times New Roman</option></select></label>
+          <label>Dimensione <input type="number" id="montage-caption-size" min="32" max="100" step="1" required></label>
+          <label>Posizione X (%) <input type="number" id="montage-caption-x" min="15" max="85" step="1" required></label>
+          <label>Posizione Y (%) <input type="number" id="montage-caption-y" min="15" max="85" step="1" required></label>
+          <button class="button button-outline" type="submit">Salva aspetto</button>
+        </form>
+        <div id="montage-caption-list" class="library-caption-list"></div>
+        <p class="muted">Genera un’anteprima FFmpeg per verificare font, posizione e sincronizzazione prima dell’export.</p>
+      </details>
+      <details id="montage-fx" class="library-edit-panel">
+        <summary>Video FX <span id="montage-fx-count" class="library-chip">0 effetti</span></summary>
+        <p class="muted">Zoom sulla clip originale e transizioni ai tagli. I sottotitoli non si ingrandiscono. Controlla il render FFmpeg.</p>
+        <form id="montage-motion-form" class="library-master-form">
+          <label>Clip <select id="montage-motion-clip" required></select></label>
+          <label>Movimento <select id="montage-motion-kind"><option value="punch">Punch-in</option><option value="slow_push">Zoom progressivo</option><option value="ease_push">Zoom morbido</option><option value="ratchet">Ratchet</option><option value="pulse">Pulse</option><option value="sweep">Sweep</option></select></label>
+          <label>Inizio sorgente (s) <input id="montage-motion-start" type="number" step="0.001" min="0" required></label>
+          <label>Fine sorgente (s) <input id="montage-motion-end" type="number" step="0.001" min="0" required></label>
+          <label>Zoom iniziale (%) <input id="montage-motion-from" type="number" min="100" max="130" step="1" value="110" required></label>
+          <label>Zoom finale (%) <input id="montage-motion-to" type="number" min="100" max="130" step="1" value="110" required></label>
+          <label>Centro X (%) <input id="montage-motion-x" type="number" min="0" max="100" step="1" value="50" required></label>
+          <label>Centro Y (%) <input id="montage-motion-y" type="number" min="0" max="100" step="1" value="50" required></label>
+          <button type="submit" class="button button-outline" id="montage-motion-save">Aggiungi movimento</button>
+          <button type="button" class="button button-outline" id="montage-motion-cancel" hidden>Annulla modifica</button>
+        </form>
+        <div id="montage-motion-list" class="library-caption-list"></div>
+        <form id="montage-dip-form" class="library-master-form">
+          <label>Taglio fra clip <select id="montage-dip-boundary" required></select></label>
+          <label>Dip to black (ms) <input type="number" id="montage-dip-duration" min="200" max="600" step="1" value="300" required></label>
+          <button type="submit" class="button button-outline" id="montage-dip-save">Aggiungi transizione</button>
+          <button type="button" class="button button-outline" id="montage-dip-cancel" hidden>Annulla modifica</button>
+        </form>
+        <div id="montage-dip-list" class="library-caption-list"></div>
+      </details>
       <div id="rendered-preview" hidden><h3>Anteprima renderizzata dagli originali</h3><video id="assembly-player" controls playsinline preload="metadata"></video></div>
     </section>
     </div>

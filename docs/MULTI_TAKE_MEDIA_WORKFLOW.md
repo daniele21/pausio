@@ -101,7 +101,7 @@ then the same concat and output encoder. Maximum 24 clips, 10 minutes output,
 100 ms minimum clip. No VFR frame-exact or HDR tone-mapping guarantee; cuts are
 quantized to output frames; real phone A/V offset quality still needs review.
 Proxy jobs are in-memory (derived cache is durable); after interruption retry.
-No v11 captions, graphics, music, existing v10 FX, or MCP mutation endpoints yet.
+At initial v11 delivery captions, graphics, music, v10 FX and MCP mutation endpoints were absent; see the parity increment below for current support.
 Take evidence and explicit proposal import are described below. No raw file paths or media bytes in portable projects.
 Studio is loopback-only, uses existing Host/Origin checks and bounded request
 workers, and uses validated IDs for every media request. Original bytes are
@@ -330,3 +330,35 @@ disclosed. Any prepared evidence package appears above the workspace, with
 independent, initially unchecked frame and audio sharing, local preview and
 revocation. The chat needs to request preparation; this UI does not start
 semantic inference, send original files or auto-approve a montage.
+
+## Parity increment — AI Natural, subtitles and motion in Montaggio
+
+Open a variant, add a clip, and use **Analizza pause** in its timeline row.
+This uses the existing local audio-QC cache (-35 dB) and conservative AI
+Natural pause policy, not semantic detection. The proposal shows excluded
+and retained source ranges; listen first, then **Applica tagli**, or keep the
+original. No change happens during analysis; Undo restores the original
+clip and gain. Up to 24 clips; no-audio and >30-minute take analysis is
+disabled. Start with one clip per take before splitting.
+
+Expand **Sottotitoli** in the montage timeline. Transcribe missing audio
+takes with local MLX Whisper (cached weights only), select the desired
+verified transcript per take, then generate editable subtitle drafts.
+Correct text/source timing, choose the built-in styles including Kinetic
+and Word Focus, or customize font/size/position. Repeated takes share the
+source caption text; trim/reorder remaps the display. Adding untranscribed
+material requires generating again, explicitly replacing previous drafts.
+Fonts depend on installed system fonts, and FFmpeg must support libass.
+
+Expand **Video FX** for the six manual motion styles and dip-black
+transitions between adjacent clips (>=1.2 s each). Edits or removal of
+affected FX are required before incompatible timeline changes. Real
+preview, 360p review and final render use the existing FFmpeg compiler;
+captions are composed after camera motion. Audio mastering remains intact.
+
+Not yet at full parity: automatic visual-effect suggestions, image/graphic
+overlays, editorial scene templates, imported music/riser mixing and
+multi-take MCP mutation tools. The single-source editor stays available.
+No private media or model download is needed for synthetic QA; real
+Apple Silicon transcription, phone footage and human audio/visual review
+are separate acceptance gates.

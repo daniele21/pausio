@@ -223,8 +223,7 @@ and source overlaps across different clips are allowed. IDs, bounds, limits,
 revision and inactive redo tail are validated. Every output edit invalidates
 approval. Source metadata and bytes are verified against the chosen session on
 project import and render. v1–v10 import/export behavior is unchanged; v11 must
-be opened from the session workspace. v10 effects/captions are not interpreted
-as v11 events. Maximum 24 clips and 10 minutes output in this first slice.
+be opened from the session workspace. The initial v11 delivery did not interpret v10 effects/captions; additive parity events are described below. Maximum 24 clips and 10 minutes output in this first slice.
 
 `clip.replace` (additive v11 event) carries `{"clips":[...]}` where each
 entry has the same exact fields as `clip.add`, with fresh clip IDs.
@@ -253,3 +252,39 @@ the local renderer, not from untrusted portable commands. Actual render
 reports are private derived artifacts, not portable project state.
 Older v11 readers reject unknown audio events; previous v11 projects remain
 valid and untouched unless a mastering/gain command is explicitly applied.
+
+### v11 parity increment: pause splits, source captions, video FX
+
+Additive v11 events preserve old v11 and v1–v10 documents; older builds
+reject unfamiliar commands rather than silently dropping edits.
+
+- `clip.split`: `{clip_id, parts:[{clip_id,start_ms,end_ms},...]}`.
+  Ordered disjoint subsets of the target clip, with fresh IDs, minimum
+  100 ms and existing limits. Inherits the source reference and manual
+  gain. One event replaces only the selected clip, retaining the rest
+  of the montage. A local `pause-analysis` job uses verified cached
+  audio-QC intervals and AI Natural; its revision-bound proposal is
+  read-only until applied. Energy evidence is not speech recognition.
+- `caption.sources.set`: `{style,sources:[{sha256,cues:[...]}]}`.
+  Cues use the existing v10 source-millisecond caption validator and
+  globally unique IDs. At most 500 across sources. Studio generates the
+  concrete editable cues from explicitly selected, verified cached ASR
+  records. No ASR model or cache key is required to replay the project.
+  `caption.correct/retime/style/configure/clear` reuse v10 payloads.
+  A cue is shared by repeated uses of the same original; per-occurrence
+  output mapping intersects each KEEP independently. New trims/moves
+  do not need a new transcription. Generate again (with confirmation)
+  to include previously unused portions/takes. Correcting/retiming a
+  cue drops its word alignment, as in v10.
+- `video.transform.add/update/remove` and
+  `video.transition.add/update/remove` reuse v10 shapes; segment IDs
+  in this mode are **clip IDs**, not source asset IDs. Motion is on
+  source milliseconds; a dip targets an adjacent pair. Trim, split,
+  remove or reorder that would orphan an effect is rejected until the
+  affected effect is changed/removed. All six existing motion types
+  and dip-black use the same compiler, including 360p review.
+
+All accepted edits are revisioned/undoable, invalidate approval and
+render artifacts, and require a new explicit final approval. Portable
+project imports validate the entire redo tail. None of these operations
+adds new MCP mutation permissions for multi-take projects.

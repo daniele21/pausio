@@ -51,7 +51,7 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
+      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='pause-analysis'?'Analisi pause AI Natural…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
       if (['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
@@ -78,6 +78,8 @@
     return perform(async()=> { await post('command',{...scope(),revision,type,payload}); resetAssembly(); },'Montaggio salvato.');
   }
   const audioUI = createLibraryAudioUI({command,element,button,report});
+  const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,
+    play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
   const evidenceUI = createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time,seconds,locked,monitor:()=>chosen?{asset_id:chosen.asset_id,start_ms:Math.round(Number($('clip-start').value)*1000),end_ms:Math.round(Number($('clip-end').value)*1000)}:null});
   function chooseTake(take, proxy=null, seek=null) {
     const changed = chosen?.asset_id!==take.asset_id || playerProxy!==proxy;
@@ -299,7 +301,7 @@
       const actions=element('div','library-inline');
       const trim=button('Salva trim',()=>{if(!start.checkValidity()||!end.checkValidity()||start.value===''||end.value===''){report('Intervallo non valido.',true);return;}command('clip.trim',{clip_id:clip.clip_id,start_ms:Math.round(Number(start.value)*1000),end_ms:Math.round(Number(end.value)*1000)});},locked());
       actions.append(trim,button('↑',()=>command('clip.move',{clip_id:clip.clip_id,index:i-1}),locked()||i===0),button('↓',()=>command('clip.move',{clip_id:clip.clip_id,index:i+1}),locked()||i===p.clips.length-1),button('Rimuovi',()=>command('clip.remove',{clip_id:clip.clip_id}),locked()));
-      actions.children[1].setAttribute('aria-label',`Sposta clip ${i+1} prima`); actions.children[2].setAttribute('aria-label',`Sposta clip ${i+1} dopo`);row.append(actions);if(clip.source.has_audio)row.append(audioUI.gainControl(clip,locked()));list.append(row);
+      actions.children[1].setAttribute('aria-label',`Sposta clip ${i+1} prima`); actions.children[2].setAttribute('aria-label',`Sposta clip ${i+1} dopo`);actions.append(editUI.pauseButton(clip,locked()));row.append(actions);if(clip.source.has_audio)row.append(audioUI.gainControl(clip,locked()));list.append(row);
     });
   }
   let stopping=null;
@@ -342,7 +344,7 @@
     $('create-variant').querySelector('button').disabled=busy;
     const p=data.project; $('project-actions').hidden=!p; $('master-options').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
-    drawBatch(busy); drawTakes(); drawTimeline(); drawObservations(); audioUI.draw(p,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
+    drawBatch(busy); drawTakes(); drawTimeline(); editUI.draw(p,data.takes,data.job,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;
     $('add-clip').disabled=busy||!chosen||!p; $('repair-proxy').disabled=busy||!chosen;

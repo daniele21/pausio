@@ -88,7 +88,7 @@ def motion_filter(
     CFR 30. Captions are composed AFTER this stage, never enlarged with a face.
     """
     width,height = size
-    if (width,height) not in ((540,960),(1080,1920)):
+    if (width,height) not in ((360,640),(540,960),(1080,1920)):
         raise ValueError("Unsupported video size")
     if not effects:
         return ""

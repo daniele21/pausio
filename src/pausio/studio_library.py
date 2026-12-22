@@ -22,6 +22,8 @@ import uuid
 from pausio import library_jobs as batches
 from pausio.library_sharing import PackSharing
 from pausio.domain import Interval
+from pausio.captions import CAPTION_STYLES, propose_captions
+from pausio.planner import AI_NATURAL, propose_segments
 from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_windows
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, probe, render
@@ -30,7 +32,7 @@ from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
                                   MAX_BATCH, _digest, _id, _private_directory)
 from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOURCE_MEDIA,
-                                     multi_output_clips, MULTI_TYPES)
+                                     multi_output_clips, multi_output_captions, MULTI_TYPES)
 
 
 from .session_access import SessionAccess
@@ -136,6 +138,12 @@ class SessionStudio:
                                          "can_undo": tape.can_undo, "can_redo": tape.can_redo,
                                          "duration_ms": clips[-1]["output_end_ms"] if clips else 0,
                                          "audio_master": tape.view.multi_audio,
+                                         "source_captions": list(tape.view.source_captions),
+                                         "caption_style": tape.view.caption_style,
+                                         "caption_config": tape.view.caption_config,
+                                         "caption_count": len(multi_output_captions(tape)),
+                                         "video_fx": list(tape.view.video_fx),
+                                         "video_transitions": list(tape.view.video_transitions),
                                          "preview_audio": self._audio_report(lib, session, variant, tape, "preview"),
                                          "export_audio": self._audio_report(lib, session, variant, tape, "export"),
                                          "review_ready": self._ready(lib, session, variant, tape, "review"),
@@ -261,6 +269,9 @@ class SessionStudio:
                         if kind in ("history.undo", "history.redo"):
                             self._keys(payload, ())
                             tape = tape.undo() if kind == "history.undo" else tape.redo()
+                        elif kind == "caption.sources.generate":
+                            payload = self._caption_payload(lib, session, tape, payload)
+                            tape = tape.append("caption.sources.set", payload)
                         elif isinstance(kind, str) and kind in MULTI_TYPES - {"clip.replace"}:
                             if kind == "clip.add":
                                 self._keys(payload, ("asset_id", "start_ms", "end_ms"))
@@ -277,6 +288,32 @@ class SessionStudio:
             else:
                 raise LibraryError("Operazione sconosciuta.")
         return self.state(body.get("session"), body.get("variant"))
+
+    def _caption_payload(self, lib, session, tape, body):
+        """Generate draft edit cues, not raw ASR; cache choices are explicit."""
+        self._keys(body, ("style", "transcripts"))
+        if body["style"] not in CAPTION_STYLES or not isinstance(body["transcripts"], dict):
+            raise LibraryError("Parametri sottotitoli non validi.")
+        active = {c["source"]["sha256"]: c["source"] for c in tape.view.clips if c["source"]["has_audio"]}
+        if not active or set(body["transcripts"]) != set(active):
+            raise LibraryError("Trascrivi prima tutti i take audio del montaggio.")
+        entries = []
+        for sha, source in active.items():
+            transcript = lib.transcript(session, sha, body["transcripts"][sha])
+            # Export only caption cues relevant to this variant, not the
+            # complete raw transcript of unused takes or intervals.
+            intervals = [(c["start_ms"], c["end_ms"]) for c in tape.view.clips if c["source"]["sha256"] == sha]
+            relevant = {**transcript, "segments": [
+                seg for seg in transcript["segments"]
+                if any(seg["start_ms"] < b and seg["end_ms"] > a for a, b in intervals)]}
+            cues = [{"id": uuid.uuid4().hex, **cue}
+                    for cue in propose_captions(relevant, source_duration_ms=source["duration_ms"])
+                    if any(cue["start_ms"] < b and cue["end_ms"] > a for a, b in intervals)]
+            if cues:
+                entries.append({"sha256": sha, "cues": cues})
+        if not entries:
+            raise LibraryError("Nessuna frase trascritta negli intervalli mantenuti.")
+        return {"sources": entries, "style": body["style"]}
 
     def project(self, session, variant):
         with self.library() as lib:
@@ -488,6 +525,15 @@ class SessionStudio:
                 total = len(body["windows"])
                 self._drop_pack()
                 body = {**body, "token": uuid.uuid4().hex}
+            elif kind == "pause-analysis":
+                self._keys(body, ("kind", "session", "variant", "revision", "clip_id"))
+                tape = self._tape(lib, body["session"], body["variant"])
+                clip = next((c for c in tape.view.clips if c["clip_id"] == body["clip_id"]), None)
+                if type(body["revision"]) is not int or body["revision"] != tape.revision:
+                    raise LibraryError("Versione non aggiornata.")
+                if clip is None or not clip["source"]["has_audio"] or clip["source"]["duration_ms"] > 1_800_000:
+                    raise LibraryError("Seleziona una clip audio di un take fino a 30 minuti.")
+                total = 1
             elif kind in {"preview", "review", "export"}:
                 self._keys(body, ("kind", "session", "variant", "revision"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -578,6 +624,30 @@ class SessionStudio:
                         pack = build_pack(lib, session, body["token"], body["windows"],
                                           body["modalities"], dossier, progress)
                     self._publish_pack(pack)
+                elif kind == "pause-analysis":
+                    variant = body["variant"]
+                    tape = self._tape(lib, session, variant)
+                    if tape.revision != body["revision"]:
+                        raise LibraryError("Il montaggio è cambiato; ripeti l'analisi.")
+                    clip = next(c for c in tape.view.clips if c["clip_id"] == body["clip_id"])
+                    sha = clip["source"]["sha256"]
+                    record = lib.prepare_audio_qc(session, sha)
+                    qc = lib.audio_qc(session, sha, record["cache_key"])
+                    a, b = clip["start_ms"], clip["end_ms"]
+                    silences = [Interval(max(a, r["start_ms"])-a, min(b, r["end_ms"])-a)
+                                for r in qc["quiet_intervals"] if max(a, r["start_ms"]) < min(b, r["end_ms"])]
+                    kept = propose_segments(b-a, silences, AI_NATURAL)
+                    parts = [{"clip_id": uuid.uuid4().hex, "start_ms": a+s.start_ms, "end_ms": a+s.end_ms}
+                             for s in kept]
+                    removed = b-a-sum(s.duration_ms for s in kept)
+                    # Validate complete candidate without committing anything.
+                    if removed:
+                        tape.append("clip.split", {"clip_id": clip["clip_id"], "parts": parts})
+                    self.job = {**self.job, "done": 1, "pause_proposal": {
+                        "session": session, "variant": variant, "revision": tape.revision,
+                        "clip_id": clip["clip_id"], "parts": parts, "removed_ms": removed,
+                        "source_start_ms": a, "source_end_ms": b,
+                    }}
                 else:
                     variant = body["variant"]
                     # Holds the library writer lease; another Studio/CLI may read,
@@ -599,9 +669,19 @@ class SessionStudio:
                         with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as tmp:
                             staged = Path(tmp) / "result.mp4"
                             report = {}
+                            indices = {c["clip_id"]: i for i,c in enumerate(clips)}
+                            motion = [{"segment_index": indices[fx["segment_id"]],
+                                       **{k:v for k,v in fx.items() if k not in {"id","segment_id"}}}
+                                      for fx in tape.view.video_fx]
+                            transitions = [{"boundary_index": indices[tr["left_segment_id"]],
+                                            "kind": tr["kind"], "duration_ms": tr["duration_ms"]}
+                                           for tr in tape.view.video_transitions]
                             render(inputs[0][0], staged, segments, has_audio=any(a for _, a in inputs),
                                    size=size, clip_sources=inputs, multi_audio=tape.view.multi_audio,
-                                   clip_gains=tuple(c.get("gain_db", 0) for c in clips), audio_report=report)
+                                   clip_gains=tuple(c.get("gain_db", 0) for c in clips), audio_report=report,
+                                   captions=multi_output_captions(tape), caption_style=tape.view.caption_style,
+                                   caption_config=tape.view.caption_config, video_fx=motion,
+                                   video_transitions=transitions)
                             if kind == "review" and staged.stat().st_size > 64*1024**2:
                                 raise LibraryError("Copia di revisione oltre 64 MiB.")
                             info = probe(staged)
@@ -638,7 +718,7 @@ class SessionStudio:
                     self.job = {**self.job, "done": 1}
             self.job = {**self.job, "status": "done"}
         except Exception as exc:
-            self.job = {**self.job, "status": "error", "error": str(exc)[:180] if isinstance(exc, LibraryError)
+            self.job = {**self.job, "status": "error", "error": str(exc)[:180] if isinstance(exc, (LibraryError, ProjectFormatError))
                         else "Elaborazione non riuscita; originali e montaggio restano salvati."}
 
     def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None):

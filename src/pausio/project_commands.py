@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pausio.captions import (
+    remap_captions,
     CAPTION_STYLES, MAX_CAPTIONS, MAX_CAPTION_LENGTH,
     default_caption_config, validate_caption_config
 )
@@ -30,7 +31,11 @@ MULTI_SOURCE_VERSION = 11
 MULTI_SOURCE_MEDIA = {"kind": "multi-source"}
 MAX_MULTI_CLIPS = 24
 MAX_MULTI_DURATION_MS = 600_000
-MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve"})
+MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve",
+                         "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
+                         "caption.style", "caption.configure", "caption.clear",
+                         "video.transform.add", "video.transform.update", "video.transform.remove",
+                         "video.transition.add", "video.transition.update", "video.transition.remove"})
 PREVIOUS_VERSION = 9
 V8_VERSION = 8
 V7_VERSION = 7
@@ -410,6 +415,7 @@ class ProjectView:
     scene_templates: tuple[dict, ...] = ()
     clips: tuple[dict, ...] = ()
     multi_audio: dict | None = None
+    source_captions: tuple[dict, ...] = ()
 
 
 def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
@@ -420,6 +426,11 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     sources: dict[str, dict] = {}
     approved = False
     multi_audio = default_multi_audio()
+    source_captions: dict[str, list[dict]] = {}
+    video_fx: list[dict] = []
+    video_transitions: list[dict] = []
+    caption_style = "social"
+    caption_config = None
     for raw in commands:
         cmd = _object(raw, {"id", "type", "payload"}, "command")
         event = _id(cmd["id"], "command.id")
@@ -439,7 +450,126 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             multi_audio = validate_multi_audio(payload)
             approved = False
             continue
-        if kind in {"clip.add", "clip.replace"}:
+        if kind.startswith("video."):
+            segments = [{"id": c["clip_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]} for c in clips]
+            duration = max((c["source"]["duration_ms"] for c in clips), default=0)
+            is_motion = kind.startswith("video.transform.")
+            items = video_fx if is_motion else video_transitions
+            field = "effect" if is_motion else "transition"
+            if kind.endswith(".remove"):
+                _object(payload, {field+"_id"}, kind)
+                ident = _id(payload[field+"_id"], field+"_id")
+                if not any(row["id"] == ident for row in items):
+                    raise ProjectFormatError("Effetto o transizione non trovato.")
+                items = [row for row in items if row["id"] != ident]
+            else:
+                _object(payload, {field}, kind)
+                item = (_video_transform(payload[field], segments, duration) if is_motion
+                        else _video_transition(payload[field], segments))
+                if kind.endswith(".add"):
+                    items = [*items, item]
+                else:
+                    if not any(row["id"] == item["id"] for row in items):
+                        raise ProjectFormatError("Effetto o transizione non trovato.")
+                    items = [item if row["id"] == item["id"] else row for row in items]
+            if is_motion:
+                _validate_video_fx(items, segments, duration)
+                video_fx = items
+            else:
+                _validate_video_transitions(items, segments)
+                video_transitions = items
+            approved = False
+            continue
+        if kind.startswith("caption."):
+            if kind == "caption.sources.set":
+                _object(payload, {"sources", "style"}, kind)
+                style = payload["style"]
+                if style not in CAPTION_STYLES:
+                    raise ProjectFormatError("Stile sottotitoli non valido.")
+                entries = payload["sources"]
+                if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_MULTI_CLIPS:
+                    raise ProjectFormatError("Sorgenti sottotitoli non valide.")
+                next_captions = {}
+                ids = set()
+                for entry in entries:
+                    _object(entry, {"sha256", "cues"}, kind)
+                    sha = entry["sha256"]
+                    if not isinstance(sha, str) or sha not in {c["source"]["sha256"] for c in clips} or sha in next_captions:
+                        raise ProjectFormatError("Sorgente sottotitoli non attiva o duplicata.")
+                    cues = _captions(entry["cues"], sources[sha]["duration_ms"])
+                    for cue in cues:
+                        if cue["id"] in ids:
+                            raise ProjectFormatError("ID sottotitolo duplicato.")
+                        ids.add(cue["id"])
+                    if len(ids) > MAX_CAPTIONS:
+                        raise ProjectFormatError("Massimo 500 sottotitoli per montaggio.")
+                    next_captions[sha] = cues
+                source_captions = next_captions
+                caption_style = style
+                caption_config = default_caption_config(style)
+            elif kind in {"caption.correct", "caption.retime"}:
+                fields = {"caption_id", "text"} if kind == "caption.correct" else {"caption_id", "start_ms", "end_ms"}
+                _object(payload, fields, kind)
+                ident = _id(payload["caption_id"], "caption_id")
+                found = False
+                for sha, cues in source_captions.items():
+                    if not any(c["id"] == ident for c in cues):
+                        continue
+                    found = True
+                    changes = ({"text": _caption_text(payload["text"])} if kind == "caption.correct"
+                               else {"start_ms": payload["start_ms"], "end_ms": payload["end_ms"]})
+                    updated = [{**{k:v for k,v in c.items() if k != "words"}, **changes}
+                               if c["id"] == ident else c for c in cues]
+                    source_captions[sha] = _captions(updated, sources[sha]["duration_ms"])
+                    break
+                if not found:
+                    raise ProjectFormatError("Sottotitolo non trovato.")
+            elif kind == "caption.clear":
+                _object(payload, set(), kind)
+                if not source_captions:
+                    raise ProjectFormatError("Nessun sottotitolo da rimuovere.")
+                source_captions = {}
+            elif kind == "caption.style":
+                _object(payload, {"style"}, kind)
+                if not source_captions or payload["style"] not in CAPTION_STYLES:
+                    raise ProjectFormatError("Stile sottotitoli non disponibile.")
+                caption_style = payload["style"]
+                caption_config = default_caption_config(caption_style)
+            elif kind == "caption.configure":
+                _object(payload, {"config"}, kind)
+                if not source_captions:
+                    raise ProjectFormatError("Genera prima i sottotitoli.")
+                try:
+                    caption_config = validate_caption_config(payload["config"])
+                except ValueError as exc:
+                    raise ProjectFormatError(str(exc)) from exc
+                caption_style = caption_config["preset"]
+            approved = False
+            continue
+        if kind == "clip.split":
+            _object(payload, {"clip_id", "parts"}, kind)
+            ident = _id(payload["clip_id"], "clip_id")
+            index = next((i for i, c in enumerate(clips) if c["clip_id"] == ident), None)
+            if index is None:
+                raise ProjectFormatError("Clip non trovata.")
+            original = clips[index]
+            parts = payload["parts"]
+            if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_MULTI_CLIPS - len(clips) + 1:
+                raise ProjectFormatError("Troppi intervalli: massimo 24 clip.")
+            previous = original["start_ms"]
+            replacement = []
+            for part in parts:
+                _object(part, {"clip_id", "start_ms", "end_ms"}, kind)
+                child = _id(part["clip_id"], "clip_id")
+                start = _integer(part["start_ms"], "start_ms")
+                end = _integer(part["end_ms"], "end_ms")
+                if child in used_clips or not previous <= start < end <= original["end_ms"] or end-start < 100:
+                    raise ProjectFormatError("Intervalli della proposta non validi.")
+                used_clips.add(child)
+                previous = end
+                replacement.append({**original, "clip_id": child, "start_ms": start, "end_ms": end})
+            clips[index:index+1] = replacement
+        elif kind in {"clip.add", "clip.replace"}:
             if kind == "clip.replace":
                 _object(payload, {"clips"}, kind)
                 additions = payload["clips"]
@@ -491,8 +621,40 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             total += end-start
         if total > MAX_MULTI_DURATION_MS:
             raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
+        # A trim/move/split must not silently drop or re-anchor existing FX.
+        segments = [{"id": c["clip_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]} for c in clips]
+        duration = max((c["source"]["duration_ms"] for c in clips), default=0)
+        try:
+            _validate_video_fx(video_fx, segments, duration)
+            _validate_video_transitions(video_transitions, segments)
+        except ProjectFormatError as exc:
+            raise ProjectFormatError("Rimuovi o modifica prima gli effetti video collegati alla clip/taglio.") from exc
         approved = False
-    return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio)
+    return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio,
+                       caption_style=caption_style, caption_config=copy.deepcopy(caption_config),
+                       video_fx=tuple(copy.deepcopy(video_fx)), video_transitions=tuple(copy.deepcopy(video_transitions)),
+                       source_captions=tuple({"sha256": sha, "cues": copy.deepcopy(cues)}
+                                             for sha, cues in source_captions.items()))
+
+
+def multi_output_captions(tape: ProjectTape) -> list[dict]:
+    """Project source-anchored captions independently for each clip occurrence."""
+    if not tape.is_multi_source:
+        raise ProjectFormatError("Expected multi-source project")
+    by_asset = {entry["sha256"]: entry["cues"] for entry in tape.view.source_captions}
+    output = []
+    for clip in multi_output_clips(tape):
+        offset = clip["output_start_ms"]
+        cues = remap_captions(by_asset.get(clip["source"]["sha256"], []),
+                              (Interval(clip["start_ms"], clip["end_ms"]),))
+        for cue in cues:
+            mapped = {**cue, "start_ms": cue["start_ms"] + offset,
+                      "end_ms": cue["end_ms"] + offset}
+            if "words" in cue:
+                mapped["words"] = [{**w, "start_ms": w["start_ms"] + offset,
+                                    "end_ms": w["end_ms"] + offset} for w in cue["words"]]
+            output.append(mapped)
+    return output
 
 
 def multi_output_clips(tape: ProjectTape) -> list[dict]:

@@ -282,7 +282,7 @@ def render(
                 or any(s.end_ms-s.start_ms < 100 for s in segments)
                 or any(type(a) is not bool for _, a in clip_sources)
                 or any(not p.is_file() or p.is_symlink() or p.resolve() == output.resolve() for p, _ in clip_sources)
-                or any((captions, audio_fx, audio_mix, video_fx, video_transitions, graphic_overlays, scene_templates, image_overlays))):
+                or any((audio_fx, audio_mix, graphic_overlays, scene_templates, image_overlays))):
             raise MediaError("Invalid multi-source render or unsupported v11 effects.")
         has_audio = any(audio for _, audio in clip_sources)
     elif multi_audio is not None or clip_gains is not None or audio_report is not None:
@@ -376,6 +376,9 @@ def render(
                      f"scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                      f"pad={size[0]}:{size[1]}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
                      f"tpad=stop_mode=clone:stop_duration=0.1,trim=duration={span:.3f},setpts=PTS-STARTPTS")
+            if motion_groups.get(i):
+                chain += "," + motion_filter(motion_groups[i], seg.start_ms, size)
+            chain += "".join("," + part for part in transition_fades.get(i, []))
             components.append(chain + f"[v{i}]")
         elif motion_groups:
             # Native 30fps vertical source per KEEP. Each zoompan d=1 outputs

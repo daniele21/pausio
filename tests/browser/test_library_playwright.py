@@ -20,6 +20,71 @@ def wait_until(page, predicate, timeout=30000):
 
 
 class SessionWorkbenchAudit(unittest.TestCase):
+    def test_pause_captions_and_motion_ui(self):
+        from unittest.mock import patch
+        from pausio.media import ffmpeg_has_filter
+        from pausio.media_library import MediaLibrary
+        if not ffmpeg_has_filter("ass"): self.skipTest("libass unavailable")
+        ARTIFACTS.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); source=root/"speech.mp4"
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=black:s=240x320:r=30:d=5",
+                "-f","lavfi","-i","aevalsrc=if(between(t\\,1.5\\,3.3)\\,0\\,0.2*sin(2*PI*440*t)):s=48000:d=5",
+                "-c:v","libx264","-threads","1","-c:a","aac","-shortest",str(source)],check=True,timeout=30)
+            workspace=StudioWorkspace();server=create_server(port=0,workspace=workspace,library_directory=root/"library")
+            service=server.library_studio
+            service.mutate("create",{"session":"shoot","title":"Parity"})
+            service.mutate("variant",{"session":"shoot","variant":"angle-a"})
+            with source.open("rb") as f: asset=service.import_stream("shoot",source.name,f,source.stat().st_size)["asset_id"]
+            state=service.state("shoot","angle-a"); duration=state["takes"][0]["metadata"]["duration_ms"]
+            service.mutate("command",{"session":"shoot","variant":"angle-a","revision":0,"type":"clip.add",
+                "payload":{"asset_id":asset,"start_ms":0,"end_ms":duration}})
+            transcript={"schema_version":1,"source_duration_ms":duration,"provider":"pausio-local",
+                "backend":"mlx-whisper","model":"/private/snapshot","language":"it","text":"Prima Dopo",
+                "segments":[{"start_ms":100,"end_ms":800,"text":"Prima"},{"start_ms":3400,"end_ms":4200,"text":"Dopo"}],
+                "word_timestamps_available":False,"warnings":[],"source":"/private/take.mp4"}
+            with (patch("pausio.media_library._check_local_runtime"),
+                  patch("pausio.media_library._local_model_directory",return_value=root/"snapshot"),
+                  patch("pausio.media_library.transcribe_video_local",return_value=transcript)):
+                with MediaLibrary(root/"library") as lib: lib.prepare_transcript("shoot",asset,language="it")
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    options={"headless":True,"args":["--no-sandbox"]}
+                    if os.environ.get("PAUSIO_CHROMIUM_EXECUTABLE"): options["executable_path"]=os.environ["PAUSIO_CHROMIUM_EXECUTABLE"]
+                    browser=pw.chromium.launch(**options); page=browser.new_page(viewport={"width":1440,"height":900})
+                    errors=[];page.on("pageerror",lambda e: errors.append(str(e)))
+                    page.goto(f"http://127.0.0.1:{server.server_port}/library?session=shoot&variant=angle-a")
+                    page.get_by_role("button",name="Analizza pause").click()
+                    page.locator("#pause-review").wait_for(state="visible",timeout=60000)
+                    self.assertEqual(page.locator(".library-clip").count(),1)
+                    page.locator("#pause-apply").click()
+                    wait_until(page,"() => document.querySelectorAll('.library-clip').length===2 && document.querySelector('#pause-review').hidden")
+                    page.locator("#montage-captions > summary").click()
+                    page.locator("#montage-caption-generate").click()
+                    wait_until(page,"() => document.querySelectorAll('.library-caption-row').length===2 && !document.querySelector('#montage-caption-generate').disabled")
+                    row=page.locator(".library-caption-row").first
+                    row.get_by_label("Testo").fill("Testo revisionato")
+                    row.get_by_role("button",name="Salva testo").click()
+                    wait_until(page,"() => document.querySelector('.library-caption-row input').value==='Testo revisionato' && !document.querySelector('#montage-caption-generate').disabled")
+                    page.locator("#montage-fx > summary").click()
+                    page.locator("#montage-motion-save").click()
+                    wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 movimenti') && !document.querySelector('#montage-dip-save').disabled")
+                    page.locator("#montage-dip-save").click()
+                    wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 transizioni') && !document.querySelector('#preview').disabled")
+                    page.locator("#preview").click()
+                    wait_until(page,"() => !document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
+                    self.assertTrue(page.locator("#export").is_disabled())
+                    for width,height in [(1440,900),(1024,768),(390,844),(320,700)]:
+                        page.set_viewport_size({"width":width,"height":height})
+                        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width+1)
+                        page.locator("#montage-fx").scroll_into_view_if_needed()
+                        page.screenshot(path=str(ARTIFACTS/f"multi-parity-{width}.png"))
+                    self.assertEqual(errors,[])
+                    browser.close()
+            finally:
+                server.shutdown();server.server_close();thread.join(timeout=2);workspace.close()
+
     def test_multitake_ui(self):
         ARTIFACTS.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory() as tmp:
