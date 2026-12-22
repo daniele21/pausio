@@ -72,6 +72,20 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 movimenti') && !document.querySelector('#montage-dip-save').disabled")
                     page.locator("#montage-dip-save").click()
                     wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 transizioni') && !document.querySelector('#preview').disabled")
+                    # Browser imports a local synthetic asset and edits the shared tape.
+                    audio=root/"riser.wav"
+                    subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","sine=frequency=880:duration=1","-c:a","pcm_s16le",str(audio)],check=True,timeout=30)
+                    page.locator("#composition-options > summary").click()
+                    page.locator("#composition-role").select_option("riser")
+                    page.locator("#composition-file").set_input_files(str(audio))
+                    page.get_by_role("button",name="Importa asset").click()
+                    page.get_by_role("button",name="Aggiungi alla timeline").wait_for(state="visible",timeout=20000)
+                    page.get_by_role("button",name="Aggiungi alla timeline").click()
+                    page.get_by_role("button",name="Silenzia traccia").wait_for(state="visible",timeout=20000)
+                    page.get_by_label("Voce (dB)").fill("-3")
+                    page.get_by_role("button",name="Salva mixer").click()
+                    wait_until(page,"() => !document.querySelector('#montage-agent-grant').disabled")
+                    page.locator("#composition-consent").check()
                     # A real client stages edits; the project changes only after the actual UI button.
                     from pausio.local_mcp import StudioClient, call_tool
                     client=StudioClient(server.server_port)
@@ -80,6 +94,9 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     grant=call_tool("pausio_list_sessions",{},client)["sessions"][0]
                     params={"scope":grant["scope"],"variant":"angle-a"}
                     state=call_tool("pausio_get_montage",params,client)
+                    self.assertEqual(len(state["audio_clips"]),1)
+                    self.assertEqual(state["audio_mix"]["voice_gain_db"],-3)
+                    self.assertEqual(len(state["composition_assets"]),1)
                     # Stage a camera-independent overlay using the shared catalog.
                     fmt=next(t for t in call_tool("pausio_get_scene_templates",{},client)["templates"] if t["id"]=="floating_insight")
                     scene={"id":"9"*32,"template":fmt["id"],"start_ms":100,"duration_ms":1000,"accent":"mint",

@@ -104,7 +104,26 @@ def _peak_limiter(target):
     return f"alimiter=limit={limit:.6f}:level=0:latency=1"
 
 
-def prepare_master(ffmpeg, segments, inputs, manual_gains, config):
+def mix_chains(effects, mix, output_ms, input_count, *, voice="[joineda]"):
+    """Build the same numeric-only mix for measurement and finished video."""
+    voice_volume = "0" if mix["voice_muted"] else f'{mix["voice_gain_db"]}dB'
+    chains = [f"{voice}aresample=48000,aformat=channel_layouts=stereo,volume={voice_volume}[voice]"]
+    labels = ["[voice]"]
+    for i, (_, clip) in enumerate(effects):
+        start = clip["start_ms"]
+        length = min(clip["duration_ms"], output_ms-start)
+        muted = mix["fx_muted"] or clip.get("muted", False)
+        volume = "0" if muted else f'{clip["gain_db"] + mix["fx_gain_db"]}dB'
+        chains.append(f"[{input_count+i}:a:0]aresample=48000,aformat=channel_layouts=stereo,"
+                      f"atrim=duration={length/1000:.3f},asetpts=PTS-STARTPTS,"
+                      f"volume={volume},adelay={start}:all=1[fx{i}]")
+        labels.append(f"[fx{i}]")
+    chains.append("".join(labels) + (f"amix=inputs={len(labels)}:duration=first:dropout_transition=0:normalize=0"
+                  if len(labels)>1 else "anull") + "[mixeda]")
+    return chains
+
+
+def prepare_master(ffmpeg, segments, inputs, manual_gains, config, *, effects=(), mix=None):
     """Return bounded internal gain/filter plan plus diagnostic observations.
 
     Low-signal/short clips do not get automatic boost. Manual gain is added
@@ -117,7 +136,12 @@ def prepare_master(ffmpeg, segments, inputs, manual_gains, config):
     target = config["target_lufs"]
     peak = config["true_peak_tenths"] / 10
     gains, clips = [], []
-    any_audio = any(has_audio for _, has_audio in inputs)
+    from .project_commands import default_audio_mix
+    from .media import asset_input_options
+    mix = mix if mix is not None else default_audio_mix()
+    mixing = bool(effects) or mix != default_audio_mix()
+    output_ms = sum(s.end_ms-s.start_ms for s in segments)
+    any_audio = any(has_audio for _, has_audio in inputs) or bool(effects)
     report = {"schema_version": MASTER_VERSION, "settings": dict(config),
               "clips": clips, "baseline": None, "pre_master": None, "effective_target_lufs": None,
               "method": "original", "warnings": []}
@@ -146,11 +170,14 @@ def prepare_master(ffmpeg, segments, inputs, manual_gains, config):
         gains.append(applied)
         clips.append({"measured_lufs": observed, "auto_gain_db": auto,
                       "manual_gain_db": manual, "applied_gain_db": applied, "status": reason})
-    if not enabled and not any(gains):
+    if not enabled and not any(gains) and not mixing:
         return tuple(gains), False, None, report
     args = _base(ffmpeg)
     for span, (path, _) in zip(segments, inputs):
         args += input_args(path, span)
+
+    for path, _ in effects:
+        args += asset_input_options(path) + ["-i", str(path)]
 
     def assembly_chains(gain_values, clean):
         chains = [clip_chain(i, (span.end_ms-span.start_ms)/1000, has_audio, gain, clean) + f"[a{i}]"
@@ -170,11 +197,14 @@ def prepare_master(ffmpeg, segments, inputs, manual_gains, config):
     if any(x["status"] in {"low-signal", "too-short", "bounded"} for x in clips):
         report["warnings"].append("Alcune clip non raggiungono il livello desiderato: gain limitato o segnale non misurabile.")
     chains = assembly_chains(gains, denoise)
+    if mixing:
+        chains += mix_chains(effects, mix, output_ms, len(inputs))
+    measure_label = "[mixeda]" if mixing else "[joineda]"
     internal_peak = peak - HEADROOM_DB
     def first_pass(goal):
         filter_ = f"loudnorm=I={goal}:LRA={LRA_TARGET}:TP={internal_peak:.1f}:print_format=json"
         return _loudnorm_stats(_run_analysis(args + ["-filter_complex",
-            ";".join(chains + [f"[joineda]{filter_}[measure]"]), "-map", "[measure]", "-vn", "-f", "null", "-"], deadline))
+            ";".join(chains + [f"{measure_label}{filter_}[measure]"]), "-map", "[measure]", "-vn", "-f", "null", "-"], deadline))
     stats = first_pass(target)
     report["pre_master"] = {"integrated_lufs": stats["input_i"], "true_peak_dbtp": stats["input_tp"],
                             "loudness_range_lu": stats["input_lra"]}

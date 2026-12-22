@@ -293,6 +293,75 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertEqual(len(before),360*640*3)
         self.assertGreater(sum(x!=y for x,y in zip(before,during)),3000)
 
+    def test_composition_mcp_asset_scope_render_and_roundtrip(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        from pausio.media import select_ffmpeg_for_filter
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("create", {"session":"other","title":"Other"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        p=self.state()["project"]
+        for asset in (a,b):
+            p=self.command(p,"clip.add",{"asset_id":asset,"start_ms":0,"end_ms":1200})["project"]
+        wav=self.root/"music.wav"; png=self.root/"picture.png"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","sine=frequency=880:duration=2","-c:a","pcm_s16le",str(wav)],check=True)
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=lime:s=96x96","-frames:v","1","-threads","1",str(png)],check=True)
+        origin={"Origin":"http://"+self.host}
+        def upload(path,role,session="shoot",authorized=True):
+            headers={"Content-Type":"application/octet-stream","X-Pausio-Session":session,"X-Filename":path.name,"X-Pausio-Role":role}
+            status,raw,_=self.req("POST","/api/library/composition-upload",path.read_bytes(),{**headers,**(origin if authorized else {})})
+            self.assertEqual(status,200 if authorized else 400,raw)
+            return json.loads(raw)
+        upload(wav,"music",authorized=False)
+        ingest=upload(wav,"music"); picture=upload(png,"image")
+        self.assertEqual(len(self.state()["composition_assets"]),2)
+        audio={"id":"a"*32,"asset_sha256":ingest["sha256"],"filename":ingest["filename"],"start_ms":300,"duration_ms":1000,"gain_db":-10,"muted":False}
+        image={"id":"b"*32,"asset_sha256":picture["sha256"],"filename":picture["filename"],"start_ms":1300,"duration_ms":500,"x_pct":50,"y_pct":50,"width_pct":50}
+        graph={"id":"c"*32,"segment_id":p["clips"][1]["clip_id"],"start_ms":100,"end_ms":900,"text":"Test","kind":"stat","animation":"fade","x_pct":50,"y_pct":20,"font_size":64,"color":"#FFFFFF"}
+        client=StudioClient(self.server.server_port)
+        def grant(composition):
+            body={"session":"shoot","variant":"angle-a","assets":[a,b],"edit":True,"text":True,"prepare":True,"composition":composition}
+            self.assertEqual(self.req("POST","/api/library/grant-session",body,origin)[0],200)
+            return {"scope":call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"],"variant":"angle-a"}
+        commands=[{"type":"audio.add","payload":{"clip":audio}},{"type":"image.overlay.add","payload":{"image":image}},{"type":"graphic.overlay.add","payload":{"graphic":graph}}]
+        scope=grant(False)
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_stage_montage_edits",{**scope,"revision":p["revision"],"commands":commands},client)
+        self.assertEqual(call_tool("pausio_get_montage",scope,client)["composition_assets"],[])
+        scope=grant(True)
+        projection=call_tool("pausio_get_montage",scope,client)
+        self.assertEqual(len(projection["composition_assets"]),2)
+        self.assertNotIn("label", projection["composition_assets"][0])
+        pending=call_tool("pausio_stage_montage_edits",{**scope,"revision":p["revision"],"commands":commands},client)
+        self.assertFalse(self.state()["project"]["audio_clips"])
+        self.assertEqual(self.req("POST","/api/library/apply-agent-proposal",{"session":"shoot","variant":"angle-a","proposal_id":pending["proposal_id"]},origin)[0],200)
+        p=self.state()["project"]
+        self.assertEqual(p["audio_clips"],[audio])
+        self.assertEqual(p["image_overlays"],[image])
+        self.assertEqual(p["graphic_overlays"],[graph])
+        self.command(p,"audio.update",{"clip_id":audio["id"],"start_ms":0,"duration_ms":2100,"gain_db":0},400)
+        p=self.command(p,"audio.mixer.configure",{"voice_gain_db":-6,"voice_muted":False,"fx_gain_db":-4,"fx_muted":False})["project"]
+        p=self.command(p,"audio.master.configure",{**default_multi_audio(),"enabled":True})["project"]
+        tape=self.server.library_studio.project("shoot","angle-a")
+        self.assertEqual(ProjectTape.from_dict(tape).view.audio_clips,tuple(p["audio_clips"]))
+        if select_ffmpeg_for_filter("ass"):
+            self.post("job",{"kind":"preview","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+            p=self.wait_job()["project"]
+            self.assertTrue(p["preview_ready"])
+            self.assertIsNotNone(p["preview_audio"]["output"]["integrated_lufs"])
+            self.assertIsNotNone(p["preview_audio"]["pre_master"])
+            output=next((self.lib/"assemblies"/"shoot"/"angle-a").glob("preview-*.mp4"))
+            pix=subprocess.check_output(["ffmpeg","-v","error","-ss","1.5","-i",str(output),"-vf","crop=2:2:268:478,scale=1:1,format=rgb24","-frames:v","1","-f","rawvideo","-"])
+            self.assertGreater(pix[1],pix[0]+50)
+            self.assertGreater(pix[1],pix[2]+50)
+        p=self.command(p,"image.overlay.remove",{"image_id":image["id"]})["project"]
+        p=self.command(p,"history.undo",{})["project"]
+        self.assertEqual(p["image_overlays"],[image])
+        # An asset hash from another session is not an allowed reference.
+        with MediaLibrary(self.lib) as lib:
+            from pausio import composition_assets
+            with self.assertRaises(LibraryError):composition_assets.get(lib,"other",ingest["sha256"])
+
     def test_scoped_montage_proposal_atomic_parity(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
         from pausio.montage_access import MONTAGE_EDIT_TYPES
@@ -805,8 +874,8 @@ class MultiSourceHTTP(unittest.TestCase):
     def test_v1_registry_migration(self):
         with MediaLibrary(self.lib) as lib:
             lib.create_session('shoot');lib.import_video('shoot',self.a)
-            lib.db.execute('DROP TABLE assemblies');lib.db.execute('PRAGMA user_version=1')
+            lib.db.execute('DROP TABLE assemblies');lib.db.execute('DROP TABLE composition_assets');lib.db.execute('PRAGMA user_version=1')
         with MediaLibrary(self.lib) as lib:
-            self.assertEqual(lib.db.execute('PRAGMA user_version').fetchone()[0],2)
+            self.assertEqual(lib.db.execute('PRAGMA user_version').fetchone()[0],3)
             self.assertEqual(len(lib.list_media('shoot')),1)
         self.post('variant',{'session':'shoot','variant':'angle-a'})

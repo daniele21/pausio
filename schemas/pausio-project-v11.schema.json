@@ -1007,6 +1007,367 @@
                 }
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "audio.add"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip"
+                ],
+                "properties": {
+                  "clip": {
+                    "$ref": "#/$defs/audio_clip"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "audio.update"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip_id",
+                  "start_ms",
+                  "gain_db",
+                  "duration_ms"
+                ],
+                "properties": {
+                  "clip_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "start_ms": {
+                    "$ref": "#/$defs/ms"
+                  },
+                  "gain_db": {
+                    "type": "integer",
+                    "minimum": -36,
+                    "maximum": 12
+                  },
+                  "duration_ms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 180000
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "audio.remove"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip_id"
+                ],
+                "properties": {
+                  "clip_id": {
+                    "$ref": "#/$defs/id"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "audio.mixer.configure"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "voice_gain_db",
+                  "voice_muted",
+                  "fx_gain_db",
+                  "fx_muted"
+                ],
+                "properties": {
+                  "voice_gain_db": {
+                    "type": "integer",
+                    "minimum": -36,
+                    "maximum": 12
+                  },
+                  "voice_muted": {
+                    "type": "boolean"
+                  },
+                  "fx_gain_db": {
+                    "type": "integer",
+                    "minimum": -36,
+                    "maximum": 12
+                  },
+                  "fx_muted": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "audio.clip.mix"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "clip_id",
+                  "gain_db",
+                  "muted"
+                ],
+                "properties": {
+                  "clip_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "gain_db": {
+                    "type": "integer",
+                    "minimum": -36,
+                    "maximum": 12
+                  },
+                  "muted": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "graphic.overlay.add"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "graphic"
+                ],
+                "properties": {
+                  "graphic": {
+                    "$ref": "#/$defs/graphic_overlay"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "graphic.overlay.update"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "graphic"
+                ],
+                "properties": {
+                  "graphic": {
+                    "$ref": "#/$defs/graphic_overlay"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "graphic.overlay.remove"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "graphic_id"
+                ],
+                "properties": {
+                  "graphic_id": {
+                    "$ref": "#/$defs/id"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "image.overlay.add"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "image"
+                ],
+                "properties": {
+                  "image": {
+                    "$ref": "#/$defs/image_overlay"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "image.overlay.update"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "image"
+                ],
+                "properties": {
+                  "image": {
+                    "$ref": "#/$defs/image_overlay"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "image.overlay.remove"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "image_id"
+                ],
+                "properties": {
+                  "image_id": {
+                    "$ref": "#/$defs/id"
+                  }
+                }
+              }
+            }
           }
         ]
       }
@@ -1730,6 +2091,173 @@
           }
         }
       ]
+    },
+    "audio_clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "asset_sha256",
+        "filename",
+        "start_ms",
+        "duration_ms",
+        "gain_db"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "start_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 180000
+        },
+        "gain_db": {
+          "type": "integer",
+          "minimum": -36,
+          "maximum": 12
+        },
+        "muted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "graphic_overlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "segment_id",
+        "start_ms",
+        "end_ms",
+        "text",
+        "kind",
+        "animation",
+        "x_pct",
+        "y_pct",
+        "font_size",
+        "color"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "segment_id": {
+          "$ref": "#/$defs/id"
+        },
+        "start_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "end_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "headline",
+            "stat",
+            "code",
+            "tip"
+          ]
+        },
+        "animation": {
+          "type": "string",
+          "enum": [
+            "fade",
+            "pop",
+            "slide"
+          ]
+        },
+        "x_pct": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 85
+        },
+        "y_pct": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 62
+        },
+        "font_size": {
+          "type": "integer",
+          "minimum": 36,
+          "maximum": 104
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-F]{6}$"
+        }
+      }
+    },
+    "image_overlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "asset_sha256",
+        "filename",
+        "start_ms",
+        "duration_ms",
+        "x_pct",
+        "y_pct",
+        "width_pct"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[^/\\\\\\u0000]+\\.(?:png|jpe?g|webp)$"
+        },
+        "start_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 12000
+        },
+        "x_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "y_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "width_pct": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 70
+        }
+      }
     }
   }
 }

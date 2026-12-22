@@ -33,7 +33,7 @@ DEFAULT_MAX_BYTES = 8 * GIB
 MAX_ASSET_BYTES = 64 * GIB
 DISK_RESERVE_BYTES = 256 * 1024**2
 CHUNK_BYTES = 1024**2
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_BATCH = 32
 ASR_CACHE_VERSION = 1
 MAX_ASR_DURATION_MS = 30 * 60 * 1000
@@ -130,7 +130,7 @@ class MediaLibrary:
                 return
             with self._write():
                 version = self.db.execute("PRAGMA user_version").fetchone()[0]
-                if version not in (0, 1, SCHEMA_VERSION):
+                if version not in (0, 1, 2, SCHEMA_VERSION):
                     raise LibraryError("Unsupported library schema; refusing to alter it.")
                 if version == 0:
                     for command in (
@@ -142,6 +142,8 @@ class MediaLibrary:
                         self.db.execute(command)
                 if version in (0, 1):
                     self.db.execute("CREATE TABLE assemblies (session_id TEXT REFERENCES sessions(id), variant TEXT NOT NULL, document TEXT NOT NULL, PRIMARY KEY(session_id,variant))")
+                if version in (0, 1, 2):
+                    self.db.execute("CREATE TABLE composition_assets (session_id TEXT REFERENCES sessions(id), sha256 TEXT, filename TEXT NOT NULL, label TEXT NOT NULL, role TEXT NOT NULL, size_bytes INTEGER NOT NULL, duration_ms INTEGER, width INTEGER, height INTEGER, provenance TEXT NOT NULL, suffix TEXT NOT NULL, PRIMARY KEY(session_id,sha256))")
                     self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         except BaseException:
             self.db.close()

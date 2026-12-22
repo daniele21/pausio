@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Executed only by an owner-reviewed, private central CI request.
+set -euo pipefail
+[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
+  echo "Pausio native CI requires Apple Silicon macOS" >&2; exit 2
+}
+cd "$(git rev-parse --show-toplevel)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/pausio-ci.XXXXXXXX")"
+trap 'rm -rf -- "$tmp"' EXIT
+# Keep install/build/test data isolated; model lookup is read-only and offline.
+export PAUSIO_UI_ARTIFACTS="$tmp/ui-artifacts"
+export PLAYWRIGHT_BROWSERS_PATH="$tmp/playwright"
+export HF_HUB_CACHE="${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}"
+export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+mkdir "$tmp/home"
+export HOME="$tmp/home" XDG_CACHE_HOME="$tmp/home/cache" XDG_CONFIG_HOME="$tmp/home/config"
+export PYTHONNOUSERSITE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+python_bin="${PAUSIO_CI_PYTHON:-python3}"
+"$python_bin" -c 'import sys; assert (3,11) <= sys.version_info[:2] <= (3,13), "Python 3.11–3.13 required"'
+"$python_bin" -m venv "$tmp/venv"
+source "$tmp/venv/bin/activate"
+python -m pip install --no-cache-dir -e '.[asr]' 'playwright>=1.55,<2'
+python -m playwright install chromium
+python - <<'PY2'
+from pausio.media import select_ffmpeg_for_filter, require_binary
+assert select_ffmpeg_for_filter("ass"), "FFmpeg with libass is required"
+require_binary("ffprobe")
+PY2
+python scripts/check_security_workflows.py
+python scripts/validate_skills.py
+python scripts/validate_visual_fx_presets.py
+python -m compileall -q src scripts
+python -m unittest discover -s tests -v
+python -m unittest discover -s tests/browser -v
+pausio doctor
+# Real local ASR, not a mock. Never fetch model weights or read user footage.
+say -o "$tmp/synthetic.aiff" "The local video editor creates captions and keeps the original audio."
+ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i color=c=black:s=320x240:r=25 -i "$tmp/synthetic.aiff" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$tmp/synthetic.mp4"
+python - "$tmp/synthetic.mp4" <<'PY2'
+import sys
+from pathlib import Path
+from pausio.local_asr import transcribe_video_local
+result = transcribe_video_local(Path(sys.argv[1]), language="en", allow_model_download=False)
+assert result["backend"] == "mlx-whisper" and result["text"].strip()
+assert result["segments"] and result["word_timestamps_available"], "Real ASR word timing required"
+print("Native offline ASR and word timings verified on synthetic media.")
+PY2

@@ -87,7 +87,7 @@ _VARIANT = {"type": "string", "minLength": 1, "maxLength": 80}
 MONTAGE_TOOLS = [
     _tool("pausio_get_montage", "Read the authorized variant's exact timeline, clip source SHA-256, effects, captions (text only with consent), and revision.",
           _object(scope=_SCOPE, variant=_VARIANT)),
-    _tool("pausio_stage_montage_edits", "Stage 1–24 typed v11 edits atomically for human review in Studio. No project mutation, approval or export. Use current revision, authorized asset IDs and stable clip IDs. clip.add/replace use asset_id, start_ms, end_ms, optional clip_id; other commands use canonical payloads.",
+    _tool("pausio_stage_montage_edits", "Stage 1–24 typed v11 edits atomically for human review in Studio. No project mutation, approval or export. Use current revision, authorized asset IDs and stable clip IDs. clip.add/replace use asset_id, start_ms, end_ms, optional clip_id; other commands use canonical payloads, including voice/FX mixer, audio.add/update/clip.mix/remove, image.overlay.add/update/remove and graphic.overlay.add/update/remove. Existing asset IDs and digest filenames from get_montage require separate Studio consent; raw import remains local.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
                   commands={"type":"array", "minItems":1, "maxItems":24, "items":
                             _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}),

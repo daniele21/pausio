@@ -159,3 +159,15 @@ from ordinary take analysis permission. The creator applies the draft batch
 in Studio and exports separately. See [current multi-take capability matrix and
 exact operation sequence](UI_MCP_PARITY.md); it distinguishes tested local
 stdio transport from actual chat-client integration.
+
+
+### Montaggio multi-take v11: audio e composizione
+
+Concedi in Studio il consenso separato per gli asset già importati, quindi
+`pausio_get_montage` restituisce ID hash, ruolo e metadati senza nomi originali.
+Usa `pausio_stage_montage_edits` con `audio.add/update/clip.mix/remove`,
+`audio.mixer.configure`, `image.overlay.add/update/remove`, oppure
+`graphic.overlay.add/update/remove` (consenso testo). I payload esatti sono in
+[UI_MCP_PARITY.md](UI_MCP_PARITY.md). L'importazione dei file locali resta in
+Studio; nessun percorso, URL o condivisione automatica del file. Il creatore
+applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.

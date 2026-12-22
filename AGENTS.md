@@ -140,3 +140,19 @@ Never send original media implicitly. Require explicit scoped consent for
 private observations and human approval for final export. Test tool denial,
 stale state, UI parity and actual client compatibility separately. A catalog
 entry alone does not establish client support.
+
+
+## Native Mac CI and composition parity
+
+- Public Pausio CI stays hosted. Native gates run only via the private
+  `daniele21/local-runner-infra` central-direct owner-reviewed request, on an
+  exact same-repo current SHA. Never add public dispatch or self-hosted labels.
+  The source-owned `.github/ci/local-test.sh` exercises synthetic media,
+  FFmpeg/libass, real Playwright and native cache-only ASR. A missing cached
+  model fails the native gate; do not report an unrun Mac gate as successful.
+- Composition files are imported by the human into the private bounded session
+  catalog. Never pass filename paths, network assets or raw filter expressions
+  through MCP. Separate explicit consent grants the existing hash IDs/metadata;
+  do not share original labels or bytes. UI and MCP placement share the v11
+  reducer, asset validation and rendering/mastering pipeline. Keep the matrix in
+  docs/UI_MCP_PARITY.md and the executable tests in sync.

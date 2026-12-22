@@ -24,13 +24,13 @@ effects and validation, not that remote clients can bypass user consent.
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Independent evidence-pack review/consent; motion clips local/file handoff |
 | Apply staged agent edits, final approval/export | Human Studio UI | Human-only | Explicit acceptance, preview review, final confirmation; export stays local |
 | JSON project import/export | UI | Agent reads scoped projection and submits typed edits | File-level transfer remains human-controlled |
-| Imported music/SFX, multi-track mixer, PIP image assets, legacy source-time graphic overlays | Not yet ported to v11 | Not yet ported to v11 | v10 only; highest next priority |
+| Music/riser/SFX placement, voice/FX mixer, PIP images, source graphics | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Raw import human-only; separate asset consent; shared renderer |
 | Video B-roll MP4/MOV, semantic auto-editing, face-aware v11 reframing | Not implemented in v11 | Not implemented in v11 | Do not advertise as available |
 
 The original v10 Studio at / retains legacy MCP operations documented in
 [TOOL_CATALOG.md](TOOL_CATALOG.md). Some legacy tooling and security contracts
 differ; do not conflate `pausio_get_project` / `pausio_apply_command` with
-the scoped v11 tools. This is **not complete v10 → v11 feature parity**.
+the scoped v11 tools. This is **not complete v10 → v11 feature parity**: remaining gaps below.
 
 ## Multi-take AI workflow and exact contract
 
@@ -84,3 +84,30 @@ compatibility separately. The test `test_scoped_montage_proposal_atomic_parity`
 ensures every v11 canonical command is explicitly classified, not auto-granted.
 A green synthetic runner doesn't establish Mac ASR performance, real-world
 sound/visual quality or live ChatGPT/Claude tunnel support.
+
+## Composition assets (v11)
+
+Human-only raw import in Studio: select music, riser, SFX (32 MiB/180 s maximum)
+or PNG/JPEG/WebP (12 MiB, max 12 MP), declaring that you can use the media.
+Private session registry, max 32 files, content SHA-256, canonical digest filename,
+provenance `user_supplied`. No paths/URLs or original bytes shared over MCP.
+Select the separate asset consent when granting AI proposals; only already imported
+IDs, role, duration/dimensions, digest filename and declared provenance are
+visible, not original labels. Renew the grant after importing new assets.
+
+| Operation | UI and canonical MCP stage payload |
+|---|---|
+| Mixer | `audio.mixer.configure {voice_gain_db,voice_muted,fx_gain_db,fx_muted}` |
+| Audio placement | `audio.add {clip:{id,asset_sha256,filename,start_ms,duration_ms,gain_db,muted}}` |
+| Move/trim audio | `audio.update {clip_id,start_ms,duration_ms,gain_db}` |
+| Per-placement mix/remove | `audio.clip.mix {clip_id,gain_db,muted}`, `audio.remove {clip_id}` |
+| PIP add/update/remove | `image.overlay.add/update {image:{id,asset_sha256,filename,start_ms,duration_ms,x_pct,y_pct,width_pct}}`; `image.overlay.remove {image_id}` |
+| Source graphic add/update/remove | `graphic.overlay.add/update {graphic:{id,segment_id,start_ms,end_ms,text,kind,animation,x_pct,y_pct,font_size,color}}`; `graphic.overlay.remove {graphic_id}` (text consent) |
+
+Audio/PIP use edited-output time, graphics use the specific clip occurrence's
+source time. Image/audio placement uses the same canonical tape, private registry
+and render for both clients; out-of-bounds trims fail closed rather than silently
+remove overlays. Mastering measures the actual final mix before final encoding.
+Audio assets use a shared FX bus and per-placement gain/mute (not separate music,
+riser and SFX buses yet). No source-offset trims, fades, imported video B-roll,
+or raw MCP asset upload in v11 yet. Real client compatibility is a separate test.

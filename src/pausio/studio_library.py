@@ -20,6 +20,7 @@ import tempfile
 import uuid
 
 from pausio import library_jobs as batches
+from pausio import composition_assets as assets
 from pausio.library_sharing import PackSharing
 from pausio.domain import Interval
 from pausio.captions import CAPTION_STYLES, propose_captions
@@ -34,7 +35,7 @@ from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
                                   MAX_BATCH, _digest, _id, _private_directory)
 from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOURCE_MEDIA,
-                                     multi_output_clips, multi_output_captions, MULTI_TYPES)
+                                     multi_output_clips, multi_output_captions, multi_output_graphics, default_audio_mix, MULTI_TYPES)
 
 
 from .session_access import SessionAccess
@@ -111,6 +112,28 @@ class SessionStudio:
                 raise LibraryError("Metadati del take non corrispondenti al progetto.")
             if verify and asset not in resolved:
                 resolved[asset] = lib.original(session, asset)
+        composition = [(row, False) for row in tape.view.audio_clips] + [(row, True) for row in tape.view.image_overlays]
+        if history:
+            historical_audio = {}
+            for cmd in tape.commands:
+                if cmd["type"] == "audio.add":
+                    row = cmd["payload"]["clip"]
+                    historical_audio[row["id"]] = dict(row)
+                    composition.append((row, False))
+                elif cmd["type"] == "audio.update":
+                    row = historical_audio[cmd["payload"]["clip_id"]]
+                    row = {**row, **{k:v for k,v in cmd["payload"].items() if k != "clip_id"}}
+                    historical_audio[row["id"]] = row
+                    composition.append((row, False))
+                elif cmd["type"] in ("image.overlay.add", "image.overlay.update"):
+                    composition.append((cmd["payload"]["image"], True))
+        for clip, image in composition:
+            row = assets.get(lib, session, clip["asset_sha256"])
+            if (row["filename"] != clip["filename"] or (row["role"] == "image") != image or
+                    (not image and clip["duration_ms"] > row["duration_ms"])):
+                raise LibraryError("Identità, formato o durata asset non corrispondenti.")
+            if verify:
+                resolved[row["sha256"]] = assets.path(lib, session, row)
         return resolved
 
     @staticmethod
@@ -132,6 +155,7 @@ class SessionStudio:
             if session:
                 result["batch"] = batches.summary(lib, session)
                 result["takes"] = lib.list_media(session)
+                result["composition_assets"] = assets.catalog(lib, session)
                 result["variants"] = [r["variant"] for r in lib.db.execute(
                     "SELECT variant FROM assemblies WHERE session_id=? ORDER BY variant", (session,))]
                 if variant:
@@ -140,7 +164,9 @@ class SessionStudio:
                     result["project"] = {"revision": tape.revision, "clips": clips, "approved": tape.view.approved,
                                          "can_undo": tape.can_undo, "can_redo": tape.can_redo,
                                          "duration_ms": clips[-1]["output_end_ms"] if clips else 0,
-                                         "audio_master": tape.view.multi_audio,
+                                         "audio_master": tape.view.multi_audio, "audio_mix": tape.view.audio_mix,
+                                         "audio_clips": list(tape.view.audio_clips), "image_overlays": list(tape.view.image_overlays),
+                                         "graphic_overlays": list(tape.view.graphic_overlays),
                                          "source_captions": list(tape.view.source_captions),
                                          "caption_style": tape.view.caption_style,
                                          "caption_config": tape.view.caption_config,
@@ -200,7 +226,7 @@ class SessionStudio:
                     return None
             if not finite(report["effective_target_lufs"]):
                 return None
-            expected = [c["clip_id"] for c in tape.view.clips] if any(c["source"]["has_audio"] for c in tape.view.clips) else []
+            expected = [c["clip_id"] for c in tape.view.clips] if any(c["source"]["has_audio"] for c in tape.view.clips) or tape.view.audio_clips else []
             ids = []
             for row in report["clips"]:
                 if (not isinstance(row, dict) or set(row) != {"clip_id", "measured_lufs", "auto_gain_db", "manual_gain_db",
@@ -220,10 +246,10 @@ class SessionStudio:
         ready = (kind != "export" or tape.view.approved) and not path.is_symlink() and path.is_file() and path.stat().st_size > 0
         # Old, unprocessed v11 renders remain playable. Mastered renders must
         # have their measured report; a crash between publications fails closed.
-        processed = tape.view.multi_audio["enabled"] or any(c.get("gain_db", 0) for c in tape.view.clips)
+        processed = tape.view.multi_audio["enabled"] or any(c.get("gain_db", 0) for c in tape.view.clips) or bool(tape.view.audio_clips) or tape.view.audio_mix != default_audio_mix()
         return bool(ready and (not processed or self._audio_report(lib, session, variant, tape, kind) is not None))
 
-    def import_stream(self, session, filename, stream, size):
+    def import_stream(self, session, filename, stream, size, *, role=None):
         # Do not hold the state lock during an upload; polling remains responsive.
         with self.lock:
             if self.job["status"] == "running":
@@ -232,7 +258,7 @@ class SessionStudio:
             self.job = {"status": "running", "kind": "import", "done": 0, "total": 1, "error": None}
         try:
             with self.library() as lib:
-                result = lib.import_stream(session, filename, stream, size)
+                result = lib.import_stream(session, filename, stream, size) if role is None else assets.ingest(lib, session, filename, stream, size, role)
             self.job = {"status": "done", "kind": "import", "done": 1, "total": 1, "error": None}
             return result
         except BaseException:
@@ -709,12 +735,16 @@ class SessionStudio:
                                    clip_gains=tuple(c.get("gain_db", 0) for c in clips), audio_report=report,
                                    captions=multi_output_captions(tape), caption_style=tape.view.caption_style,
                                    caption_config=tape.view.caption_config, video_fx=motion,
-                                   video_transitions=transitions, scene_templates=list(tape.view.scene_templates))
+                                   video_transitions=transitions, scene_templates=list(tape.view.scene_templates),
+                                   audio_mix=tape.view.audio_mix,
+                                   audio_fx=[(paths[c["asset_sha256"]], c) for c in tape.view.audio_clips],
+                                   image_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.image_overlays],
+                                   graphic_overlays=multi_output_graphics(tape))
                             if kind == "review" and staged.stat().st_size > 64*1024**2:
                                 raise LibraryError("Copia di revisione oltre 64 MiB.")
                             info = probe(staged)
                             if (abs(info.duration_ms-duration) > max(150, len(clips)*50) or
-                                    (info.width,info.height) != size or info.has_audio != any(a for _, a in inputs)):
+                                    (info.width,info.height) != size or info.has_audio != (any(a for _, a in inputs) or bool(tape.view.audio_clips))):
                                 raise LibraryError("Render non coerente con durata, risoluzione o audio della timeline.")
                             # Verify originals once more before publishing; failure leaves the prior final unchanged.
                             self._check_sources(lib, session, tape, verify=True)

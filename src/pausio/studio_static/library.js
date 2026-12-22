@@ -78,6 +78,7 @@
     return perform(async()=> { await post('command',{...scope(),revision,type,payload}); resetAssembly(); },'Montaggio salvato.');
   }
   const sceneUI = createLibrarySceneUI({command,element,button,report,seconds,scope});
+  const compositionUI = createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL});
   const audioUI = createLibraryAudioUI({command,element,button,report});
   const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,
     play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
@@ -209,10 +210,15 @@
   $('montage-agent-grant').addEventListener('click',()=>perform(async()=>{
     const assets=readyAssets();
     if(!variant||!assets.length||assets.length>32)throw new Error('Seleziona una variante e fino a 32 take.');
-    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true});
+    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,composition:$('composition-consent').checked});
+    $('composition-consent').checked=false;
   },'Assistente autorizzato a proporre modifiche.'));
   $('montage-agent-revoke').addEventListener('click',()=>perform(()=>post('revoke-session',{}),'Accesso revocato.'));
+  let compositionConsentScope = null;
   function drawAgentProposal(){
+    const consentScope=session+":"+variant;
+    if(compositionConsentScope!==consentScope){$('composition-consent').checked=false;compositionConsentScope=consentScope;}
+    $('composition-consent').disabled=locked()||!data.project;
     const a=data.mcp_access, p=data.agent_proposal, active=a?.active&&a.edit&&a.session===session&&a.variant===variant;
     $('montage-agent-grant').disabled=locked()||!data.project||!readyAssets().length||readyAssets().length>32;
     $('montage-agent-grant').textContent=active?'Rinnova accesso AI':'Autorizza proposte AI';
@@ -388,7 +394,7 @@
     $('create-variant').querySelector('button').disabled=busy;
     const p=data.project; $('project-actions').hidden=!p; $('master-options').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
-    drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
+    drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;
     $('add-clip').disabled=busy||!chosen||!p; $('repair-proxy').disabled=busy||!chosen;

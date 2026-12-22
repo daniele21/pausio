@@ -12,6 +12,7 @@ import json
 import uuid
 
 from .media_library import LibraryError
+from . import composition_assets
 from .media_observation import frame_jpeg
 from .audio_observation import audio_wav
 from .mcp_audio_observation import _levels
@@ -20,7 +21,10 @@ from .project_commands import multi_output_clips, multi_output_captions
 # The only deliberately human-only canonical operation is final approval.
 MONTAGE_EDIT_TYPES = frozenset({
     "clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.split",
-    "clip.audio.gain", "audio.master.configure",
+    "clip.audio.gain", "audio.master.configure", "audio.mixer.configure",
+    "audio.add", "audio.update", "audio.clip.mix", "audio.remove",
+    "image.overlay.add", "image.overlay.update", "image.overlay.remove",
+    "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove",
     "caption.sources.set", "caption.sources.generate", "caption.correct", "caption.retime",
     "caption.style", "caption.configure", "caption.clear",
     "video.transform.add", "video.transform.update", "video.transform.remove",
@@ -41,7 +45,7 @@ def fingerprint(tape):
     return hashlib.sha256(json.dumps(tape.as_dict(), sort_keys=True).encode()).hexdigest()
 
 
-def describe(tape, *, text=False):
+def describe(tape, *, text=False, composition=frozenset()):
     clips = multi_output_clips(tape)
     for clip in clips:
         clip["source"].pop("filename", None)
@@ -49,7 +53,10 @@ def describe(tape, *, text=False):
         "revision": tape.revision, "clips": clips,
         "duration_ms": clips[-1]["output_end_ms"] if clips else 0,
         "approved": tape.view.approved, "can_undo": tape.can_undo, "can_redo": tape.can_redo,
-        "audio_master": tape.view.multi_audio, "caption_style": tape.view.caption_style,
+        "audio_master": tape.view.multi_audio, "audio_mix": tape.view.audio_mix,
+        "audio_clips": [row for row in tape.view.audio_clips if row["asset_sha256"] in composition],
+        "image_overlays": [row for row in tape.view.image_overlays if row["asset_sha256"] in composition],
+        "graphic_overlays": [row if text else {k:v for k,v in row.items() if k != "text"} for row in tape.view.graphic_overlays], "caption_style": tape.view.caption_style,
         "caption_config": tape.view.caption_config,
         "caption_count": len(multi_output_captions(tape)),
         "source_captions": list(tape.view.source_captions) if text else [
@@ -152,7 +159,8 @@ class MontageAccess:
             studio._keys(args, ("scope", "variant"))
             with studio.library() as lib:
                 tape = self.bound(access, studio, lib, args)
-                return {**describe(tape, text=access.text), "variant": access.variant,
+                return {**describe(tape, text=access.text, composition=access.composition), "variant": access.variant,
+                        "composition_assets": [{k:v for k,v in row.items() if k != "label"} for row in composition_assets.catalog(lib, access.session) if row["sha256"] in access.composition],
                         "pending_proposal": bool(self.pending),
                         "preview_ready": studio._ready(lib,access.session,access.variant,tape,"preview"),
                         "sharing": self.share_state(tape),
@@ -211,7 +219,30 @@ class MontageAccess:
                             if not isinstance(row, dict):
                                 raise LibraryError("Clip non valida.")
                             access.check(row.get("asset_id"))
+                    if kind.startswith("graphic.") and not access.text:
+                        raise LibraryError("Consenti l'accesso al testo per modificare le grafiche.")
+                    if kind in {"audio.add", "image.overlay.add", "image.overlay.update"}:
+                        row = payload.get("clip" if kind == "audio.add" else "image")
+                        if not isinstance(row, dict) or row.get("asset_sha256") not in access.composition:
+                            raise LibraryError("Asset di composizione non autorizzato.")
+                    if kind in {"audio.update", "audio.clip.mix", "audio.remove", "image.overlay.update", "image.overlay.remove"}:
+                        image = kind.startswith("image.")
+                        ident = (payload.get("image", {}).get("id") if kind == "image.overlay.update" else
+                                 payload.get("image_id" if image else "clip_id"))
+                        rows = candidate.view.image_overlays if image else candidate.view.audio_clips
+                        if not any(row["id"] == ident and row["asset_sha256"] in access.composition for row in rows):
+                            raise LibraryError("Asset di composizione non autorizzato.")
+                    if kind == "audio.mixer.configure" and any(row["asset_sha256"] not in access.composition for row in candidate.view.audio_clips):
+                        raise LibraryError("Consenti gli asset audio del montaggio prima di modificare il mixer.")
+                    before_assets = {(row["asset_sha256"], json.dumps(row, sort_keys=True)) for row in (*candidate.view.audio_clips, *candidate.view.image_overlays)}
+                    before_graphics = candidate.view.graphic_overlays
                     candidate = studio.edit_tape(lib, access.session, candidate, kind, payload)
+                    if kind.startswith("history."):
+                        after_assets = {(row["asset_sha256"], json.dumps(row, sort_keys=True)) for row in (*candidate.view.audio_clips, *candidate.view.image_overlays)}
+                        if before_graphics != candidate.view.graphic_overlays and not access.text:
+                            raise LibraryError("Cronologia con grafiche testuali non autorizzate.")
+                        if any(row[0] not in access.composition for row in before_assets ^ after_assets):
+                            raise LibraryError("Cronologia con asset di composizione non autorizzati.")
                     self.check_tape(access, candidate)
                     if candidate.view.approved:
                         raise LibraryError("L'agente non può ripristinare una conferma finale.")

@@ -36,7 +36,7 @@ MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "
                          "caption.style", "caption.configure", "caption.clear",
                          "video.transform.add", "video.transform.update", "video.transform.remove",
                          "video.transition.add", "video.transition.update", "video.transition.remove",
-                         "scene.template.add", "scene.template.update", "scene.template.remove"})
+                         "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove"})
 PREVIOUS_VERSION = 9
 V8_VERSION = 8
 V7_VERSION = 7
@@ -419,6 +419,13 @@ class ProjectView:
     source_captions: tuple[dict, ...] = ()
 
 
+def _validate_multi_audio_clips(items, total):
+    if len(items) > 16 or len({row["id"] for row in items}) != len(items):
+        raise ProjectFormatError("Massimo 16 tracce audio con ID distinti.")
+    if any(row["start_ms"] + row["duration_ms"] > total for row in items):
+        raise ProjectFormatError("Traccia audio fuori dalla timeline; modifica prima il suo intervallo.")
+
+
 def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     """Ordered, repeatable source intervals; output time is derived, never edited."""
     clips: list[dict] = []
@@ -433,6 +440,8 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     caption_style = "social"
     caption_config = None
     scene_templates: list[dict] = []
+    audio_clips, image_overlays, graphic_overlays = [], [], []
+    audio_mix = default_audio_mix()
     for raw in commands:
         cmd = _object(raw, {"id", "type", "payload"}, "command")
         event = _id(cmd["id"], "command.id")
@@ -450,6 +459,65 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             continue
         if kind == "audio.master.configure":
             multi_audio = validate_multi_audio(payload)
+            approved = False
+            continue
+        if kind == "audio.mixer.configure":
+            audio_mix = validate_audio_mix(payload)
+            approved = False
+            continue
+        if kind.startswith("audio."):
+            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            if kind == "audio.add":
+                _object(payload, {"clip"}, kind)
+                row = _audio_clip(payload["clip"], total)
+                audio_clips = [*audio_clips, row]
+            else:
+                fields = {"clip_id"} | ({"start_ms", "gain_db", "duration_ms"} if kind == "audio.update"
+                                       else {"gain_db", "muted"} if kind == "audio.clip.mix" else set())
+                _object(payload, fields, kind)
+                ident = _id(payload["clip_id"], "clip_id")
+                if not any(row["id"] == ident for row in audio_clips):
+                    raise ProjectFormatError("Asset audio non trovato.")
+                if kind == "audio.remove":
+                    audio_clips = [row for row in audio_clips if row["id"] != ident]
+                else:
+                    changes = {k:v for k,v in payload.items() if k != "clip_id"}
+                    audio_clips = [_audio_clip({**row, **changes}, total) if row["id"] == ident else row for row in audio_clips]
+            _validate_multi_audio_clips(audio_clips, total)
+            approved = False
+            continue
+        if kind.startswith(("image.overlay.", "graphic.overlay.")):
+            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            is_image = kind.startswith("image.")
+            items = image_overlays if is_image else graphic_overlays
+            field = "image" if is_image else "graphic"
+            segments = [{"id": c["clip_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]} for c in clips]
+            duration = max((c["source"]["duration_ms"] for c in clips), default=0)
+            try:
+                if kind.endswith(".remove"):
+                    _object(payload, {field+"_id"}, kind)
+                    ident = _id(payload[field+"_id"], field+"_id")
+                    if not any(row["id"] == ident for row in items):
+                        raise ProjectFormatError("Overlay non trovato.")
+                    items = [row for row in items if row["id"] != ident]
+                else:
+                    _object(payload, {field}, kind)
+                    row = (validate_image_overlay(payload[field], total) if is_image else
+                           validate_graphic(payload[field], segments, duration))
+                    if kind.endswith(".add"):
+                        items = [*items, row]
+                    else:
+                        if not any(item["id"] == row["id"] for item in items):
+                            raise ProjectFormatError("Overlay non trovato.")
+                        items = [row if item["id"] == row["id"] else item for item in items]
+                if is_image:
+                    validate_image_overlays(items, total)
+                    image_overlays = items
+                else:
+                    validate_graphics(items, segments, duration)
+                    graphic_overlays = items
+            except ValueError as exc:
+                raise ProjectFormatError(str(exc)) from exc
             approved = False
             continue
         if kind.startswith("scene.template."):
@@ -649,6 +717,8 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
         try:
             validate_scenes(scene_templates, total)
+            validate_image_overlays(image_overlays, total)
+            _validate_multi_audio_clips(audio_clips, total)
         except ValueError as exc:
             raise ProjectFormatError("Modifica prima le scene che uscirebbero dalla timeline.") from exc
         # A trim/move/split must not silently drop or re-anchor existing FX.
@@ -657,15 +727,25 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
         try:
             _validate_video_fx(video_fx, segments, duration)
             _validate_video_transitions(video_transitions, segments)
-        except ProjectFormatError as exc:
+            validate_graphics(graphic_overlays, segments, duration)
+        except ValueError as exc:
             raise ProjectFormatError("Rimuovi o modifica prima gli effetti video collegati alla clip/taglio.") from exc
         approved = False
     return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio,
                        caption_style=caption_style, caption_config=copy.deepcopy(caption_config),
                        video_fx=tuple(copy.deepcopy(video_fx)), video_transitions=tuple(copy.deepcopy(video_transitions)),
                        scene_templates=tuple(copy.deepcopy(scene_templates)),
+                       audio_clips=tuple(copy.deepcopy(audio_clips)), audio_mix=audio_mix,
+                       image_overlays=tuple(copy.deepcopy(image_overlays)), graphic_overlays=tuple(copy.deepcopy(graphic_overlays)),
                        source_captions=tuple({"sha256": sha, "cues": copy.deepcopy(cues)}
                                              for sha, cues in source_captions.items()))
+
+
+def multi_output_graphics(tape: ProjectTape) -> list[dict]:
+    by_clip = {c["clip_id"]: c for c in multi_output_clips(tape)}
+    return [{**g, "start_ms": g["start_ms"] + by_clip[g["segment_id"]]["output_start_ms"] - by_clip[g["segment_id"]]["start_ms"],
+             "end_ms": g["end_ms"] + by_clip[g["segment_id"]]["output_start_ms"] - by_clip[g["segment_id"]]["start_ms"]}
+            for g in tape.view.graphic_overlays]
 
 
 def multi_output_captions(tape: ProjectTape) -> list[dict]:

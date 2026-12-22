@@ -8,6 +8,7 @@
   <script defer src="/library_evidence_ui.js"></script>
   <script defer src="/library_edit_ui.js"></script>
   <script defer src="/library_scene_ui.js"></script>
+  <script defer src="/library_composition_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
 <body class="library-page">
@@ -100,7 +101,8 @@
           <section class="library-tool-panel" aria-labelledby="montage-agent-title">
             <h3 id="montage-agent-title">Montaggio con l'assistente AI</h3>
             <p class="muted">Autorizza per 15 minuti questa variante e i take disponibili, incluse trascrizioni e preparazioni locali. L'AI può proporre tagli, sottotitoli, movimenti, transizioni e modifiche audio. Solo tu puoi applicare la proposta e confermare l'export.</p>
-            <div class="library-inline"><button id="montage-agent-grant" class="button button-outline">Autorizza proposte AI</button><button id="montage-agent-revoke" class="button button-outline" hidden>Revoca accesso</button></div>
+            <div class="library-inline"><label class="library-check"><input id="composition-consent" type="checkbox"> Consenti all’AI di usare gli asset già importati (solo ID, ruolo e metadati)</label>
+        <button id="montage-agent-grant" class="button button-outline">Autorizza proposte AI</button><button id="montage-agent-revoke" class="button button-outline" hidden>Revoca accesso</button></div>
             <p id="montage-agent-status" role="status"></p>
             <div id="montage-share-preview" hidden>
               <p class="muted">Solo per l'anteprima attuale: scegli se inviare brevi campioni al client MCP collegato. Un nuovo montaggio richiede un nuovo consenso.</p>
@@ -209,6 +211,16 @@
       <div id="master-reports" class="library-observation-grid" aria-live="polite"></div>
       <p id="master-empty" class="muted">Genera un’anteprima dagli originali per ascoltare e misurare il risultato reale.</p>
     </section></details>
+    <details class="library-options library-panel" id="composition-options">
+      <summary>Musica, effetti sonori, immagini e grafiche</summary>
+      <form id="composition-upload" class="library-master-form">
+        <label>Tipo asset<select id="composition-role"><option value="music">Musica di sottofondo</option><option value="riser">Riser</option><option value="sfx">Effetto sonoro</option><option value="image">Immagine PIP</option></select></label>
+        <label>File locale<input id="composition-file" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.ogg,.png,.jpg,.jpeg,.webp" required></label>
+        <button class="button button-outline" type="submit">Importa asset</button>
+      </form>
+      <p class="muted">Solo file locali che puoi utilizzare. L’anteprima renderizzata riproduce il risultato reale.</p>
+      <div id="composition-controls" class="library-observation-grid"></div>
+    </details>
     <section class="library-panel library-timeline" aria-labelledby="timeline-title">
       <div class="library-section-head"><h2 id="timeline-title">Timeline del montaggio</h2><span id="timeline-duration" class="library-chip">0:00</span></div>
       <p class="muted">L'ordine delle clip definisce il video finale. Ogni intervallo è riferito al suo take originale.</p>

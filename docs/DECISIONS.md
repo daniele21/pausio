@@ -278,3 +278,14 @@ revision-bound preview JPEG/WAV sharing closes the feedback loop without
 granting arbitrary file reads. Scene templates use the existing shared
 FFmpeg/libass compiler, and movement suggestions use cut/caption evidence,
 not a new model API. See [UI/MCP capability matrix](UI_MCP_PARITY.md).
+
+
+## v11: session-owned composition media and native CI
+
+Composition assets use a bounded, private session catalog (SQLite migration 3);
+canonical placements reference the digest filename and verified SHA-256, not
+user paths. Audio/PIP placement uses output time; source graphics bind to one
+clip occurrence. Both clients use the same replay and FFmpeg graph. Separate
+Studio consent grants the existing asset metadata only, not bytes or filesystem
+access. For native validation use the private owner-gated central-direct
+local-runner-infra workflow, never public source dispatch or self-hosted PRs.

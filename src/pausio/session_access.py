@@ -3,7 +3,7 @@ from collections import deque
 import time
 import uuid
 
-from . import library_jobs
+from . import library_jobs, composition_assets
 from .local_asr import DEFAULT_ASR_MODEL
 from .media_library import LibraryError
 from .montage_access import MontageAccess, MONTAGE_OPERATIONS
@@ -19,14 +19,18 @@ class SessionAccess:
 
     def grant(self, studio, body):
         extended = isinstance(body, dict) and ("variant" in body or "edit" in body)
-        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit") if extended else
+        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit", *(("composition",) if "composition" in body else ())) if extended else
                      ("session", "assets", "text", "prepare"))
         if extended and (type(body["edit"]) is not bool or not body["edit"]):
             raise LibraryError("Consenso di montaggio non valido.")
         if studio.closed or not isinstance(body["session"], str) or any(
                 type(body[k]) is not bool for k in ("text", "prepare")):
             raise LibraryError("Consenso non valido.")
+        composition = body.get("composition", False)
+        if type(composition) is not bool or (composition and not extended):
+            raise LibraryError("Consenso asset non valido.")
         with studio.library() as lib:
+            authorized = frozenset(row["sha256"] for row in composition_assets.catalog(lib, body["session"])) if composition else frozenset()
             studio._assets(lib, body["session"], body["assets"])
             if extended:
                 tape = studio._tape(lib, body["session"], body["variant"])
@@ -37,6 +41,7 @@ class SessionAccess:
         self.montage.clear()
         self.edit = extended
         self.variant = body.get("variant")
+        self.composition = authorized
         self.assets = frozenset(body["assets"])
         self.session = body["session"]
         self.text = body["text"]
@@ -59,7 +64,7 @@ class SessionAccess:
             return self.revoke()
         return {"active": True, "session": self.session, "count": len(self.assets),
                 "text": self.text, "prepare": self.prepare, "seconds": int(self.until-now),
-                **({"edit": True, "variant": self.variant} if self.edit else {})}
+                **({"edit": True, "variant": self.variant, "composition_count": len(self.composition)} if self.edit else {})}
 
     @staticmethod
     def limit(queue, count):
