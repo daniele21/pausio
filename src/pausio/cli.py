@@ -39,7 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     studio_cmd.add_argument("--data-dir", type=Path, help="Private local Studio autosave folder")
 
     mcp_cmd = commands.add_parser("mcp", help="Run local-only MCP stdio bridge to an already running Pausio Studio")
-    mcp_cmd.add_argument("--studio-port", type=int, default=8765, help="Actual Studio loopback port (auto-selected port may differ)")
+    mcp_cmd.add_argument("--studio-port", type=int, default=None, help="Fixed Studio port; omit for private service discovery")
+
+    mcp_cmd.add_argument("--data-dir", type=Path, help="Studio data folder for automatic discovery")
 
     inspect_cmd = commands.add_parser("inspect", help="Inspect an input video with ffprobe")
     inspect_cmd.add_argument("input", type=Path)
@@ -78,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
             run_studio(port=args.port, open_browser=not args.no_open, data_dir=args.data_dir)
             return 0
         if args.command == "mcp":
-            serve_stdio(port=args.studio_port)
+            serve_stdio(port=args.studio_port, data_dir=args.data_dir)
             return 0
         if args.command == "doctor":
             found = {name: shutil.which(name) for name in ("ffmpeg", "ffprobe")}

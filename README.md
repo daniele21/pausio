@@ -239,3 +239,7 @@ conservano il volto, tranne il dato che prende deliberatamente lo schermo.
 La mappa «Volto/Overlay/Grafica/Split» serve a navigare l'unica timeline.
 L'agente usa i consueti comandi tipizzati `scene.template.add/update/remove`
 e il catalogo `pausio_get_scene_templates` (formato v10).
+
+### Automatic local Studio discovery
+
+After updating, restart Studio once so it publishes its actual port. Use `pausio mcp` (without `--studio-port`) for automatic discovery; explicit ports remain supported. For a custom Studio `--data-dir`, pass the same directory to `pausio mcp --data-dir`. On macOS the default private descriptor is `~/Library/Application Support/Pausio/Studio/service.json`. TunnelPulse can use this file as its optional discovery input while retaining the configured loopback path and identity marker. Existing tunnel profiles need a one-time removal of `--studio-port 8765` to opt in. Never expose the Studio HTTP port directly.
