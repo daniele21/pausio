@@ -115,3 +115,7 @@ or audio shared only with explicit consent; user approves final output.
 
 **Implementation:** See [SOCIAL_COMPOSITION_COMPONENTS.md](SOCIAL_COMPOSITION_COMPONENTS.md).
 This ADR defines direction only, not a shipped media-layer schema or renderer.
+
+## Local service discovery v1
+
+Studio atomically publishes `service.json` in its locked private session directory after binding, with only integer `version`, `pid`, and actual `port`. Graceful shutdown removes it before releasing the workspace lock; stale files are rejected using process liveness. `pausio mcp` resolves the selected workspace on each request; an explicit `--studio-port` remains fixed and `--data-dir` selects a non-default workspace. Missing/invalid discovery never falls back to another project or scans ports. No remote URL, credentials, project data, or tool-controlled file paths are accepted. HTTP stays on loopback with redirects disabled. The descriptor is a local coordination mechanism, not authentication.
