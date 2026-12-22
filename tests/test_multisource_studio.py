@@ -378,7 +378,7 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertEqual(self.req("POST","/api/library/grant-session",body,origin)[0],200)
             return {"scope":call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"],"variant":"angle-a"}
         video=self.root/"broll.mp4"; wav=self.root/"fx.wav"
-        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=lime:s=96x96:d=1:r=30","-c:v","libx264","-pix_fmt","yuv420p",str(video)],check=True)
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=96x96:d=1:r=30,drawbox=x=0:y=0:w=iw:h=ih:color=lime:t=fill:enable=gte(t\\,0.15)","-c:v","libx264","-pix_fmt","yuv420p",str(video)],check=True)
         subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","sine=frequency=880:duration=2","-c:a","pcm_s16le",str(wav)],check=True)
         scope=grant()
         def imp(file,role,**kw):
@@ -411,6 +411,7 @@ class MultiSourceHTTP(unittest.TestCase):
         output=next((self.lib/"assemblies"/"shoot"/"angle-a").glob("preview-*.mp4"))
         def pixel(at):
             return subprocess.check_output(["ffmpeg","-v","error","-ss",str(at),"-i",str(output),"-vf","crop=2:2:268:478,scale=1:1,format=rgb24","-frames:v","1","-f","rawvideo","-"])
+        self.assertGreater(pixel(.57)[1],pixel(.57)[2]+80)  # .2s source offset skips blue opening
         self.assertGreater(pixel(.8)[1],pixel(.8)[0]+80)
         self.assertGreater(pixel(.2)[0],pixel(.2)[1]+80)
         self.assertGreater(pixel(1.15)[0],150)
@@ -428,8 +429,12 @@ class MultiSourceHTTP(unittest.TestCase):
         proposal=call_tool("pausio_get_montage_job",scope,client)["job"]["face_proposal"]
         self.assertEqual(proposal["command"]["payload"]["effect"]["anchor_x_pct"],70)
         self.assertFalse(self.state()["project"]["video_fx"])
+        # Edit the same asset via UI, then inspect the MCP projection and undo.
+        pip={**broll,"full_frame":False,"width_pct":30}
+        p=self.command(p,"video.overlay.update",{"video":pip})["project"]
+        self.assertEqual(call_tool("pausio_get_montage",scope,client)["video_overlays"],[pip])
         p=self.command(p,"video.overlay.remove",{"video_id":broll["id"]})["project"]
-        self.assertEqual(self.command(p,"history.undo",{})["project"]["video_overlays"],[broll])
+        self.assertEqual(self.command(p,"history.undo",{})["project"]["video_overlays"],[pip])
 
     def test_scoped_montage_proposal_atomic_parity(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool

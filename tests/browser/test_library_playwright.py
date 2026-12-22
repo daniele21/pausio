@@ -68,6 +68,11 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     row.get_by_role("button",name="Salva testo").click()
                     wait_until(page,"() => document.querySelector('.library-caption-row input').value==='Testo revisionato' && !document.querySelector('#montage-caption-generate').disabled")
                     page.locator("#montage-fx > summary").click()
+                    with patch("pausio.face_reframe.propose_face_anchor",return_value={"status":"skip","reason":"no_stable_unique_face"}):
+                        page.locator("#montage-face-suggest").click()
+                        page.locator("#montage-face-review").wait_for(state="visible",timeout=20000)
+                    self.assertTrue(page.locator("#montage-face-apply").is_hidden())
+                    self.assertIn("0 movimenti",page.locator("#montage-fx-count").text_content())
                     page.locator("#montage-motion-save").click()
                     wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 movimenti') && !document.querySelector('#montage-dip-save').disabled")
                     page.locator("#montage-dip-save").click()
