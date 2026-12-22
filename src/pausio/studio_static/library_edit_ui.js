@@ -131,8 +131,36 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
     const transition={id:dipId||crypto.randomUUID().replaceAll('-',''),left_segment_id:project.clips[i].clip_id,right_segment_id:project.clips[i+1].clip_id,kind:'dip_black',duration_ms:Number(d('duration').value)};
     command('video.transition.'+(dipId?'update':'add'),{transition});
   });
+  let automatic=null, autoSelected=new Set(), autoScope='';
+  $('montage-auto-suggest').addEventListener('click',()=>perform(async()=>{
+    automatic=await post('suggest-visual-fx',{...scope(),revision:project.revision,preset:$('montage-auto-preset').value});
+    autoScope=JSON.stringify(scope());
+    autoSelected=new Set(automatic.candidates.map((_,i)=>i));
+  }));
+  $('montage-auto-apply').addEventListener('click',()=>perform(async()=>{
+    if(!automatic||automatic.base_revision!==project.revision||autoScope!==JSON.stringify(scope()))throw new Error('Suggerimenti non aggiornati.');
+    const commands=automatic.candidates.filter((_,i)=>autoSelected.has(i)).map(c=>c.command);
+    if(!commands.length)return;
+    await post('command-batch',{...scope(),revision:project.revision,commands});
+    automatic=null;autoSelected.clear();
+  },'Movimenti selezionati applicati.'));
+  function drawAuto(){
+    $('montage-auto-preset').disabled=$('montage-auto-suggest').disabled=busy||!project?.clips.length;
+    const valid=automatic&&automatic.base_revision===project?.revision&&autoScope===JSON.stringify(scope());
+    $('montage-auto-review').hidden=!valid;
+    if(!valid)return;
+    const list=$('montage-auto-list');list.replaceChildren();
+    $('montage-auto-summary').textContent=automatic.candidates.length?'Suggerimenti basati sui tagli e sui confini dei sottotitoli. Nessun movimento è ancora applicato.':'Nessun movimento consigliato con questo ritmo.';
+    automatic.candidates.forEach((c,i)=>{
+      const label=element('label','library-check'), check=element('input');check.type='checkbox';check.checked=autoSelected.has(i);check.disabled=busy;
+      check.addEventListener('change',()=>{if(check.checked)autoSelected.add(i);else autoSelected.delete(i);$('montage-auto-apply').disabled=busy||!autoSelected.size;});
+      const fx=c.command.payload.effect;
+      label.append(check,document.createTextNode(' '+seconds(c.output_time_ms)+' s · '+fx.kind+' · '+fx.end_scale_pct+'% · '+(c.evidence==='montage_cut_boundary'?'taglio':'confine sottotitolo')));list.append(label);
+    });
+    $('montage-auto-apply').disabled=busy||!autoSelected.size;
+  }
   function drawFx(){
-    $('montage-fx').hidden=!project?.clips.length;
+    $('montage-fx').hidden=!project?.clips.length;drawAuto();
     const motion=project?.video_fx||[], dips=project?.video_transitions||[], clips=project?.clips||[];
     $('montage-fx-count').textContent=motion.length+' movimenti · '+dips.length+' transizioni';
     const newScope=JSON.stringify(scope());

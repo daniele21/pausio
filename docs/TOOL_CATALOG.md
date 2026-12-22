@@ -210,3 +210,11 @@ Quando cambia l'API MCP, aggiornare contemporaneamente **mcp_tool_catalog.py**, 
 proxy, montaggi e anteprima/export. I comandi `clip.add/trim/move/remove` e
 `timeline.approve` sono operativi nella UI v11; non sono esposti via MCP in
 questa versione. Il catalogo MCP esistente resta limitato all'editor v10.
+
+## Multi-take authoring (v11 development)
+
+The normative Studio/MCP capability matrix, exact argument shapes, review
+workflow, explicit human-only actions, and unsupported features are in
+[UI_MCP_PARITY.md](UI_MCP_PARITY.md). The single-source commands above
+continue to address v10. Always discover actual client tools and current
+variant grant; do not assume all catalog entries are present in a live tunnel.

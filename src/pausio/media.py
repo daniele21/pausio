@@ -282,7 +282,7 @@ def render(
                 or any(s.end_ms-s.start_ms < 100 for s in segments)
                 or any(type(a) is not bool for _, a in clip_sources)
                 or any(not p.is_file() or p.is_symlink() or p.resolve() == output.resolve() for p, _ in clip_sources)
-                or any((audio_fx, audio_mix, graphic_overlays, scene_templates, image_overlays))):
+                or any((audio_fx, audio_mix, graphic_overlays, image_overlays))):
             raise MediaError("Invalid multi-source render or unsupported v11 effects.")
         has_audio = any(audio for _, audio in clip_sources)
     elif multi_audio is not None or clip_gains is not None or audio_report is not None:

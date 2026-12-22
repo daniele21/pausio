@@ -72,6 +72,31 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 movimenti') && !document.querySelector('#montage-dip-save').disabled")
                     page.locator("#montage-dip-save").click()
                     wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 transizioni') && !document.querySelector('#preview').disabled")
+                    # A real client stages edits; the project changes only after the actual UI button.
+                    from pausio.local_mcp import StudioClient, call_tool
+                    client=StudioClient(server.server_port)
+                    page.locator("#montage-agent-grant").click()
+                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('Accesso attivo')")
+                    grant=call_tool("pausio_list_sessions",{},client)["sessions"][0]
+                    params={"scope":grant["scope"],"variant":"angle-a"}
+                    state=call_tool("pausio_get_montage",params,client)
+                    # Stage a camera-independent overlay using the shared catalog.
+                    fmt=next(t for t in call_tool("pausio_get_scene_templates",{},client)["templates"] if t["id"]=="floating_insight")
+                    scene={"id":"9"*32,"template":fmt["id"],"start_ms":100,"duration_ms":1000,"accent":"mint",
+                           "content":{f["key"]:f["default"] for f in fmt["fields"]}}
+                    commands=[{"type":"scene.template.add","payload":{"scene":scene}},
+                              {"type":"clip.audio.gain","payload":{"clip_id":state["clips"][0]["clip_id"],"gain_db":-2}}]
+                    call_tool("pausio_stage_montage_edits",{**params,"revision":state["revision"],"commands":commands},client)
+                    page.locator("#agent-proposal").wait_for(state="visible",timeout=20000)
+                    self.assertFalse(call_tool("pausio_get_montage",params,client)["scene_templates"])
+                    page.once("dialog",lambda d:d.accept())
+                    page.locator("#agent-proposal-apply").click()
+                    wait_until(page,"() => document.querySelector('#agent-proposal').hidden && document.querySelector('#montage-scene-count').textContent.includes('1 scene') && !document.querySelector('#preview').disabled")
+                    scene_state=call_tool("pausio_get_montage",params,client)
+                    self.assertEqual(scene_state["scene_templates"],[scene])
+                    self.assertEqual(scene_state["clips"][0]["gain_db"],-2)
+                    page.locator("#montage-scenes > summary").click()
+                    self.assertTrue(page.get_by_role("button",name="Rimuovi scena").is_visible())
                     page.locator("#preview").click()
                     wait_until(page,"() => !document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
                     self.assertTrue(page.locator("#export").is_disabled())

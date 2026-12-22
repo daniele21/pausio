@@ -308,3 +308,14 @@ These use typed history and the same FFmpeg preview/export engine alongside
 clip gain/mastering. See the [parity workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#parity-increment--ai-natural-subtitles-and-motion-in-montaggio).
 Imported audio FX/music, overlays and multi-take MCP edits are not yet
 ported; the single-take editor remains supported.
+
+### AI-native multi-take authoring (development)
+
+From Montaggio, authorize proposals for the selected variant. An external
+MCP client can read the scoped timeline, stage typed edit batches, analyze
+pauses, prepare transcripts, suggest motion, add editorial scenes and render
+a local review preview. The creator reviews and applies each batch; final
+approval/export stay in Studio. Separate per-revision switches authorize real
+preview JPEG/WAV samples. See the [UI/MCP parity matrix](docs/UI_MCP_PARITY.md)
+for exact tool contracts, permissions and remaining gaps. This does not yet
+port v10 imported audio/PIP/legacy graphic overlays to multi-take.

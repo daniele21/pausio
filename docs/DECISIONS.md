@@ -266,3 +266,15 @@ silently deleting visual FX. All preview sizes and final export use the
 same FFmpeg compiler with output captions after per-clip motion.
 No new remote scope, model or media upload is introduced. Assets, automated
 FX and scoped multi-take mutation parity remain separate increments.
+
+## ADR — AI-native multi-take authoring and review (implemented increment)
+
+Every new editor capability is designed for both clients. v11 multi-take
+MCP uses a temporary take+variant grant, explicit allowlist, optimistic revision
+and one bounded staged candidate. Human Studio action accepts an atomic batch;
+final approval and export are separate. Existing v10 tools stay compatible.
+The same SessionStudio candidate builder handles UI and MCP edits. Independent
+revision-bound preview JPEG/WAV sharing closes the feedback loop without
+granting arbitrary file reads. Scene templates use the existing shared
+FFmpeg/libass compiler, and movement suggestions use cut/caption evidence,
+not a new model API. See [UI/MCP capability matrix](UI_MCP_PARITY.md).

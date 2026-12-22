@@ -149,3 +149,13 @@ Limits per grant are 60 calls and four preparation attempts per minute. Revocati
 See [TunnelPulse in macOS Micro-Tools](https://github.com/daniele21/macos-microtools/pull/57) to start and stop the
 existing official named tunnel profile and monitor local readiness and
 control-plane polling. Studio and its scoped sharing controls remain separate.
+
+## Multi-take /library: scoped AI director
+
+Use `pausio_list_sessions`, `pausio_get_montage`,
+`pausio_stage_montage_edits` and the montage preview observation tools
+instead of the single-source endpoints. The variant editing grant is separate
+from ordinary take analysis permission. The creator applies the draft batch
+in Studio and exports separately. See [current multi-take capability matrix and
+exact operation sequence](UI_MCP_PARITY.md); it distinguishes tested local
+stdio transport from actual chat-client integration.

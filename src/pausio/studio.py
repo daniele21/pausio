@@ -62,6 +62,7 @@ ASSETS = {
     "/library": ("library.html", "text/html; charset=utf-8"),
     "/library.css": ("library.css", "text/css; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript; charset=utf-8"),
+    "/library_scene_ui.js": ("library_scene_ui.js", "text/javascript; charset=utf-8"),
     "/library_edit_ui.js": ("library_edit_ui.js", "text/javascript; charset=utf-8"),
     "/library_evidence_ui.js": ("library_evidence_ui.js", "text/javascript; charset=utf-8"),
     "/library_audio_ui.js": ("library_audio_ui.js", "text/javascript; charset=utf-8"),
@@ -1339,7 +1340,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 return
             elif action in ("resume-batch", "cancel-batch", "discard-batch"):
                 result = service.batch_action(action, self._read_json())
-            elif action in ("grant-session", "revoke-session", "session-tools"):
+            elif action in ("grant-session", "revoke-session", "session-tools", "apply-agent-proposal", "discard-agent-proposal", "share-montage-preview"):
                 body = self._read_json()
                 with service.lock:
                     if action == "session-tools":
@@ -1348,6 +1349,13 @@ class StudioHandler(BaseHTTPRequestHandler):
                         raise LibraryError("Consenso richiesto direttamente da Studio.")
                     elif action == "grant-session":
                         result = service.access.grant(service, body)
+                    elif action == "share-montage-preview":
+                        if not service.access.summary().get("edit"):
+                            raise LibraryError("Autorizza prima il montaggio.")
+                        result = service.access.montage.share(service.access, service, body)
+                    elif action in ("apply-agent-proposal", "discard-agent-proposal"):
+                        result = service.access.montage.review(service.access, service, body,
+                                                               apply=action == "apply-agent-proposal")
                     else:
                         service._keys(body, ())
                         result = service.access.revoke()
@@ -1368,7 +1376,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = service.discard_pack(self._read_json())
             elif action in {"proposal-validate", "proposal-apply"}:
                 result = service.proposal(self._read_json(), apply=action == "proposal-apply")
-            elif action in {"create", "variant", "command", "import-project", "clear-proxies"}:
+            elif action == "suggest-visual-fx":
+                result = service.suggest_visual_fx(self._read_json())
+            elif action in {"create", "variant", "command", "command-batch", "import-project", "clear-proxies"}:
                 result = service.mutate(action, self._read_json())
             else:
                 self._failed(404, "Endpoint libreria non trovato.")

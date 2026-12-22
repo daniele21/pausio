@@ -6,6 +6,7 @@ import uuid
 from . import library_jobs
 from .local_asr import DEFAULT_ASR_MODEL
 from .media_library import LibraryError
+from .montage_access import MontageAccess, MONTAGE_OPERATIONS
 
 
 class SessionAccess:
@@ -13,14 +14,29 @@ class SessionAccess:
         self.scope = None
         self.reads = deque()
         self.starts = deque()
+        self.stages = deque()
+        self.montage = MontageAccess()
 
     def grant(self, studio, body):
-        studio._keys(body, ("session", "assets", "text", "prepare"))
+        extended = isinstance(body, dict) and ("variant" in body or "edit" in body)
+        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit") if extended else
+                     ("session", "assets", "text", "prepare"))
+        if extended and (type(body["edit"]) is not bool or not body["edit"]):
+            raise LibraryError("Consenso di montaggio non valido.")
         if studio.closed or not isinstance(body["session"], str) or any(
                 type(body[k]) is not bool for k in ("text", "prepare")):
             raise LibraryError("Consenso non valido.")
         with studio.library() as lib:
             studio._assets(lib, body["session"], body["assets"])
+            if extended:
+                tape = studio._tape(lib, body["session"], body["variant"])
+                selected = set(body["assets"])
+                if any(c["source"]["sha256"] not in selected for c in tape.view.clips) or any(
+                        c["sha256"] not in selected for c in tape.view.source_captions):
+                    raise LibraryError("Includi tutti i take del montaggio e dei sottotitoli.")
+        self.montage.clear()
+        self.edit = extended
+        self.variant = body.get("variant")
         self.assets = frozenset(body["assets"])
         self.session = body["session"]
         self.text = body["text"]
@@ -29,10 +45,12 @@ class SessionAccess:
         self.until = time.monotonic() + 900
         self.reads.clear()
         self.starts.clear()
+        self.stages.clear()
         return self.summary()
 
     def revoke(self):
         self.scope = None
+        self.montage.clear()
         return {"active": False}
 
     def summary(self):
@@ -40,7 +58,8 @@ class SessionAccess:
         if not self.scope or now >= self.until:
             return self.revoke()
         return {"active": True, "session": self.session, "count": len(self.assets),
-                "text": self.text, "prepare": self.prepare, "seconds": int(self.until-now)}
+                "text": self.text, "prepare": self.prepare, "seconds": int(self.until-now),
+                **({"edit": True, "variant": self.variant} if self.edit else {})}
 
     @staticmethod
     def limit(queue, count):
@@ -68,13 +87,17 @@ class SessionAccess:
         if not self.scope or not isinstance(args, dict) or args.get("scope") != self.scope:
             raise LibraryError("Autorizza i take in Studio.")
         self.limit(self.reads, 60)
+        if op in MONTAGE_OPERATIONS:
+            return self.montage.handle(self, studio, op, args)
         if op == "pausio_list_takes":
             studio._keys(args, ("scope",))
             with studio.library() as lib:
                 takes = [{"asset_id": t["asset_id"], "duration_ms": t["metadata"]["duration_ms"],
                           "has_audio": t["metadata"]["has_audio"],
                           "ready": sorted({d["kind"] for d in t["derived"] if d["present"]
-                                           and d["kind"] in ("proxy", "audio-qc", "transcript")})}
+                                           and d["kind"] in ("proxy", "audio-qc", "transcript")}),
+                          **({"transcript_caches": [d["cache_key"] for d in t["derived"]
+                              if d["present"] and d["kind"] == "transcript"]} if self.text else {})}
                          for t in lib.list_media(self.session) if t["asset_id"] in self.assets]
             job = None
             if studio.job_scope == self.scope:
@@ -91,9 +114,16 @@ class SessionAccess:
             return {k: take[k] for k in ("asset_id", "duration_ms", "has_audio", "audio_qc", "transcript")}
         if not self.prepare:
             raise LibraryError("Preparazione non autorizzata.")
-        if op == "pausio_prepare_takes":
-            studio._keys(args, ("scope", "assets", "kind"))
-            kind = args["kind"]
+        if op in ("pausio_prepare_takes","pausio_prepare_take_proxies","pausio_prepare_take_transcripts"):
+            if op == "pausio_prepare_takes":
+                studio._keys(args, ("scope", "assets", "kind"))
+                kind = args["kind"]
+            elif op == "pausio_prepare_take_proxies":
+                studio._keys(args, ("scope", "assets", "profile"))
+                kind = "proxy"
+            else:
+                studio._keys(args, ("scope", "assets", "model", "language"))
+                kind = "transcript"
             if kind not in ("proxy", "audio-qc", "transcript") or not isinstance(args["assets"], list):
                 raise LibraryError("Preparazione non valida.")
             for asset in args["assets"]:
@@ -104,9 +134,9 @@ class SessionAccess:
                     raise LibraryError("Completa o elimina prima il lotto in Studio.")
             request = dict(session=self.session, assets=args["assets"], kind=kind)
             if kind == "proxy":
-                request.update(profile="360p")
+                request.update(profile=args.get("profile","360p"))
             if kind == "transcript":
-                request.update(model=DEFAULT_ASR_MODEL, language="it")
+                request.update(model=args.get("model",DEFAULT_ASR_MODEL), language=args.get("language","it"))
         elif op == "pausio_prepare_samples":
             studio._keys(args, ("scope", "windows", "frames", "audio"))
             if studio.pack or not isinstance(args["windows"], list):

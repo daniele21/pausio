@@ -24,6 +24,8 @@ from pausio.library_sharing import PackSharing
 from pausio.domain import Interval
 from pausio.captions import CAPTION_STYLES, propose_captions
 from pausio.planner import AI_NATURAL, propose_segments
+from pausio.scene_templates import catalog as scene_template_catalog
+from pausio.visual_fx_auto import propose_montage_visual_fx
 from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_windows
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, probe, render
@@ -123,7 +125,8 @@ class SessionStudio:
         with self.library() as lib:
             with self.lock:
                 access = self.access.summary()
-            result = {"mcp_access": access, "sessions": lib.list_sessions(), "takes": [], "variants": [], "project": None,
+                pending_proposal = self.access.montage.public(session, variant)
+            result = {"mcp_access": access, "agent_proposal": pending_proposal, "sessions": lib.list_sessions(), "takes": [], "variants": [], "project": None,
                       "max_asset_bytes": lib.max_asset_bytes, "job": dict(self.job),
                       "evidence_pack": self.pack_summary(session)}
             if session:
@@ -144,6 +147,10 @@ class SessionStudio:
                                          "caption_count": len(multi_output_captions(tape)),
                                          "video_fx": list(tape.view.video_fx),
                                          "video_transitions": list(tape.view.video_transitions),
+                                         "scene_templates": list(tape.view.scene_templates),
+                                         "scene_catalog": scene_template_catalog(),
+                                         "sharing": self.access.montage.share_state(tape) if access.get("edit") and
+                                                    access.get("session")==session and access.get("variant")==variant else {"frames":False,"audio":False},
                                          "preview_audio": self._audio_report(lib, session, variant, tape, "preview"),
                                          "export_audio": self._audio_report(lib, session, variant, tape, "export"),
                                          "review_ready": self._ready(lib, session, variant, tape, "review"),
@@ -247,8 +254,9 @@ class SessionStudio:
                                        json.dumps(ProjectTape(MULTI_SOURCE_MEDIA).as_dict())))
                     except sqlite3.IntegrityError as exc:
                         raise LibraryError("Variante già esistente.") from exc
-            elif action in {"command", "import-project"}:
+            elif action in {"command", "command-batch", "import-project"}:
                 self._keys(body, ("session", "variant", "revision", "type", "payload") if action == "command" else
+                           ("session", "variant", "revision", "commands") if action == "command-batch" else
                            ("session", "variant", "revision", "document"))
                 session, variant = body["session"], body["variant"]
                 with lib._write():
@@ -264,23 +272,16 @@ class SessionStudio:
                         # an imported approval cannot trigger an export by itself.
                         tape = ProjectTape(imported.media, imported.commands, history_cursor=imported.history_cursor,
                                            revision=max(tape.revision + 1, imported.revision))
+                    elif action == "command-batch":
+                        commands = body["commands"]
+                        if (not isinstance(commands,list) or not 1<=len(commands)<=18 or
+                                any(not isinstance(cmd,dict) or cmd.get("type")!="video.transform.add" for cmd in commands)):
+                            raise LibraryError("Seleziona fino a 18 proposte di movimento.")
+                        for cmd in commands:
+                            self._keys(cmd, ("type","payload"))
+                            tape = self.edit_tape(lib, session, tape, cmd["type"], cmd["payload"])
                     else:
-                        kind, payload = body["type"], body["payload"]
-                        if kind in ("history.undo", "history.redo"):
-                            self._keys(payload, ())
-                            tape = tape.undo() if kind == "history.undo" else tape.redo()
-                        elif kind == "caption.sources.generate":
-                            payload = self._caption_payload(lib, session, tape, payload)
-                            tape = tape.append("caption.sources.set", payload)
-                        elif isinstance(kind, str) and kind in MULTI_TYPES - {"clip.replace"}:
-                            if kind == "clip.add":
-                                self._keys(payload, ("asset_id", "start_ms", "end_ms"))
-                                payload = {"clip_id": uuid.uuid4().hex, "source": self._source(lib, session, payload["asset_id"]),
-                                           "start_ms": payload["start_ms"], "end_ms": payload["end_ms"]}
-                            tape = tape.append(kind, payload)
-                        else:
-                            raise LibraryError("Comando multi-sorgente non valido.")
-                        self._check_sources(lib, session, tape)
+                        tape = self.edit_tape(lib, session, tape, body["type"], body["payload"])
                     self._save(lib, session, variant, tape)
             elif action == "clear-proxies":
                 self._keys(body, ("confirm",))
@@ -288,6 +289,41 @@ class SessionStudio:
             else:
                 raise LibraryError("Operazione sconosciuta.")
         return self.state(body.get("session"), body.get("variant"))
+
+    def suggest_visual_fx(self, body):
+        self._keys(body, ("session","variant","revision","preset"))
+        with self.library() as lib:
+            tape = self._tape(lib, body["session"], body["variant"])
+            if type(body["revision"]) is not int or body["revision"] != tape.revision:
+                raise LibraryError("Versione non aggiornata; ricarica il montaggio.")
+            return propose_montage_visual_fx(tape, body["preset"])
+
+    def edit_tape(self, lib, session, tape, kind, payload):
+        """One UI/agent candidate builder; caller owns transaction and revision check."""
+        if kind in ("history.undo", "history.redo"):
+            self._keys(payload, ())
+            tape = tape.undo() if kind == "history.undo" else tape.redo()
+        elif kind == "caption.sources.generate":
+            tape = tape.append("caption.sources.set", self._caption_payload(lib, session, tape, payload))
+        elif isinstance(kind, str) and kind in MULTI_TYPES:
+            def resolve_clip(row):
+                keys = ("asset_id", "start_ms", "end_ms")
+                self._keys(row, (*keys, "clip_id") if isinstance(row, dict) and "clip_id" in row else keys)
+                return {"clip_id": row.get("clip_id", uuid.uuid4().hex),
+                        "source": self._source(lib, session, row["asset_id"]),
+                        "start_ms": row["start_ms"], "end_ms": row["end_ms"]}
+            if kind == "clip.add":
+                payload = resolve_clip(payload)
+            elif kind == "clip.replace":
+                self._keys(payload, ("clips",))
+                if not isinstance(payload["clips"], list) or not 1 <= len(payload["clips"]) <= MAX_MULTI_CLIPS:
+                    raise LibraryError("Proposta: da 1 a 24 clip.")
+                payload = {"clips": [resolve_clip(c) for c in payload["clips"]]}
+            tape = tape.append(kind, payload)
+        else:
+            raise LibraryError("Comando multi-sorgente non valido.")
+        self._check_sources(lib, session, tape)
+        return tape
 
     def _caption_payload(self, lib, session, tape, body):
         """Generate draft edit cues, not raw ASR; cache choices are explicit."""
@@ -452,15 +488,7 @@ class SessionStudio:
             tape = self._tape(lib, session, variant)
             if type(body["expected_revision"]) is not int or body["expected_revision"] != tape.revision:
                 raise LibraryError("Versione non aggiornata; riesporta il dossier.")
-            clips = body["clips"]
-            if not isinstance(clips, list) or not 1 <= len(clips) <= MAX_MULTI_CLIPS:
-                raise LibraryError("Proposta: da 1 a 24 clip.")
-            additions = []
-            for clip in clips:
-                self._keys(clip, ("asset_id", "start_ms", "end_ms"))
-                additions.append({"clip_id": uuid.uuid4().hex, "source": self._source(lib, session, clip["asset_id"]),
-                                  "start_ms": clip["start_ms"], "end_ms": clip["end_ms"]})
-            proposed = tape.append("clip.replace", {"clips": additions})
+            proposed = self.edit_tape(lib, session, tape, "clip.replace", {"clips": body["clips"]})
             self._check_sources(lib, session, proposed, verify=apply)
             if apply:
                 self._save(lib, session, variant, proposed)
@@ -681,7 +709,7 @@ class SessionStudio:
                                    clip_gains=tuple(c.get("gain_db", 0) for c in clips), audio_report=report,
                                    captions=multi_output_captions(tape), caption_style=tape.view.caption_style,
                                    caption_config=tape.view.caption_config, video_fx=motion,
-                                   video_transitions=transitions)
+                                   video_transitions=transitions, scene_templates=list(tape.view.scene_templates))
                             if kind == "review" and staged.stat().st_size > 64*1024**2:
                                 raise LibraryError("Copia di revisione oltre 64 MiB.")
                             info = probe(staged)

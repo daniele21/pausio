@@ -18,7 +18,7 @@ import urllib.request
 from urllib.parse import quote, urlencode
 from typing import Any, TextIO
 
-from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, TOOLS, capabilities_report,
+from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, MONTAGE_TOOLS, TOOLS, capabilities_report,
                                       project_projection)
 from pausio.scene_templates import catalog as scene_template_catalog
 from pausio.mcp_observation import VisualContextError, observe, mcp_image_result
@@ -77,7 +77,9 @@ class StudioClient:
             headers.update({"Content-Type": "application/json", "X-Pausio-Client": "studio"})
         req = urllib.request.Request(self._base + path, data=data, headers=headers, method=method)
         try:
-            with self._opener.open(req, timeout=15) as resp:
+            timeout = 35 if path == "/api/library/session-tools" and payload and payload.get("operation") in (
+                "pausio_get_montage_frame","pausio_get_montage_audio") else 15
+            with self._opener.open(req, timeout=timeout) as resp:
                 raw = resp.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:
             # Only bounded, known Studio validation error messages are returned.
@@ -205,7 +207,7 @@ class StudioClient:
 def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
     if not isinstance(arguments, dict):
         raise MCPToolError("Tool arguments must be an object")
-    for tool in SESSION_TOOLS:
+    for tool in [*SESSION_TOOLS, *MONTAGE_TOOLS]:
         if name == tool["name"]:
             if set(arguments) != set(tool["inputSchema"]["properties"]):
                 raise MCPToolError("Invalid session arguments")
@@ -363,10 +365,10 @@ def response_for(message: Any, studio: StudioClient) -> dict | None:
             if name == "pausio_read_shared_sample":
                 output = mcp_image_result(result) if args["kind"]=="frames" else mcp_audio_result(result)
                 return {"jsonrpc":"2.0","id":ident,"result":output}
-            if name == "pausio_get_visual_context":
+            if name in ("pausio_get_visual_context", "pausio_get_montage_frame"):
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_image_result(result)}
-            if name == "pausio_get_audio_context":
+            if name in ("pausio_get_audio_context", "pausio_get_montage_audio"):
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_audio_result(result)}
             return {"jsonrpc": "2.0", "id": ident, "result": {

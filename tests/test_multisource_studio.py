@@ -97,6 +97,28 @@ class MultiSourceCommands(unittest.TestCase):
         with self.assertRaises(ProjectFormatError):
             p.append("caption.retime",{"caption_id":"a"*32,"start_ms":300,"end_ms":3500})
 
+    def test_visual_fx_suggestions_multi_source_deterministic(self):
+        from pausio.visual_fx_auto import propose_montage_visual_fx
+        a={"sha256":"a"*64,"filename":"a.mp4","duration_ms":10000,"has_audio":True}
+        b={**a,"sha256":"b"*64}
+        p=ProjectTape(MULTI_SOURCE_MEDIA)
+        for source,i,start,end in [(a,"1",4000,9000),(b,"2",0,5000),(a,"3",0,4000)]:
+            p=p.append("clip.add",{"clip_id":i*32,"source":source,"start_ms":start,"end_ms":end})
+        result=propose_montage_visual_fx(p,"dinamico")
+        self.assertEqual(result,propose_montage_visual_fx(p,"dinamico"))
+        self.assertEqual(result["base_revision"],p.revision)
+        self.assertFalse(p.view.video_fx)
+        self.assertTrue(result["candidates"])
+        q=p
+        for c in result["candidates"]:
+            fx=c["command"]["payload"]["effect"]
+            target=next(c for c in p.view.clips if c["clip_id"]==fx["segment_id"])
+            self.assertLessEqual(target["start_ms"],fx["start_ms"])
+            self.assertLessEqual(fx["end_ms"],target["end_ms"])
+            q=q.append(c["command"]["type"],c["command"]["payload"])
+        self.assertEqual(len(q.view.video_fx),len(result["candidates"]))
+        self.assertFalse(propose_montage_visual_fx(q,"dinamico")["candidates"])
+
     def test_audio_events_and_history(self):
         a={"sha256":"a"*64,"filename":"a.mp4","duration_ms":2000,"has_audio":True}
         silent={**a,"sha256":"b"*64,"has_audio":False}
@@ -237,6 +259,130 @@ class MultiSourceHTTP(unittest.TestCase):
         p=self.command(p,"timeline.approve",{})["project"]
         self.post("job",{"kind":"export","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
         self.assertTrue(self.wait_job()["project"]["export_ready"])
+
+    def test_montage_scene_renderer_and_history(self):
+        from pausio.media import ffmpeg_has_filter
+        from pausio.scene_templates import catalog
+        if not ffmpeg_has_filter("ass"): self.skipTest("libass unavailable")
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        p=self.state()["project"]
+        for asset in (a,b):
+            p=self.command(p,"clip.add",{"asset_id":asset,"start_ms":0,"end_ms":1000})["project"]
+        fmt=next(t for t in catalog() if t["id"]=="floating_insight")
+        scene={"id":"c"*32,"template":fmt["id"],"start_ms":500,"duration_ms":1000,"accent":"mint",
+               "content":{f["key"]:f["default"] for f in fmt["fields"]}}
+        p=self.command(p,"scene.template.add",{"scene":scene})["project"]
+        self.assertEqual(p["scene_templates"],[scene])
+        self.command(p,"scene.template.add",{"scene":{**scene,"id":"b"*32}},400)
+        self.command(p,"clip.remove",{"clip_id":p["clips"][1]["clip_id"]},400)
+        p=self.command(p,"history.undo",{})["project"];self.assertFalse(p["scene_templates"])
+        p=self.command(p,"history.redo",{})["project"];self.assertEqual(p["scene_templates"],[scene])
+        self.post("job",{"kind":"review","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+        state=self.wait_job();self.assertTrue(state["project"]["review_ready"])
+        service=self.server.library_studio
+        with MediaLibrary(self.lib) as lib:
+            tape=service._tape(lib,"shoot","angle-a")
+            self.assertEqual(ProjectTape.from_dict(tape.as_dict()).view,tape.view)
+            path=service._artifact(lib,"shoot","angle-a",tape,"review")
+        # At time 0.8 the real ASS composition should differ from the original red frame.
+        def frame(at):
+            return subprocess.check_output(["ffmpeg","-v","error","-ss",str(at),"-i",str(path),"-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-"],timeout=20)
+        before,during=frame(.2),frame(.8)
+        self.assertEqual(len(before),360*640*3)
+        self.assertGreater(sum(x!=y for x,y in zip(before,during)),3000)
+
+    def test_scoped_montage_proposal_atomic_parity(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        from pausio.montage_access import MONTAGE_EDIT_TYPES
+        from pausio.project_commands import MULTI_TYPES
+        self.assertEqual(MONTAGE_EDIT_TYPES, (MULTI_TYPES - {"timeline.approve"}) |
+                         {"history.undo", "history.redo", "caption.sources.generate"})
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        self.post("variant", {"session":"shoot","variant":"angle-b"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        client=StudioClient(self.server.server_port)
+        origin={"Origin":"http://"+self.host}
+        def grant(**kw):
+            body=dict(session="shoot", assets=[a], text=False, prepare=True, variant="angle-a",edit=True)
+            self.assertEqual(self.req("POST","/api/library/grant-session",{**body,**kw},origin)[0],200)
+            return call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"]
+        scope=grant()
+        def call(name, **args):
+            return call_tool("pausio_"+name,dict(scope=scope,variant="angle-a",**args),client)
+        p=call("get_montage")
+        self.assertEqual(p["revision"],0)
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_montage",{"scope":scope,"variant":"angle-b"},client)
+        def stage(commands,revision=0):
+            return call("stage_montage_edits",revision=revision,commands=commands)
+        add={"type":"clip.add","payload":{"asset_id":a,"clip_id":"1"*32,"start_ms":0,"end_ms":1000}}
+        gain={"type":"clip.audio.gain","payload":{"clip_id":"1"*32,"gain_db":-3}}
+        for commands in [[{**add,"payload":{**add["payload"],"asset_id":b}}],
+                         [add,{"type":"timeline.approve","payload":{}}],
+                         [add,{**gain,"payload":{"clip_id":"1"*32,"gain_db":900}}],
+                         [add,{"type":"caption.clear","payload":{}}]]:
+            with self.assertRaises(MCPToolError): stage(commands)
+            self.assertEqual(self.state()["project"]["revision"],0)
+            self.assertIsNone(self.state()["agent_proposal"])
+        pending=stage([add,gain])
+        self.assertFalse(pending["applied"])
+        self.assertEqual(self.state()["project"]["clips"],[])
+        self.assertEqual(len(self.state()["agent_proposal"]["commands"]),2)
+        with self.assertRaises(MCPToolError): stage([add])
+        review=dict(session="shoot",variant="angle-a",proposal_id=pending["proposal_id"])
+        self.assertNotEqual(self.req("POST","/api/library/apply-agent-proposal",review)[0],200)
+        self.assertEqual(self.req("POST","/api/library/apply-agent-proposal",review,origin)[0],200)
+        p=call("get_montage")
+        self.assertEqual(p["revision"],2)
+        self.assertEqual(p["clips"][0]["gain_db"],-3)
+        self.assertNotIn("filename",p["clips"][0]["source"])
+        self.assertFalse(p["approved"])
+        self.assertNotEqual(self.req("POST","/api/library/apply-agent-proposal",review,origin)[0],200)
+        with self.assertRaises(MCPToolError): stage([gain],0)
+        # Compare actual UI state and MCP read; draft is not final approval.
+        p_ui=self.state()["project"]
+        self.assertEqual(p["clips"][0]["clip_id"],p_ui["clips"][0]["clip_id"])
+        with self.assertRaises(MCPToolError):
+            call("prepare_montage_preview",revision=p["revision"],kind="export")
+        call("prepare_montage_preview",revision=p["revision"],kind="review")
+        self.assertTrue(self.wait_job()["project"]["review_ready"])
+        self.assertEqual(call("get_montage_job")["job"]["status"],"done")
+        # Exact edited preview, separate frame/audio consent and actual MCP content.
+        params={"scope":scope,"variant":"angle-a","revision":p["revision"]}
+        call("prepare_montage_preview",revision=p["revision"],kind="preview")
+        self.assertTrue(self.wait_job()["project"]["preview_ready"])
+        with self.assertRaises(MCPToolError):call("get_montage_frame",revision=p["revision"],at_ms=100)
+        share={"session":"shoot","variant":"angle-a","revision":p["revision"],"frames":True,"audio":False}
+        self.assertNotEqual(self.req("POST","/api/library/share-montage-preview",share)[0],200)
+        self.assertEqual(self.req("POST","/api/library/share-montage-preview",share,origin)[0],200)
+        from pausio.local_mcp import response_for
+        frame=response_for({"id":1,"method":"tools/call","params":{"name":"pausio_get_montage_frame","arguments":{**params,"at_ms":100}}},client)["result"]
+        self.assertFalse(frame["isError"])
+        self.assertEqual(frame["content"][-1]["type"],"image")
+        self.assertNotIn("frames",frame["structuredContent"])
+        with self.assertRaises(MCPToolError):call("get_montage_audio",revision=p["revision"],start_ms=0,duration_ms=500)
+        self.assertEqual(self.req("POST","/api/library/share-montage-preview",{**share,"audio":True},origin)[0],200)
+        audio=response_for({"id":2,"method":"tools/call","params":{"name":"pausio_get_montage_audio","arguments":{**params,"start_ms":0,"duration_ms":500}}},client)["result"]
+        self.assertFalse(audio["isError"])
+        self.assertEqual(audio["content"][-1]["type"],"audio")
+        self.assertNotIn("data_base64",audio["structuredContent"])
+        self.assertEqual(call("suggest_montage_visual_fx",revision=p["revision"],preset="naturale"),
+                         self.post("suggest-visual-fx",{"session":"shoot","variant":"angle-a","revision":p["revision"],"preset":"naturale"}))
+        pending=stage([gain],p["revision"])
+        # Another UI edit invalidates proposal instead of overwriting.
+        self.command(p_ui,"clip.audio.gain",{"clip_id":"1"*32,"gain_db":-2})
+        self.assertNotEqual(self.req("POST","/api/library/apply-agent-proposal",
+            {**review,"proposal_id":pending["proposal_id"]},origin)[0],200)
+        self.assertEqual(self.state()["project"]["clips"][0]["gain_db"],-2)
+        with self.assertRaises(MCPToolError):
+            call("get_montage_frame",revision=self.state()["project"]["revision"],at_ms=100)
+        pending=stage([gain],self.state()["project"]["revision"])
+        self.assertEqual(self.req("POST","/api/library/revoke-session",{},origin)[0],200)
+        self.assertIsNone(self.state()["agent_proposal"])
+        with self.assertRaises(MCPToolError): call("get_montage")
 
     def test_scoped_session_preparation(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool

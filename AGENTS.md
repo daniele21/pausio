@@ -37,6 +37,7 @@ Skills follow the [Agent Skills specification](https://agentskills.io/specificat
 | Test changes, CI, regression fixtures, benchmarks | `pausio-test-engineering` |
 | Privacy, dependencies, permissions, licenses, release | `pausio-security-release` |
 | Studio HTTP, MCP transport, gateway, traffic limits, DoS/DDoS, DNS rebinding | `pausio-network-abuse-defense` |
+| UI/MCP feature parity, agent-native editing and review loop | `pausio-ui-mcp-parity` |
 | MCP tools, authorization, chat agent permissions, prompt injection and private data | `pausio-mcp-trust-boundary` |
 | untrusted media import, codecs, archives, SVG, paths and upload validation | `pausio-input-media-defense` |
 | GitHub Actions, self-hosted transcription, workflow dispatch and runner secrets | `pausio-actions-runner-security` |
@@ -58,7 +59,7 @@ Skills follow the [Agent Skills specification](https://agentskills.io/specificat
 
 Use feature branches / PRs for substantive changes. Document architectural decisions in `docs/DECISIONS.md`. No raw video or transcripts in Git.
 
-## Agent-ready editing contract (planned direction)
+## Agent-ready editing contract (implemented incrementally)
 
 For any overlay, audio loudness, media-library, self-hosted runner or chat connector change, **read [docs/AGENTIC_EDITING_PLAN.md](docs/AGENTIC_EDITING_PLAN.md) before implementation**. ChatGPT and Claude Chat provide creative/editorial reasoning through users' existing chat subscriptions; Pausio provides read-only observations and validated editing tools, and MUST NOT silently add OpenAI/Anthropic API-key inference or an in-process semantic video agent. The same typed edits must work in UI, import/export and future MCP tools with identical renderer semantics.
 
@@ -102,6 +103,31 @@ When changing any video zoom/crop/keyframe, jump-cut transition, automatic visua
   Never silently display unverified source data as fact or fabricated mock
   as real screenshot. Follow `docs/EDITORIAL_MOTION_SYSTEM_V1.md` and
   `docs/EDITORIAL_PASSWORD_VIDEO_PLAN.md` for this creator's test scenario.
+
+## AI-native product contract (mandatory for all new work)
+
+Pausio is the deterministic editor operated by a creator and by an external
+AI director (ChatGPT/Claude) over MCP, not an ordinary editor with optional AI.
+Every feature MUST have a paired human and agent workflow from design through
+acceptance. Read [docs/UI_MCP_PARITY.md](docs/UI_MCP_PARITY.md) and
+`.agents/skills/pausio-ui-mcp-parity/SKILL.md` before editing UI/MCP, media
+rendering, commands, observations, assets or preparation jobs.
+
+- Maintain an explicit capability matrix for each editor version. A feature
+  is not done until UI, MCP, schema/reducer, renderer (when relevant), exact
+  permissions and executable tests agree. Document human-only safety gates and
+  any remaining gaps, never claim an untested chat integration is operational.
+- All authoring operations must share a deterministic application service.
+  Agent proposals are revision- and variant-bound, validated atomically, clearly
+  reviewed in Studio and never implicitly applied or finally approved.
+- Agent access is granted per selected take/variant, with explicit text,
+  preparation and editing scopes. Independently opt into sharing preview
+  frames/audio for the exact rendered revision; never share full source media.
+- An explicit agent edit allowlist and test must classify every v11 command.
+  Do not auto-expose future commands or permit the agent to grant itself
+  authorization, final approval, arbitrary paths or network access.
+- Every PR with a feature change must update the capability matrix, exact tool
+  shape, the UI/MCP end-to-end tests, and current limitations.
 
 ## Studio and MCP architecture rule
 

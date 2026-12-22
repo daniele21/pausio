@@ -200,3 +200,14 @@ which capabilities are available in the local client and which remain deferred.
 Tunnel utility integrated with PulseHub, shared appearance and standard login
 controls in [macOS Micro-Tools PR #57](https://github.com/daniele21/macos-microtools/pull/57).
 Pausio keeps the local Studio/MCP engine. Real account/host smoke test remains open.
+
+## AI-native parity gate (multi-take development)
+
+See [UI_MCP_PARITY.md](UI_MCP_PARITY.md) for implemented capabilities and
+intentional human-only operations. Scoped agent staging, visual FX proposals,
+editorial scenes and revision-bound preview feedback are implemented in the
+parity branch. Next missing v10 features are imported music/riser/effects and
+mixer, image PIP and reusable local asset placements, legacy source graphics,
+followed by real Mac + connected MCP client validation. Each feature must land
+with UI, MCP, canonical events, actual render tests and permission controls in
+one slice rather than deferring one interface.

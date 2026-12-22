@@ -35,7 +35,8 @@ MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "
                          "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
                          "caption.style", "caption.configure", "caption.clear",
                          "video.transform.add", "video.transform.update", "video.transform.remove",
-                         "video.transition.add", "video.transition.update", "video.transition.remove"})
+                         "video.transition.add", "video.transition.update", "video.transition.remove",
+                         "scene.template.add", "scene.template.update", "scene.template.remove"})
 PREVIOUS_VERSION = 9
 V8_VERSION = 8
 V7_VERSION = 7
@@ -431,6 +432,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     video_transitions: list[dict] = []
     caption_style = "social"
     caption_config = None
+    scene_templates: list[dict] = []
     for raw in commands:
         cmd = _object(raw, {"id", "type", "payload"}, "command")
         event = _id(cmd["id"], "command.id")
@@ -448,6 +450,30 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             continue
         if kind == "audio.master.configure":
             multi_audio = validate_multi_audio(payload)
+            approved = False
+            continue
+        if kind.startswith("scene.template."):
+            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            try:
+                if kind.endswith(".remove"):
+                    _object(payload, {"scene_id"}, kind)
+                    ident = _id(payload["scene_id"], "scene_id")
+                    if not any(row["id"] == ident for row in scene_templates):
+                        raise ProjectFormatError("Scena non trovata.")
+                    updated = [row for row in scene_templates if row["id"] != ident]
+                else:
+                    _object(payload, {"scene"}, kind)
+                    scene = validate_scene(payload["scene"], total)
+                    if kind.endswith(".add"):
+                        updated = [*scene_templates, scene]
+                    else:
+                        if not any(row["id"] == scene["id"] for row in scene_templates):
+                            raise ProjectFormatError("Scena non trovata.")
+                        updated = [scene if row["id"] == scene["id"] else row for row in scene_templates]
+                validate_scenes(updated, total)
+            except ValueError as exc:
+                raise ProjectFormatError(str(exc)) from exc
+            scene_templates = updated
             approved = False
             continue
         if kind.startswith("video."):
@@ -621,6 +647,10 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             total += end-start
         if total > MAX_MULTI_DURATION_MS:
             raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
+        try:
+            validate_scenes(scene_templates, total)
+        except ValueError as exc:
+            raise ProjectFormatError("Modifica prima le scene che uscirebbero dalla timeline.") from exc
         # A trim/move/split must not silently drop or re-anchor existing FX.
         segments = [{"id": c["clip_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]} for c in clips]
         duration = max((c["source"]["duration_ms"] for c in clips), default=0)
@@ -633,6 +663,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio,
                        caption_style=caption_style, caption_config=copy.deepcopy(caption_config),
                        video_fx=tuple(copy.deepcopy(video_fx)), video_transitions=tuple(copy.deepcopy(video_transitions)),
+                       scene_templates=tuple(copy.deepcopy(scene_templates)),
                        source_captions=tuple({"sha256": sha, "cues": copy.deepcopy(cues)}
                                              for sha, cues in source_captions.items()))
 

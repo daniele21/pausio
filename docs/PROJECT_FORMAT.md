@@ -288,3 +288,12 @@ All accepted edits are revisioned/undoable, invalidate approval and
 render artifacts, and require a new explicit final approval. Portable
 project imports validate the entire redo tail. None of these operations
 adds new MCP mutation permissions for multi-take projects.
+
+### v11 editorial scene events
+
+`scene.template.add/update/remove` now reuse the complete v10 catalog and
+strict scene schema on the edited-output clock. A scene stays at its explicit
+output position across reordering; any trim that would extend a scene outside
+the montage is rejected. All edits invalidate approval. The same typed event
+compiles in preview, review and final MP4. The volatile MCP staged candidate,
+grant and preview-sharing permissions are not serialized into the project.
