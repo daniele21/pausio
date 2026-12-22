@@ -15,16 +15,51 @@
 </header>
 <main class="library-main">
   <div class="library-heading">
-    <div><h1>Sessioni di registrazione</h1><p class="muted">Organizza i take, scegli le clip e crea più montaggi dagli stessi originali.</p></div>
+    <div><h1>I tuoi video</h1><p class="muted">Importa, confronta le registrazioni e crea il montaggio.</p></div>
     <span class="private-indicator"><span class="private-dot"></span> Elaborazione locale</span>
   </div>
   <div class="library-session-bar library-panel">
     <label for="session-picker">Sessione</label><select id="session-picker" aria-label="Sessione"></select>
-    <form id="create-session" class="library-inline"><label for="session-title">Nuova sessione</label><input id="session-title" maxlength="120" placeholder="Es. Video Rattle" required><button class="button button-primary">Crea</button></form>
+    <details id="new-session"><summary>+ Nuova sessione</summary><form id="create-session" class="library-inline"><label for="session-title">Nome</label><input id="session-title" maxlength="120" placeholder="Es. Video Rattle" required><button class="button button-primary">Crea</button></form></details>
   </div>
   <p id="library-status" role="status" aria-live="polite" class="library-status">Caricamento…</p>
   <progress id="library-progress" hidden aria-label="Avanzamento elaborazione"></progress>
   <div id="session-content" hidden>
+    <section class="library-panel library-assistant" aria-labelledby="assistant-title">
+      <div class="library-assistant-copy">
+        <h2 id="assistant-title">Analizza con ChatGPT</h2>
+        <p id="assistant-summary" class="library-assistant-count"></p>
+        <p id="assistant-description" class="muted">Autorizza per 15 minuti i client MCP collegati a leggere trascrizioni e misure audio e a preparare i video sul Mac. Gli originali non vengono inviati. Fotogrammi e voce richiedono un consenso separato.</p>
+        <p id="assistant-status" role="status" class="library-assistant-status"></p>
+      </div>
+      <div class="library-assistant-actions">
+        <button id="access-all" class="button button-primary" aria-describedby="assistant-description">Autorizza analisi</button>
+        <button id="access-revoke" class="button button-outline" hidden>Revoca accesso</button>
+      </div>
+      <div id="assistant-next" class="library-assistant-next" hidden><strong>Continua in ChatGPT</strong><p>Chiedi di analizzare i video della sessione. Quando gli estratti saranno pronti, potrai rivederli e scegliere se condividerli qui.</p></div>
+    </section>
+        <div id="evidence-pack-review" class="library-panel library-pack-review" hidden>
+          <div class="library-section-head"><h2>Rivedi e condividi gli estratti</h2><span id="evidence-pack-size" class="library-chip"></span></div>
+          <p class="muted">Controlla i fotogrammi e ascolta gli estratti prima di condividerli con i client MCP collegati. Scadono dopo 15 minuti.</p>
+          <details class="library-options"><summary>Download e gestione estratti</summary><div class="library-inline">
+            <button id="evidence-download-zip" class="button button-outline">Scarica ZIP</button>
+            <button id="evidence-download-manifest" class="button button-outline">Scarica JSON</button>
+            <button id="evidence-discard" class="button button-outline">Elimina pacchetto temporaneo</button>
+          </div></details>
+          <fieldset class="library-evidence-consent">
+            <legend>Accesso dei client MCP collegati a questi estratti fino alla scadenza</legend>
+            <label class="library-check"><input type="checkbox" id="share-frames"> Fotogrammi</label>
+            <label class="library-check"><input type="checkbox" id="share-audio"> Voce e suoni</label>
+            <button type="button" class="button button-outline" id="share-apply">Condividi estratti selezionati</button>
+            <button type="button" class="button button-outline" id="share-revoke">Revoca accesso</button>
+            <span id="share-state" role="status"></span>
+          </fieldset>
+          <div id="evidence-pack-files" class="library-evidence-results" aria-live="polite"></div>
+        </div>
+    <nav class="library-mode-nav" aria-label="Area di lavoro">
+      <button id="mode-videos" class="button button-outline" aria-pressed="true">Video</button>
+      <button id="mode-edit" class="button button-outline" aria-pressed="false">Montaggio</button>
+    </nav>
     <section class="library-panel" id="batch-panel" hidden aria-label="Coda locale">
       <div class="library-section-head"><strong id="batch-summary" role="status"></strong>
         <div class="library-inline">
@@ -34,33 +69,33 @@
         </div>
       </div>
     </section>
-    <div class="library-workbench">
+    <div class="library-workbench" id="library-workbench" data-mode="videos">
       <section class="library-panel library-takes" aria-labelledby="takes-title">
-        <div class="library-section-head"><h2 id="takes-title">Take originali</h2><label class="button button-primary library-upload-label" for="take-upload">+ Importa video</label><input id="take-upload" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm" multiple class="library-file-input"></div>
+        <div class="library-section-head"><h2 id="takes-title">Registrazioni</h2><label class="button button-primary library-upload-label" for="take-upload">+ Importa video</label><input id="take-upload" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm" multiple class="library-file-input"></div>
         <p id="take-summary" class="muted"></p>
-        <div class="library-proxy-controls"><label for="proxy-profile">Proxy</label><select id="proxy-profile"><option value="720p">720p · dettaglio</option><option value="360p">360p · leggero</option></select><button id="prepare-all" class="button button-outline">Prepara mancanti</button></div>
+        <details id="proxy-settings" class="library-options"><summary>Qualità e spazio</summary><div class="library-proxy-controls"><label for="proxy-profile">Qualità di visione</label><select id="proxy-profile"><option value="360p">360p · leggero</option><option value="720p">720p · dettaglio</option></select><button id="prepare-all" class="button button-outline">Prepara mancanti</button></div><button id="clear-cache" class="button button-outline">Gestisci cache proxy</button></details>
         <div id="take-list" class="library-take-list"></div>
-        <button id="clear-cache" class="button button-outline">Gestisci cache proxy</button>
       </section>
       <section class="library-panel library-monitor" aria-labelledby="monitor-title">
-        <div class="library-section-head"><h2 id="monitor-title">Visione take</h2><span id="player-mode" class="library-chip">Nessun take</span></div>
+        <div class="library-section-head"><h2 id="monitor-title">Anteprima</h2><span id="player-mode" class="library-chip">Nessun take</span></div>
         <div class="library-video-well"><video id="take-player" controls playsinline preload="metadata" hidden></video><p id="player-empty" class="muted">Seleziona un take dalla libreria.</p></div>
         <p id="selected-take" class="library-filename"></p>
-        <p id="proxy-note" class="muted">I proxy servono per la visione. Il render usa sempre gli originali.</p>
-        <button id="repair-proxy" class="button button-outline" disabled>Verifica / rigenera proxy del take</button>
-        <div class="library-source-range">
+        <p id="proxy-note" class="muted">Le copie leggere evitano di caricare gli originali durante la visione.</p>
+        <details class="library-options"><summary>Problemi di riproduzione?</summary><button id="repair-proxy" class="button button-outline" disabled>Verifica / rigenera proxy del take</button></details>
+        <div class="library-source-range" id="clip-controls" hidden>
           <div class="library-time-field"><label for="clip-start">Inizio sorgente (s)</label><input id="clip-start" type="number" min="0" step="0.001" value="0"><button id="mark-in" class="button button-outline" type="button">Usa cursore</button></div>
           <div class="library-time-field"><label for="clip-end">Fine sorgente (s)</label><input id="clip-end" type="number" min="0" step="0.001" value="0"><button id="mark-out" class="button button-outline" type="button">Usa cursore</button></div>
           <button id="add-clip" class="button button-primary">+ Aggiungi alla timeline</button>
         </div>
       </section>
-      <section class="library-panel library-project" aria-labelledby="variant-title">
+      <section class="library-panel library-project" id="montage-controls" aria-labelledby="variant-title" hidden>
         <h2 id="variant-title">Montaggi</h2><p class="muted">Una variante per ogni angolazione editoriale.</p>
         <label for="variant-picker">Variante attiva</label><select id="variant-picker"></select>
         <form id="create-variant" class="library-stack"><label for="variant-name">Nuova variante (ID)</label><input id="variant-name" required maxlength="60" pattern="[a-z0-9][a-z0-9_-]*" placeholder="angle-a"><button class="button button-outline">+ Crea variante</button></form>
         <div class="library-divider"></div>
         <div id="project-actions" hidden>
           <p id="project-summary" class="library-project-summary"></p>
+          <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta da ChatGPT</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
           <div class="library-inline"><button id="undo" class="button button-outline">↶ Annulla</button><button id="redo" class="button button-outline">↷ Ripeti</button></div>
           <button id="preview" class="button button-outline">Genera anteprima</button>
           <button id="review" class="button button-outline">Genera copia leggera con audio</button>
@@ -74,7 +109,7 @@
         <p class="muted library-limit">Montaggio multi-take con mastering audio opzionale. Effetti e sottotitoli v10 non sono ancora disponibili qui.</p>
       </section>
     </div>
-    <section class="library-panel library-observations" aria-labelledby="observations-title">
+    <details id="library-advanced" class="library-panel library-observations"><summary>Strumenti avanzati di analisi</summary><section aria-labelledby="observations-title">
       <div class="library-section-head"><h2 id="observations-title">Confronto delle registrazioni</h2><span class="library-chip">Analisi locale</span></div>
       <p class="muted">Misura il livello audio e confronta i testi. Le zone sotto −35 dB per almeno 450 ms non sono necessariamente pause del parlato. I picchi vicini a 0 dBTP indicano rischio di saturazione, non clipping certo.</p>
       <div class="library-inline library-observation-controls">
@@ -93,11 +128,10 @@
         <button id="select-evidence" class="button button-outline">Seleziona fino a 32 take</button>
         <label class="library-check"><input id="include-transcripts" type="checkbox"> Includi trascrizioni private</label>
         <button id="download-evidence" class="button button-outline">Scarica dossier</button>
-        <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta JSON</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
       </div>
       <div class="library-divider"></div>
       <section aria-labelledby="access-title">
-        <h3 id="access-title">Accesso temporaneo per ChatGPT e altri client MCP</h3>
+        <h3 id="access-title">Accesso personalizzato ai video</h3>
         <p class="muted">Autorizzi tutti i client MCP collegati a leggere ID, durata, stato e misure audio dei take selezionati per il dossier. Ogni nuova autorizzazione sostituisce la precedente. Per cambiare i take, autorizza di nuovo.</p>
         <div class="library-inline">
           <label class="library-check"><input id="access-text" type="checkbox"> Consenti lettura trascrizioni</label>
@@ -105,7 +139,6 @@
         </div>
         <div class="library-inline">
           <button id="access-grant" class="button button-outline">Autorizza per 15 minuti</button>
-          <button id="access-revoke" class="button button-outline">Revoca accesso</button>
         </div>
         <p id="access-status" role="status"></p>
         <p class="muted">La revoca lascia terminare i lavori avviati. La condivisione di immagini e audio si gestisce separatamente negli estratti.</p>
@@ -132,33 +165,17 @@
         </fieldset>
         <p class="muted">I nomi, hash, misure e revisioni dei montaggi fanno parte del dossier. Le trascrizioni, se incluse, riguardano il take intero. Nessun caricamento automatico. Controlla gli estratti per persone o informazioni private prima di allegarli a una chat.</p>
         <div class="library-inline"><button id="evidence-generate" class="button button-primary">Prepara estratti locali</button><span id="evidence-count" class="muted"></span></div>
-        <div id="evidence-pack-review" class="library-observation-detail" hidden>
-          <div class="library-section-head"><h3>Pacchetto da rivedere</h3><span id="evidence-pack-size" class="library-chip"></span></div>
-          <p class="muted">Disponibile nel processo per 15 minuti. Scarica ZIP o JSON e singoli file; se la chat non legge ZIP, estraili e allega solo quelli necessari. Il dossier usa le revisioni al momento della generazione: rigeneralo dopo modifiche ai montaggi.</p>
-          <div class="library-inline">
-            <button id="evidence-download-zip" class="button button-outline">Scarica ZIP</button>
-            <button id="evidence-download-manifest" class="button button-outline">Scarica JSON</button>
-            <button id="evidence-discard" class="button button-outline">Elimina pacchetto temporaneo</button>
-          </div>
-          <fieldset class="library-evidence-consent">
-            <legend>Accesso dei client MCP collegati a questi estratti fino alla scadenza</legend>
-            <label class="library-check"><input type="checkbox" id="share-frames"> Fotogrammi</label>
-            <label class="library-check"><input type="checkbox" id="share-audio"> Voce e suoni</label>
-            <button type="button" class="button button-outline" id="share-apply">Applica accesso MCP</button>
-            <button type="button" class="button button-outline" id="share-revoke">Revoca accesso</button>
-            <span id="share-state" role="status"></span>
-          </fieldset>
-          <div id="evidence-pack-files" class="library-evidence-results" aria-live="polite"></div>
-        </div>
+
       </section>
       <div class="library-divider"></div>
-      <div id="proposal-review" hidden class="library-observation-detail">
+    </section></details>
+    <div id="proposal-review" hidden class="library-observation-detail">
         <h3>Verifica la proposta</h3><div id="proposal-summary"></div>
         <p class="muted">Sostituisce le clip della variante attiva in un unico passaggio annullabile. Non conferma né esporta il video.</p>
         <div class="library-inline"><button id="apply-proposal" class="button button-primary">Applica alla timeline</button><button id="cancel-proposal" class="button button-outline">Scarta</button></div>
       </div>
-    </section>
-    <section id="library-master" class="library-panel library-master" aria-labelledby="master-title" hidden>
+    <div id="montage-details" hidden>
+    <details class="library-options library-panel" id="master-options"><summary>Audio del montaggio</summary><section id="library-master" class="library-panel library-master" aria-labelledby="master-title" hidden>
       <div class="library-section-head"><h2 id="master-title">Mastering audio della variante</h2><span id="master-state" class="library-chip"></span></div>
       <form id="master-config" class="library-master-form">
         <label class="library-check"><input id="master-enabled" type="checkbox"> Attiva mastering</label>
@@ -171,7 +188,7 @@
       <p class="muted">Preset social: −16 LUFS e −1,5 dBTP, non un requisito delle piattaforme. Applica la riduzione del rumore solo dopo aver ascoltato: non separa le voci e non recupera una registrazione distorta. Il gain manuale nella timeline si somma alla correzione automatica.</p>
       <div id="master-reports" class="library-observation-grid" aria-live="polite"></div>
       <p id="master-empty" class="muted">Genera un’anteprima dagli originali per ascoltare e misurare il risultato reale.</p>
-    </section>
+    </section></details>
     <section class="library-panel library-timeline" aria-labelledby="timeline-title">
       <div class="library-section-head"><h2 id="timeline-title">Timeline del montaggio</h2><span id="timeline-duration" class="library-chip">0:00</span></div>
       <p class="muted">L'ordine delle clip definisce il video finale. Ogni intervallo è riferito al suo take originale.</p>
@@ -179,6 +196,7 @@
       <div id="timeline-clips" class="library-clip-list"></div>
       <div id="rendered-preview" hidden><h3>Anteprima renderizzata dagli originali</h3><video id="assembly-player" controls playsinline preload="metadata"></video></div>
     </section>
+    </div>
   </div>
 </main>
 </body>

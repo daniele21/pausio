@@ -308,3 +308,25 @@ Generate a lightweight full review from the montage with the same cuts
 and audio settings. Download the 360x640 MP4 locally before approval.
 Use the separate Studio MCP controls to authorize selected evidence
 frames and/or audio. See CHATGPT_EDITOR_TRIAL.md for scope and limits.
+
+## Creator-first session workspace
+
+The common route is now at the top of the session: import recordings, click
+**Autorizza analisi · N video**, then return to the connected chat. One explicit
+click authorizes only the current session's available recordings (1–32) for
+15 minutes, including transcript reads, technical observations and bounded local
+preparation. This is disclosed beside the action; merely opening the page,
+choosing a session, playing a recording or selecting files grants nothing.
+For larger or partial selections, use **Strumenti avanzati di analisi** and the
+existing granular permissions. The same Studio grant endpoint enforces scope
+and limits; no new API or remote consent path.
+
+**Video** shows the recording list and one lightweight playback action per
+recording (prefer 360p, otherwise an available proxy or original; source
+identity and render semantics do not change). **Montaggio** reveals the existing
+variant, source interval, proposal import, timeline and export controls.
+Proxy management, detailed measurements, and manual evidence are progressively
+disclosed. Any prepared evidence package appears above the workspace, with
+independent, initially unchecked frame and audio sharing, local preview and
+revocation. The chat needs to request preparation; this UI does not start
+semantic inference, send original files or auto-approve a montage.
