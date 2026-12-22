@@ -15,8 +15,29 @@ export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
 mkdir "$tmp/home"
 export HOME="$tmp/home" XDG_CACHE_HOME="$tmp/home/cache" XDG_CONFIG_HOME="$tmp/home/config"
 export PYTHONNOUSERSITE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
-python_bin="${PAUSIO_CI_PYTHON:-python3}"
-"$python_bin" -c 'import sys; assert (3,11) <= sys.version_info[:2] <= (3,13), "Python 3.11–3.13 required"'
+# Homebrew's unversioned python3 can be newer than MLX's supported matrix.
+# Prefer installed 3.12/3.13/3.11; if missing, uv provisions only inside this job.
+supported_python() {
+  "$1" -c 'import platform,sys; assert (3,11) <= sys.version_info[:2] <= (3,13) and platform.machine()=="arm64"' >/dev/null 2>&1
+}
+python_bin="${PAUSIO_CI_PYTHON:-}"
+if [[ -n "$python_bin" ]]; then
+  supported_python "$python_bin" || { echo "PAUSIO_CI_PYTHON must be native Python 3.11–3.13" >&2; exit 2; }
+else
+  for candidate in python3.12 python3.13 python3.11 python3; do
+    if command -v "$candidate" >/dev/null && supported_python "$candidate"; then
+      python_bin="$(command -v "$candidate")"; break
+    fi
+  done
+  if [[ -z "$python_bin" ]]; then
+    command -v uv >/dev/null || { echo "Install uv or Python 3.12 on the runner" >&2; exit 2; }
+    export UV_PYTHON_INSTALL_DIR="$tmp/python" UV_CACHE_DIR="$tmp/uv-cache"
+    uv python install 3.12
+    python_bin="$(uv python find --managed-python 3.12)"
+    supported_python "$python_bin"
+  fi
+fi
+"$python_bin" --version
 "$python_bin" -m venv "$tmp/venv"
 source "$tmp/venv/bin/activate"
 python -m pip install --no-cache-dir -e '.[asr]' 'playwright>=1.55,<2'

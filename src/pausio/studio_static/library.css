@@ -168,3 +168,12 @@
 .library-scene-form { display:grid; gap:8px; grid-template-columns:minmax(0,1fr); margin:8px 0; }
 .library-scene-form label { display:grid; gap:4px; min-width:0; }
 .library-scene-form input,.library-scene-form select,.library-scene-form textarea { width:100%; min-width:0; }
+
+
+/* Composition forms retain their controls at narrow mobile widths. */
+#composition-controls .library-master-form > h3 { grid-column:1/-1; margin:0; }
+#composition-controls .library-master-form,
+#composition-controls .library-master-form > label,
+#composition-upload > label { min-width:0; }
+#composition-controls input:not([type=checkbox]), #composition-upload input[type=file] { min-width:0; max-width:100%; width:100%; }
+#composition-controls .library-master-form button { white-space:normal; overflow-wrap:anywhere; }
