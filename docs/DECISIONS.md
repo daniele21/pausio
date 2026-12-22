@@ -241,3 +241,15 @@ Studio atomically publishes `service.json` in its locked private session directo
 The same dynamically resolved Studio server serves v10 and v11 library endpoints. The port descriptor does not grant library access: temporary selection, transcript consent, preparation consent and sample grants remain enforced independently.
 
 Operator SIGINT/SIGTERM set a stop flag instead of raising inside a request-thread dispatch; the bounded accept loop exits and removes the descriptor before closing the session. This avoids interrupting the connection semaphore handoff.
+
+## Creator-facing progressive disclosure (session workspace)
+
+Keep the session library on one state/controller and expose the common human
+flow before technical controls: select/import recordings, explicitly authorize
+analysis for the current 1–32 available videos, continue in the connected
+chat, then switch to montage when needed. The prominent consent performs
+the existing same-origin grant with both read-text and local-preparation
+flags, disclosed adjacent to the button. A custom grant remains available
+under advanced controls. Opening Studio is never consent. Actual frame/audio
+delivery remains a separate opt-in on a visible review card; no original
+video is sent, and final approval/renderer semantics are unchanged.

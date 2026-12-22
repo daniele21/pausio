@@ -11,6 +11,7 @@
   let session = query.get('session') || '', variant = query.get('variant') || '';
   let data = {sessions: [], takes: [], variants: [], project: null, job: {status:'idle'}};
   let observation = null, observationSequence = 0, proposal = null, selectedEvidence = new Set(), evidenceSession = null;
+  let mode = variant ? 'edit' : 'videos';
   let chosen = null, playerProxy = null, pending = false, sequence = 0, lastJob = 'idle', pollTimer;
   const player = $('take-player'), assembly = $('assembly-player');
   const locked = () => pending || data.job.status === 'running';
@@ -87,7 +88,7 @@
       $('selected-take').textContent=take.label;
       const record=take.derived.find(x=>x.cache_key===proxy);
       $('player-mode').textContent=proxy?`Proxy ${record?.metadata.profile || ''}`:'Originale';
-      $('proxy-note').textContent=proxy?'Visione proxy: il cursore indica un tempo approssimativo sulla sorgente. Verifica i tagli nell’anteprima renderizzata.':'Originale: il cursore usa il tempo sorgente. Codec non riproducibili nel browser possono richiedere un proxy.';
+      $('proxy-note').textContent=proxy?'Visione leggera. Verifica i tagli nell’anteprima del montaggio.':'Riproduzione dall’originale. Se non funziona, usa una copia leggera.';
       $('clip-start').value='0.000'; $('clip-end').value=seconds(take.metadata.duration_ms);
       $('clip-start').max=$('clip-end').max=seconds(take.metadata.duration_ms);
     }
@@ -97,6 +98,16 @@
     }
     draw();
   }
+  function setMode(next) {
+    mode = next;
+    $('library-workbench').dataset.mode = mode;
+    for (const id of ['clip-controls','montage-controls','montage-details']) $(id).hidden = mode !== 'edit';
+    $('mode-videos').setAttribute('aria-pressed',String(mode==='videos'));
+    $('mode-edit').setAttribute('aria-pressed',String(mode==='edit'));
+    if (mode === 'videos' && !assembly.paused) assembly.pause();
+  }
+  $('mode-videos').addEventListener('click',()=>setMode('videos'));
+  $('mode-edit').addEventListener('click',()=>setMode('edit'));
   function drawTakes() {
     const list=$('take-list'); list.replaceChildren();
     if(!data.takes.length) list.append(element('p','muted','Nessun take. Importa una o più registrazioni.'));
@@ -105,6 +116,11 @@
       bytes+=take.size_bytes;
       const card=element('article','library-take'+(chosen?.asset_id===take.asset_id?' selected':''));
       card.append(element('div','library-filename',take.label),element('p','muted',`${time(take.metadata.duration_ms)} · ${mb(take.size_bytes)}${take.metadata.has_audio?' · Audio':' · Senza audio'}${take.present?'':' · Originale mancante'}`));
+      const play=button('Guarda',()=>chooseTake(take,bestProxy(take)),locked()||(!take.present&&!bestProxy(take)));
+      play.classList.add('library-play-take');
+      play.setAttribute('aria-label','Guarda '+take.label);
+      const options=element('details','library-options library-take-options');
+      options.append(element('summary','','Qualità'));
       const controls=element('div','library-inline');
       controls.append(button('Originale',()=>chooseTake(take),!take.present||locked()));
       for(const profile of ['360p','720p']) {
@@ -114,7 +130,7 @@
         if(proxy) controls.append(button(`${profile} · ${mb(proxy.size_bytes)}`,()=>chooseTake(take,proxy.cache_key),locked()));
         else controls.append(button(`Genera ${profile}`,()=>prepare([take.asset_id],profile),locked()||!take.present));
       }
-      card.append(controls);list.append(card);
+      options.append(controls);card.append(play,options);list.append(card);
     }
     $('take-summary').textContent=`${data.takes.length} take · ${mb(bytes)} originali · ${mb(proxyBytes)} proxy`;
     $('prepare-all').disabled=locked()||!data.takes.length;
@@ -123,7 +139,7 @@
   const available = (take,kind) => take.derived.filter(r=>r.kind===kind&&r.present);
   const eligible = t => t.present&&t.metadata.has_audio&&t.metadata.duration_ms<=1800000;
   const metric = (n,unit) => n===null||n===undefined?'—':`${n} ${unit}`;
-  const bestProxy = t => available(t,'proxy')[0]?.cache_key||null;
+  const bestProxy = t => {const proxies=available(t,'proxy');return (proxies.find(r=>r.metadata.profile==='360p')||proxies[0])?.cache_key||null;};
   async function inspect(take,record) {
     const n=++observationSequence, active=session;
     try {
@@ -133,8 +149,23 @@
       drawObservations();
     } catch(e){if(n===observationSequence&&active===session)report(e.message,true);}
   }
+  const readyAssets = () => data.takes.filter(t=>t.present).map(t=>t.asset_id);
   function drawAccess() {
-    const a=data.mcp_access;
+    const a=data.mcp_access, assets=readyAssets(), activeHere=a?.active&&a.session===session;
+    const complete=activeHere&&a.count===assets.length&&a.text&&a.prepare;
+    const missing=data.takes.length-assets.length;
+    $('assistant-summary').textContent=assets.length+' video disponibili'+(missing?' · '+missing+' non disponibili':'');
+    $('assistant-status').textContent=a?.active ?
+      (activeHere ? 'Accesso attivo · '+a.count+' video · '+Math.ceil(a.seconds/60)+' min'+(a.text&&a.prepare?'':' · Permessi personalizzati') :
+        'Accesso attivo per un’altra sessione: '+a.session+'. Una nuova autorizzazione lo sostituisce.') :
+      assets.length>32 ? 'Più di 32 video: scegli un gruppo negli strumenti avanzati.' : !assets.length ?
+        'Importa i video per iniziare.' : 'Accesso non attivo';
+    $('assistant-status').classList.toggle('is-active',!!activeHere);
+    $('assistant-next').hidden=!activeHere;
+    $('access-all').disabled=locked()||!assets.length||assets.length>32;
+    $('access-all').textContent=(complete?'Rinnova accesso':'Autorizza analisi')+' · '+assets.length+' video';
+    $('access-revoke').hidden=!a?.active;
+    $('access-text').disabled=$('access-prepare').disabled=locked();
     $('access-grant').disabled=locked()||!selectedEvidence.size||selectedEvidence.size>32;
     $('access-grant').textContent='Autorizza per 15 minuti · '+selectedEvidence.size+' take';
     $('access-revoke').disabled=!a?.active;
@@ -142,6 +173,15 @@
       [a.session,a.count+' take','misure audio',a.text?'testo':'',a.prepare?'preparazione locale':'',
        Math.ceil(a.seconds/60)+' min residui'].filter(Boolean).join(' · ') : 'Accesso disattivato';
   }
+  // One explicit, informed user action for the common workflow. The existing
+  // same-origin endpoint still validates scope, count and the two permissions.
+  $('access-all').addEventListener('click',()=>perform(async()=>{
+    const assets=readyAssets();
+    if(!assets.length||assets.length>32)throw new Error('Seleziona da 1 a 32 video disponibili.');
+    await post('grant-session',{session,assets,text:true,prepare:true});
+    selectedEvidence=new Set(assets);
+    $('access-text').checked=$('access-prepare').checked=false;
+  },'Accesso autorizzato. Continua in ChatGPT.'));
   $('access-grant').addEventListener('click',()=>perform(async()=>{
     await post('grant-session',{session,assets:[...selectedEvidence],text:$('access-text').checked,prepare:$('access-prepare').checked});
     $('access-text').checked=$('access-prepare').checked=false;
@@ -265,7 +305,7 @@
   let stopping=null;
   function drawBatch(busy) {
     const b=data.batch;
-    $('batch-panel').hidden=!b;
+    $('batch-panel').hidden=!b||(b.status==='done'&&!$('library-advanced').open);
     if(!b)return;
     const names={proxy:'Proxy','audio-qc':'Analisi audio',transcript:'Trascrizione'};
     const states={running:'in corso',done:'completata',cancelled:'fermata',interrupted:'interrotta',partial:'parziale'};
@@ -288,16 +328,19 @@
       catch(e){stopping=null;report(e.message,true);drawBatch(locked());}
     });
   }
+  $('library-advanced').addEventListener('toggle',()=>drawBatch(locked()));
   function draw() {
     const busy=locked();
     setOptions($('session-picker'),data.sessions.map(s=>[s.id,`${s.title} (${s.take_count})`]),session,'Scegli una sessione');
     $('session-picker').disabled=busy; $('session-title').disabled=busy; $('create-session').querySelector('button').disabled=busy;
     $('session-content').hidden=!session;
+    if(!data.sessions.length)$('new-session').open=true;
+    setMode(mode);
     if(!session){evidenceUI.draw('',[],null,busy);return;}
     setOptions($('variant-picker'),data.variants.map(v=>[v,v]),variant,'Scegli una variante');
     for(const id of ['variant-picker','variant-name','take-upload','proxy-profile'])$(id).disabled=busy;
     $('create-variant').querySelector('button').disabled=busy;
-    const p=data.project; $('project-actions').hidden=!p;
+    const p=data.project; $('project-actions').hidden=!p; $('master-options').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
     drawBatch(busy); drawTakes(); drawTimeline(); drawObservations(); audioUI.draw(p,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
@@ -323,8 +366,8 @@
       req.onerror=()=>reject(new Error('Trasferimento interrotto. Riprova il file.'));req.onload=()=>{let value;try{value=JSON.parse(req.responseText);}catch(_){value={error:'Risposta importazione non valida.'};}if(req.status>=200&&req.status<300)resolve(value);else reject(new Error(value.error||'Importazione fallita.'));};req.send(file);
     });
   }
-  $('create-session').addEventListener('submit',e=>{e.preventDefault(); const title=$('session-title').value.trim();if(!title)return;perform(async()=>{const id=(title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'session')+'-'+crypto.randomUUID().slice(0,8);await post('create',{session:id,title});session=id;variant='';resetPlayer();resetAssembly();updateURL();$('session-title').value='';},'Sessione creata.');});
-  $('session-picker').addEventListener('change',()=>{const next=$('session-picker').value;perform(async()=>{session=next;variant='';resetPlayer();resetAssembly();updateURL();});});
+  $('create-session').addEventListener('submit',e=>{e.preventDefault(); const title=$('session-title').value.trim();if(!title)return;perform(async()=>{const id=(title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'session')+'-'+crypto.randomUUID().slice(0,8);await post('create',{session:id,title});session=id;variant='';mode='videos';$('new-session').open=false;resetPlayer();resetAssembly();updateURL();$('session-title').value='';},'Sessione creata.');});
+  $('session-picker').addEventListener('change',()=>{const next=$('session-picker').value;perform(async()=>{session=next;variant='';mode='videos';resetPlayer();resetAssembly();updateURL();});});
   $('variant-picker').addEventListener('change',()=>{const next=$('variant-picker').value;perform(async()=>{variant=next;resetAssembly();updateURL();});});
   $('create-variant').addEventListener('submit',e=>{e.preventDefault();const name=$('variant-name').value;perform(async()=>{await post('variant',{session,variant:name});variant=name;resetAssembly();updateURL();$('variant-name').value='';},'Variante creata.');});
   $('take-upload').addEventListener('change',()=>{const files=Array.from($('take-upload').files);$('take-upload').value='';if(!files.length)return;if(files.length>32){report('Importa fino a 32 file per volta.',true);return;}perform(async()=>{let failed=[];for(const f of files){try{if(f.size>data.max_asset_bytes)throw new Error('File oltre il limite di 8 GiB.');await upload(f);}catch(e){failed.push(`${f.name}: ${e.message}`);}}if(failed.length)throw new Error(failed.join(' · '));},`${files.length} take importati.`);});
@@ -340,5 +383,5 @@
   $('review').addEventListener('click',()=>render('review'));
   $('approve').addEventListener('click',()=>command('timeline.approve'));$('preview').addEventListener('click',()=>render('preview'));$('export').addEventListener('click',()=>render('export'));
   $('project-upload').addEventListener('change',()=>{const f=$('project-upload').files[0];$('project-upload').value='';if(!f||!data.project)return;if(f.size>4*1024*1024){report('Progetto troppo grande.',true);return;}if(!confirm('Sostituire il montaggio della variante attiva con il progetto selezionato?'))return;const revision=data.project.revision;perform(async()=>{await post('import-project',{...scope(),revision,document:JSON.parse(await f.text())});resetAssembly();},'Progetto importato.');});
-  refresh().then(()=>{if(data.job.status==='idle')report('Pronto.');}).catch(async e=>{session='';variant='';updateURL();try{await refresh();}catch(_){}report(e.message,true);});
+  refresh().then(async()=>{if(!session&&data.sessions.length===1){session=data.sessions[0].id;updateURL();await refresh();}if(data.job.status==='idle')report('Pronto.');}).catch(async e=>{session='';variant='';updateURL();try{await refresh();}catch(_){}report(e.message,true);});
 })();
