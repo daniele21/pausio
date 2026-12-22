@@ -14,6 +14,7 @@ import os
 import sys
 import re
 import shutil
+import signal
 import sqlite3
 import tempfile
 import threading
@@ -1785,6 +1786,15 @@ def create_server(*, port: int = 8765, workspace: StudioWorkspace | None = None,
     )
 
 
+def _serve_until_stop(server: StudioServer, stop_requested) -> None:
+    # Signals must not raise asynchronously inside Thread.start(): the request
+    # worker may already own the semaphore slot, causing a double release.
+    # A bounded accept loop lets the current dispatch finish before stopping.
+    server.timeout = 0.2
+    while not stop_requested():
+        server.handle_request()
+
+
 def run_studio(
     *, port: int = 8765, open_browser: bool = True, data_dir: Path | None = None,
     workspace: StudioWorkspace | None = None, library_directory: Path | None = None,
@@ -1811,17 +1821,37 @@ def run_studio(
     from pausio.service_discovery import publish
 
     descriptor = None
+    stopping = False
+    previous_handlers = {}
+
+    def request_stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
     try:
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                previous_handlers[sig] = signal.signal(sig, request_stop)
         descriptor = publish(workspace.directory, server.server_port)
-        if open_browser:
+        if open_browser and not stopping:
             webbrowser.open(url)
-        server.serve_forever(poll_interval=0.2)
+        if previous_handlers:
+            _serve_until_stop(server, lambda: stopping)
+        else:
+            # Embedded use in a non-main thread cannot install signal handlers.
+            server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
         pass
     finally:
         try:
-            if descriptor is not None:
-                descriptor.unlink(missing_ok=True)
+            try:
+                if descriptor is not None:
+                    descriptor.unlink(missing_ok=True)
+            finally:
+                try:
+                    server.server_close()
+                finally:
+                    server.workspace.close()
         finally:
-            server.server_close()
-            server.workspace.close()
+            for sig, handler in previous_handlers.items():
+                signal.signal(sig, handler)

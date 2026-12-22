@@ -54,33 +54,36 @@ class DiscoveryTest(unittest.TestCase):
         import time
         import signal
 
-        with tempfile.TemporaryDirectory() as temp, socket.socket() as occupied:
-            directory = Path(temp)
-            occupied.bind(('127.0.0.1', 0))
-            occupied.listen()
-            port = occupied.getsockname()[1]
-            if port == 65535:
-                self.skipTest('no next port available')
-            child = subprocess.Popen([sys.executable, '-m', 'pausio', 'studio', '--data-dir', temp,
-                                      '--library-dir', str(directory / 'library'),
-                                      '--port', str(port), '--no-open'],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            try:
-                until = time.monotonic() + 10
-                while not (directory / NAME).exists() and child.poll() is None and time.monotonic() < until:
-                    time.sleep(.05)
-                self.assertGreater(discover(directory), port)
-                from pausio.local_mcp import call_tool
-                client = StudioClient(None, data_dir=directory)
-                state = client.request('GET', '/api/state')
-                self.assertIsInstance(state, dict)
-                self.assertEqual(call_tool('pausio_list_sessions', {}, client), {'sessions': []})
-            finally:
-                if child.poll() is None:
-                    child.send_signal(signal.SIGINT)
-                    try:
-                        child.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
+        # Interrupt after a real request, when a request worker may still be
+        # starting. Both operator signals must cleanly release discovery.
+        for sig in (signal.SIGINT, signal.SIGTERM) * 5:
+            with self.subTest(signal=sig), tempfile.TemporaryDirectory() as temp, socket.socket() as occupied:
+                directory = Path(temp)
+                occupied.bind(('127.0.0.1', 0))
+                occupied.listen()
+                port = occupied.getsockname()[1]
+                if port == 65535:
+                    continue
+                child = subprocess.Popen([sys.executable, '-m', 'pausio', 'studio', '--data-dir', temp,
+                                          '--library-dir', str(directory / 'library'),
+                                          '--port', str(port), '--no-open'],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                try:
+                    until = time.monotonic() + 10
+                    while not (directory / NAME).exists() and child.poll() is None and time.monotonic() < until:
+                        time.sleep(.05)
+                    self.assertGreater(discover(directory), port)
+                    from pausio.local_mcp import call_tool
+                    client = StudioClient(None, data_dir=directory)
+                    state = client.request('GET', '/api/state')
+                    self.assertIsInstance(state, dict)
+                    self.assertEqual(call_tool('pausio_list_sessions', {}, client), {'sessions': []})
+                    child.send_signal(sig)
+                    _, stderr = child.communicate(timeout=10)
+                    self.assertEqual(child.returncode, 0, stderr.decode(errors='replace'))
+                    self.assertNotIn(b'Semaphore released too many times', stderr)
+                    self.assertFalse((directory / NAME).exists())
+                finally:
+                    if child.poll() is None:
                         child.kill()
-                        child.wait()
-            self.assertFalse((directory / NAME).exists())
+                    child.communicate(timeout=5)
