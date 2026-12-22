@@ -40,13 +40,21 @@ fi
 "$python_bin" --version
 "$python_bin" -m venv "$tmp/venv"
 source "$tmp/venv/bin/activate"
+# Fail early before downloading test dependencies if the host lacks libass.
+ffmpeg_dir="$(PYTHONPATH="$PWD/src" python - <<'PY2'
+from pathlib import Path
+from pausio.media import select_ffmpeg_for_filter
+binary = select_ffmpeg_for_filter("ass")
+if not binary:
+    raise SystemExit("FFmpeg with libass required; owner checks brew list --versions ffmpeg-full and filter ass")
+print(Path(binary).parent)
+PY2
+)"
+export PATH="$ffmpeg_dir:$PATH"
+ffmpeg -version | sed -n '1p'
+ffprobe -version | sed -n '1p'
 python -m pip install --no-cache-dir -e '.[asr]' 'playwright>=1.55,<2'
 python -m playwright install chromium
-python - <<'PY2'
-from pausio.media import select_ffmpeg_for_filter, require_binary
-assert select_ffmpeg_for_filter("ass"), "FFmpeg with libass is required"
-require_binary("ffprobe")
-PY2
 python scripts/check_security_workflows.py
 python scripts/validate_skills.py
 python scripts/validate_visual_fx_presets.py

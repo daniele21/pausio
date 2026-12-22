@@ -119,7 +119,10 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     self.assertTrue(page.locator("#export").is_disabled())
                     for width,height in [(1440,900),(1024,768),(390,844),(320,700)]:
                         page.set_viewport_size({"width":width,"height":height})
-                        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width+1)
+                        overflow=page.evaluate("""() => [...document.querySelectorAll('body *')].map(e=>({id:e.id,tag:e.tagName,cls:String(e.className),right:Math.round(e.getBoundingClientRect().right)})).filter(e=>e.right>innerWidth+1).slice(0,20)""")
+                        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width+1,overflow)
+                        page.locator("#composition-options").scroll_into_view_if_needed()
+                        page.screenshot(path=str(ARTIFACTS/f"composition-parity-{width}.png"))
                         page.locator("#montage-fx").scroll_into_view_if_needed()
                         page.screenshot(path=str(ARTIFACTS/f"multi-parity-{width}.png"))
                     self.assertEqual(errors,[])

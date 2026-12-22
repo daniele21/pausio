@@ -176,4 +176,9 @@
 #composition-controls .library-master-form > label,
 #composition-upload > label { min-width:0; }
 #composition-controls input:not([type=checkbox]), #composition-upload input[type=file] { min-width:0; max-width:100%; width:100%; }
+/* Existing take uploads use hidden absolute file inputs with separate labels.
+   The composition inspector uses a visible, in-flow file input. */
+#composition-upload input[type=file] { position:static; height:auto; opacity:1; font:inherit; }
+#composition-upload, #composition-controls, #composition-controls > form { min-width:0; max-width:100%; }
+#composition-controls h3, #composition-options label { overflow-wrap:anywhere; }
 #composition-controls .library-master-form button { white-space:normal; overflow-wrap:anywhere; }
