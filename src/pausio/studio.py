@@ -1808,12 +1808,20 @@ def run_studio(
         f"Sessione salvata localmente in: {workspace.directory}\n"
         "Per eliminare i media locali usa «Elimina dati locali»."
     )
-    if open_browser:
-        webbrowser.open(url)
+    from pausio.service_discovery import publish
+
+    descriptor = None
     try:
+        descriptor = publish(workspace.directory, server.server_port)
+        if open_browser:
+            webbrowser.open(url)
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
-        server.workspace.close()
+        try:
+            if descriptor is not None:
+                descriptor.unlink(missing_ok=True)
+        finally:
+            server.server_close()
+            server.workspace.close()

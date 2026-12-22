@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 import urllib.error
 import urllib.request
 from urllib.parse import quote, urlencode
@@ -34,13 +35,31 @@ class MCPToolError(ValueError):
     """User-visible tool error without leaking server paths or private data."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class StudioClient:
-    def __init__(self, port: int):
-        if type(port) is not int or not 1 <= port <= 65535:
+    def __init__(self, port: int | None, *, data_dir: Path | None = None):
+        if port is not None and (type(port) is not int or not 1 <= port <= 65535):
             raise ValueError("studio_port must be 1..65535")
-        self._base = f"http://127.0.0.1:{port}"
+        self._port = port
+        self._data_dir = data_dir
         # A loopback MCP bridge must never obey proxy environment variables.
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+    @property
+    def _base(self) -> str:
+        port = self._port
+        if port is None:
+            from pausio.service_discovery import discover
+            from pausio.studio_persistence import default_studio_directory
+            try:
+                port = discover(self._data_dir or default_studio_directory())
+            except (OSError, ValueError) as exc:
+                raise MCPToolError("Pausio Studio discovery unavailable; start Studio or check its data directory") from exc
+        return f"http://127.0.0.1:{port}"
 
     def request(self, method: str, path: str, payload: dict | None = None) -> dict:
         if method not in {"GET", "POST"} or path not in {
@@ -363,9 +382,9 @@ def response_for(message: Any, studio: StudioClient) -> dict | None:
             "error": {"code": -32601, "message": "Method not found"}}
 
 
-def serve_stdio(port: int, input_stream: TextIO = sys.stdin,
-                output_stream: TextIO = sys.stdout) -> None:
-    studio = StudioClient(port)
+def serve_stdio(port: int | None, input_stream: TextIO = sys.stdin,
+                output_stream: TextIO = sys.stdout, *, data_dir: Path | None = None) -> None:
+    studio = StudioClient(port, data_dir=data_dir)
     # MCP stdio protocol uses one JSON-RPC object per line; stdout is ONLY MCP.
     for line in input_stream:
         if len(line) > 1_000_000:

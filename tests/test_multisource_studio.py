@@ -138,7 +138,10 @@ class MultiSourceHTTP(unittest.TestCase):
         self.fail('job did not finish')
     def test_scoped_session_preparation(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
-        client = StudioClient(self.server.server_port)
+        from pausio.service_discovery import publish
+        # Same dynamic bridge used by TunnelPulse, including scoped library tools.
+        publish(self.root, self.server.server_port)
+        client = StudioClient(None, data_dir=self.root)
 
         def call(name, **args):
             return call_tool("pausio_"+name, args, client)

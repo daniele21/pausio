@@ -97,6 +97,35 @@ class LibraryE2E(unittest.TestCase):
                 w.close()
             self.assertEqual(hashlib.sha256(self.take.read_bytes()).hexdigest(), original_hash)
 
+    def test_eleven_take_batch_in_folder_with_spaces(self):
+        sources = self.base / "Recording folder"
+        sources.mkdir()
+        paths = []
+        for index in range(11):
+            target = sources / f"take {index:02}.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.take), "-c", "copy",
+                            "-metadata", f"comment=synthetic take {index}", str(target)],
+                           check=True, timeout=30, capture_output=True)
+            paths.append(target)
+        digests = {hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+        self.assertEqual(len(digests), 11)
+        prefix = ["library", "--data-dir", str(self.root)]
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(prefix + ["create", "rattle"]), 0)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(prefix + ["add", "rattle", *map(str, paths)]), 0)
+        self.assertEqual(len(json.loads(out.getvalue())["results"]), 11)
+        with MediaLibrary(self.root) as lib:
+            self.assertEqual({take["asset_id"] for take in lib.list_media("rattle")}, digests)
+            self.assertEqual(len(list(lib.originals.glob("*.mp4"))), 11)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(prefix + ["add", "rattle", *map(str, paths)]), 0)
+        self.assertTrue(all(item["reused"] for item in json.loads(out.getvalue())["results"]))
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(main(prefix + ["prepare", "rattle", "--profile", "360p"]), 0)
+        self.assertEqual(len(json.loads(out.getvalue())["results"]), 11)
+        self.assertEqual({hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}, digests)
+
     def test_real_proxy_cache_corruption_and_source_protection(self):
         with MediaLibrary(self.root) as lib:
             lib.create_session("rattle")

@@ -242,7 +242,7 @@ La mappa «Volto/Overlay/Grafica/Split» serve a navigare l'unica timeline.
 L'agente usa i consueti comandi tipizzati `scene.template.add/update/remove`
 e il catalogo `pausio_get_scene_templates` (formato v10).
 
-## Recording sessions + local media library (development)
+## Recording sessions + local media library (preview)
 
 The first multi-take foundation is available from the CLI: create a session,
 import a batch of video takes, deduplicate originals by SHA-256 across sessions,
@@ -250,7 +250,7 @@ prepare cached proxies and optionally cached local MLX transcripts, and open
 individual takes in independent existing Studio workspaces. No raw media upload
 and no implicit model download. See [the workflow and exact CLI commands](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
 The v10 editor remains single-source; the separate session workbench below
-supports v11 multi-source montage. Persistent background jobs remain planned.
+supports v11 multi-source montage. Preparation batches are recoverable; uploads and renders remain transient.
 
 **Multi-take in Studio (increment 2/3):** open `pausio studio`, then **Sessioni
 multi-take**. Import several takes, prepare 360p/720p viewing proxies, create
@@ -291,3 +291,9 @@ and transcription batches between takes. Resume with verified cache reuse,
 download a 360×640 montage review with audio, or grant local MCP clients
 temporary access to selected sample frames or sound.
 See [multi-take workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
+
+### Automatic local Studio discovery
+
+After updating, restart Studio once so it publishes its actual port. Use `pausio mcp` (without `--studio-port`) for automatic discovery; explicit ports remain supported. For a custom Studio `--data-dir`, pass the same directory to `pausio mcp --data-dir`. On macOS the default private descriptor is `~/Library/Application Support/Pausio/Studio/service.json`. TunnelPulse can use this file as its optional discovery input while retaining the configured loopback path and identity marker. Existing tunnel profiles need a one-time removal of `--studio-port 8765` to opt in. Never expose the Studio HTTP port directly.
+
+In the multi-take workbench, grant only the selected takes and separate transcript/preparation permissions before invoking the scoped MCP tools. Discovery supplies the HTTP port, never the sharing grant. Existing v10 projects remain in their private Studio directory; the media library is separate. A connector may need to refresh its MCP tool catalog after upgrade.
