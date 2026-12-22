@@ -53,7 +53,7 @@ PY2
 export PATH="$ffmpeg_dir:$PATH"
 ffmpeg -version | sed -n '1p'
 ffprobe -version | sed -n '1p'
-python -m pip install --no-cache-dir -e '.[asr]' 'playwright>=1.55,<2'
+python -m pip install --no-cache-dir -e '.[asr,face]' 'playwright>=1.55,<2'
 python -m playwright install chromium
 python scripts/check_security_workflows.py
 python scripts/validate_skills.py
@@ -73,4 +73,8 @@ result = transcribe_video_local(Path(sys.argv[1]), language="en", allow_model_do
 assert result["backend"] == "mlx-whisper" and result["text"].strip()
 assert result["segments"] and result["word_timestamps_available"], "Real ASR word timing required"
 print("Native offline ASR and word timings verified on synthetic media.")
+from pausio.face_reframe import propose_face_anchor
+face = propose_face_anchor(Path(sys.argv[1]), start_ms=0, end_ms=1000, zoom_pct=115, library_input=True)
+assert face["status"] == "skip", "Synthetic black video has no face"
+print("Native offline face detector correctly abstained on synthetic blank video.")
 PY2

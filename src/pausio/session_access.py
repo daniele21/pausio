@@ -15,11 +15,12 @@ class SessionAccess:
         self.reads = deque()
         self.starts = deque()
         self.stages = deque()
+        self.uploads = deque()
         self.montage = MontageAccess()
 
     def grant(self, studio, body):
         extended = isinstance(body, dict) and ("variant" in body or "edit" in body)
-        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit", *(("composition",) if "composition" in body else ())) if extended else
+        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit", *(k for k in ("composition", "asset_upload") if k in body)) if extended else
                      ("session", "assets", "text", "prepare"))
         if extended and (type(body["edit"]) is not bool or not body["edit"]):
             raise LibraryError("Consenso di montaggio non valido.")
@@ -29,6 +30,9 @@ class SessionAccess:
         composition = body.get("composition", False)
         if type(composition) is not bool or (composition and not extended):
             raise LibraryError("Consenso asset non valido.")
+        upload = body.get("asset_upload", False)
+        if type(upload) is not bool or (upload and (not extended or not composition)):
+            raise LibraryError("Importazione AI richiede un consenso asset separato.")
         with studio.library() as lib:
             authorized = frozenset(row["sha256"] for row in composition_assets.catalog(lib, body["session"])) if composition else frozenset()
             studio._assets(lib, body["session"], body["assets"])
@@ -42,6 +46,7 @@ class SessionAccess:
         self.edit = extended
         self.variant = body.get("variant")
         self.composition = authorized
+        self.asset_upload = upload
         self.assets = frozenset(body["assets"])
         self.session = body["session"]
         self.text = body["text"]
@@ -51,6 +56,7 @@ class SessionAccess:
         self.reads.clear()
         self.starts.clear()
         self.stages.clear()
+        self.uploads.clear()
         return self.summary()
 
     def revoke(self):
@@ -64,7 +70,7 @@ class SessionAccess:
             return self.revoke()
         return {"active": True, "session": self.session, "count": len(self.assets),
                 "text": self.text, "prepare": self.prepare, "seconds": int(self.until-now),
-                **({"edit": True, "variant": self.variant, "composition_count": len(self.composition)} if self.edit else {})}
+                **({"edit": True, "variant": self.variant, "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {})}
 
     @staticmethod
     def limit(queue, count):

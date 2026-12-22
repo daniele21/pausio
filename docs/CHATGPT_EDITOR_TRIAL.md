@@ -166,8 +166,12 @@ stdio transport from actual chat-client integration.
 Concedi in Studio il consenso separato per gli asset già importati, quindi
 `pausio_get_montage` restituisce ID hash, ruolo e metadati senza nomi originali.
 Usa `pausio_stage_montage_edits` con `audio.add/update/clip.mix/remove`,
-`audio.mixer.configure`, `image.overlay.add/update/remove`, oppure
+`audio.mixer.configure`, `image.overlay.add/update/remove`, `video.overlay.add/update/remove`, oppure
 `graphic.overlay.add/update/remove` (consenso testo). I payload esatti sono in
-[UI_MCP_PARITY.md](UI_MCP_PARITY.md). L'importazione dei file locali resta in
-Studio; nessun percorso, URL o condivisione automatica del file. Il creatore
+[UI_MCP_PARITY.md](UI_MCP_PARITY.md). Abilita separatamente l'importazione AI per `pausio_import_montage_asset`
+(max 512 KiB, ruolo e provenienza dichiarati); i file grandi restano in
+Studio. Nessun percorso, URL o condivisione automatica del file.
+Il mixer supporta bus distinti, trim e dissolvenze audio. Il B-roll è muto
+per preservare il parlato. `pausio_analyze_montage_face` propone crop statici
+locali opzionali, non tracking dinamico. Il creatore
 applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.

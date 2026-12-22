@@ -15,7 +15,7 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
   const uuid=()=>crypto.randomUUID().replaceAll('-','');
   let key='',catalog=[];
   const seconds=ms=>ms/1000;
-  const roles={music:'Musica',riser:'Riser',sfx:'Effetto sonoro',image:'Immagine PIP'};
+  const roles={music:'Musica',riser:'Riser',sfx:'Effetto sonoro',image:'Immagine PIP',video:'Video B-roll'};
   function submit(form,title,callback){
     const b=element('button','button button-outline',title);b.type='submit';form.append(b);
     form.addEventListener('submit',e=>{e.preventDefault();try{callback();}catch(err){report(err.message,true);}});
@@ -26,26 +26,39 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
     const form=sectionForm('Mixer voce / asset');
     const m=p.audio_mix;
     const [voice,vm,fx,fm]=addFields(form,number('Voce (dB)',m.voice_gain_db,-36,12),check('Silenzia voce',m.voice_muted),number('Asset audio (dB)',m.fx_gain_db,-36,12),check('Silenzia asset',m.fx_muted));
-    submit(form,'Salva mixer',()=>command('audio.mixer.configure',{voice_gain_db:+voice.value,voice_muted:vm.checked,fx_gain_db:+fx.value,fx_muted:fm.checked}));
+    const buses={};
+    for(const bus of ['music','riser','sfx']){
+      const [gain,mute]=addFields(form,number(roles[bus]+' (dB)',m.buses?.[bus]?.gain_db??0,-36,12),check('Silenzia '+roles[bus],m.buses?.[bus]?.muted??false));buses[bus]=[gain,mute];
+    }
+    submit(form,'Salva mixer',()=>command('audio.mixer.configure',{voice_gain_db:+voice.value,voice_muted:vm.checked,fx_gain_db:+fx.value,fx_muted:fm.checked,buses:Object.fromEntries(Object.entries(buses).map(([bus,[gain,mute]])=>[bus,{gain_db:+gain.value,muted:mute.checked}]))}));
     return form;
   }
   function itemForm(asset,item,p){
-    const image=asset.role==='image', type=image?'image.overlay':'audio';
+    const image=asset.role==='image',video=asset.role==='video', type=image?'image.overlay':video?'video.overlay':'audio';
     const form=sectionForm(roles[asset.role]+' · '+asset.label);
-    const start=item?.start_ms??0, duration=item?.duration_ms??Math.min(p.duration_ms,image?2000:asset.duration_ms);
-    const [at,len]=addFields(form,number('Inizio nel montaggio (s)',seconds(start),0,seconds(p.duration_ms),.001),number('Durata (s)',seconds(duration),image ? 0.4 : 0.001,Math.min(seconds(p.duration_ms),image?12:seconds(asset.duration_ms)),.001));
+    const start=item?.start_ms??0, duration=item?.duration_ms??Math.min(p.duration_ms,image?2000:video?Math.min(2000,asset.duration_ms):asset.duration_ms);
+    const [at,len]=addFields(form,number('Inizio nel montaggio (s)',seconds(start),0,seconds(p.duration_ms),.001),number('Durata (s)',seconds(duration),image||video ? 0.4 : 0.001,Math.min(seconds(p.duration_ms),image?12:video?Math.min(12,seconds(asset.duration_ms)):seconds(asset.duration_ms)),.001));
     let vals;
-    if(image) vals=addFields(form,number('Posizione X (%)',item?.x_pct??50,0,100),number('Posizione Y (%)',item?.y_pct??15,0,100),number('Larghezza (%)',item?.width_pct??45,20,70));
-    else vals=addFields(form,number('Gain (dB)',item?.gain_db??(asset.role==='music'?-24:-12),-36,12));
+    if(image||video) vals=addFields(form,number('Posizione X (%)',item?.x_pct??50,0,100),number('Posizione Y (%)',item?.y_pct??15,0,100),number('Larghezza (%)',item?.width_pct??45,20,70));
+    else vals=addFields(form,number('Gain (dB)',item?.gain_db??(asset.role==='music'?-24:-12),-36,12),
+      dropdown('Bus',[['fx','Asset audio (generico)'],...['music','riser','sfx'].map(k=>[k,roles[k]])],item?(item.bus??'fx'):asset.role),
+      number('Offset sorgente (s)',seconds(item?.source_start_ms??0),0,seconds(asset.duration_ms),.001),
+      number('Fade in (s)',seconds(item?.fade_in_ms??0),0,seconds(asset.duration_ms),.001),
+      number('Fade out (s)',seconds(item?.fade_out_ms??0),0,seconds(asset.duration_ms),.001));
+    if(video)vals.push(...addFields(form,number('Offset video sorgente (s)',seconds(item?.source_start_ms??0),0,seconds(asset.duration_ms),.001),check('Schermo intero',item?.full_frame??false)));
     submit(form,item?'Salva posizione':'Aggiungi alla timeline',()=>{
       const placement={id:item?.id??uuid(),asset_sha256:asset.sha256,filename:asset.filename,start_ms:Math.round(+at.value*1000),duration_ms:Math.round(+len.value*1000)};
       if(image)command(type+(item?'.update':'.add'),{image:{...placement,x_pct:+vals[0].value,y_pct:+vals[1].value,width_pct:+vals[2].value}});
-      else if(item)command('audio.update',{clip_id:item.id,start_ms:placement.start_ms,duration_ms:placement.duration_ms,gain_db:+vals[0].value});
-      else command('audio.add',{clip:{...placement,gain_db:+vals[0].value,muted:false}});
+      else if(video)command(type+(item?'.update':'.add'),{video:{...placement,x_pct:+vals[0].value,y_pct:+vals[1].value,width_pct:+vals[2].value,source_start_ms:Math.round(+vals[3].value*1000),full_frame:vals[4].checked}});
+      else {
+        const config={gain_db:+vals[0].value,bus:vals[1].value,source_start_ms:Math.round(+vals[2].value*1000),fade_in_ms:Math.round(+vals[3].value*1000),fade_out_ms:Math.round(+vals[4].value*1000)};
+        if(item)command('audio.update',{clip_id:item.id,start_ms:placement.start_ms,duration_ms:placement.duration_ms,...config});
+        else command('audio.add',{clip:{...placement,...config,muted:false}});
+      }
     });
     if(item){
-      if(!image)form.append(button(item.muted?'Riattiva traccia':'Silenzia traccia',()=>command('audio.clip.mix',{clip_id:item.id,gain_db:item.gain_db,muted:!item.muted})));
-      form.append(button('Rimuovi dalla timeline',()=>command(type+'.remove',image?{image_id:item.id}:{clip_id:item.id})));
+      if(!image&&!video)form.append(button(item.muted?'Riattiva traccia':'Silenzia traccia',()=>command('audio.clip.mix',{clip_id:item.id,gain_db:item.gain_db,muted:!item.muted})));
+      form.append(button('Rimuovi dalla timeline',()=>command(type+'.remove',image?{image_id:item.id}:video?{video_id:item.id}:{clip_id:item.id})));
     }
     return form;
   }
@@ -76,7 +89,7 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
       key=next;target.replaceChildren(mixer(p));
       if(p.clips.length){
         for(const a of catalog)target.append(itemForm(a,null,p));
-        for(const item of [...p.audio_clips,...p.image_overlays]){const a=catalog.find(a=>a.sha256===item.asset_sha256);if(a)target.append(itemForm(a,item,p));}
+        for(const item of [...p.audio_clips,...p.image_overlays,...(p.video_overlays||[])]){const a=catalog.find(a=>a.sha256===item.asset_sha256);if(a)target.append(itemForm(a,item,p));}
         target.append(graphicForm(p,null));for(const g of p.graphic_overlays)target.append(graphicForm(p,g));
       }
     }

@@ -306,8 +306,7 @@ also exposes **Sottotitoli** (reuse cached take transcripts, edit text/timing,
 font/style/position) and **Video FX** (manual zoom/motion and dip-black).
 These use typed history and the same FFmpeg preview/export engine alongside
 clip gain/mastering. See the [parity workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#parity-increment--ai-natural-subtitles-and-motion-in-montaggio).
-Imported audio FX/music, overlays and multi-take MCP edits are not yet
-ported; the single-take editor remains supported.
+The single-take editor remains supported; multi-take composition and scoped MCP authoring are available on the v11 development branch.
 
 ### AI-native multi-take authoring (development)
 
@@ -317,5 +316,8 @@ pauses, prepare transcripts, suggest motion, add editorial scenes and render
 a local review preview. The creator reviews and applies each batch; final
 approval/export stay in Studio. Separate per-revision switches authorize real
 preview JPEG/WAV samples. See the [UI/MCP parity matrix](docs/UI_MCP_PARITY.md)
-for exact tool contracts, permissions and remaining gaps. This does not yet
-port v10 imported audio/PIP/legacy graphic overlays to multi-take.
+for exact tool contracts, permissions and remaining gaps. v11 includes imported audio, role buses, fades and source offsets, PIP images,
+silent MP4/MOV B-roll, and graphic overlays. Bounded agent asset import
+requires a separate grant; the local picker handles larger files. Optional
+`pip install '.[face]'` enables stable-face crop proposals; no dynamic tracking.
+The live connector still needs a catalog refresh and real-client QA.

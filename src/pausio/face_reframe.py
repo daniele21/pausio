@@ -53,10 +53,10 @@ def _norm_anchor(
             "median_face_y_pct":round(cy*100)}
 
 
-def _sample_image(source:Path,at_ms:int, *, ffmpeg_exe:str)->bytes:
+def _sample_image(source:Path,at_ms:int, *, ffmpeg_exe:str, library_input=False)->bytes:
     proc=subprocess.run([
         ffmpeg_exe,"-hide_banner","-nostdin","-v","error",
-        "-ss",f"{at_ms/1000:.3f}","-i",str(source),
+        "-ss",f"{at_ms/1000:.3f}",*(["-protocol_whitelist","file","-format_whitelist","mov,matroska,webm"] if library_input else []),"-i",str(source),
         "-frames:v","1","-vf","scale=w=360:h=640:force_original_aspect_ratio=decrease,"
             "pad=360:640:(ow-iw)/2:(oh-ih)/2",
         "-f","image2pipe","-vcodec","mjpeg","-"
@@ -67,7 +67,7 @@ def _sample_image(source:Path,at_ms:int, *, ffmpeg_exe:str)->bytes:
 
 
 def propose_face_anchor(
-    source:Path, *, start_ms:int,end_ms:int,zoom_pct:int
+    source:Path, *, start_ms:int,end_ms:int,zoom_pct:int,library_input=False
 )->dict:
     """No network or model-weight download; no face identity recognition."""
     if (not source.is_file() or source.is_symlink() or
@@ -95,7 +95,7 @@ def propose_face_anchor(
     ambiguous=0
     for i in range(num):
         at=start_ms+round((end_ms-start_ms)*(i+1)/(num+1))
-        encoded=_sample_image(source,at,ffmpeg_exe=exe)
+        encoded=_sample_image(source,at,ffmpeg_exe=exe,library_input=library_input)
         frame=cv2.imdecode(np.frombuffer(encoded,dtype=np.uint8),cv2.IMREAD_COLOR)
         if frame is None:
             continue

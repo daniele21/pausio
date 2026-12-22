@@ -150,9 +150,13 @@ entry alone does not establish client support.
   The source-owned `.github/ci/local-test.sh` exercises synthetic media,
   FFmpeg/libass, real Playwright and native cache-only ASR. A missing cached
   model fails the native gate; do not report an unrun Mac gate as successful.
-- Composition files are imported by the human into the private bounded session
-  catalog. Never pass filename paths, network assets or raw filter expressions
-  through MCP. Separate explicit consent grants the existing hash IDs/metadata;
-  do not share original labels or bytes. UI and MCP placement share the v11
-  reducer, asset validation and rendering/mastering pipeline. Keep the matrix in
+- Composition files use the private bounded session catalog. Human file picker
+  and explicitly opted-in MCP base64 upload (512 KiB, declared provenance,
+  4 attempts/minute) use the same validated importer. Never pass filename paths, network assets or raw filter expressions
+  through MCP. Separate explicit consent grants the existing hash IDs/metadata; a further
+  explicit grant permits new small assets, not reads of original labels or bytes. UI and MCP placement share the v11
+  reducer, asset validation and rendering/mastering pipeline. Audio buses, fades,
+  source offsets and silent video B-roll have typed portable payloads. Optional
+  face-aware framing proposes a static bounded transform, never identity or
+  dynamic tracking. Keep the matrix in
   docs/UI_MCP_PARITY.md and the executable tests in sync.

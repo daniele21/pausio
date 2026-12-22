@@ -289,3 +289,20 @@ clip occurrence. Both clients use the same replay and FFmpeg graph. Separate
 Studio consent grants the existing asset metadata only, not bytes or filesystem
 access. For native validation use the private owner-gated central-direct
 local-runner-infra workflow, never public source dispatch or self-hosted PRs.
+
+
+## v11: explicit agent asset upload, advanced audio and silent B-roll
+
+Separate upload consent (in addition to composition metadata consent) grants
+bounded 512 KiB byte imports through the same session-owned importer; no
+timeline mutation until a reviewed proposal. Preserve declared provenance,
+verify actual codec/size/duration/hash, prohibit paths/URLs and existing
+ungranted hashes. B-roll MP4/MOV has bounded duration/resolution/frame rate,
+explicit source/output timing, silent PIP or center-cropped full frame; one
+canonical compositor before text and captions. Optional audio bus configuration,
+per-placement source offset and fades preserve old v11 playback defaults; the
+same mix chain feeds measurement and final encoding. The optional local face
+job proposes a stable static crop or abstains, not dynamic tracking, and emits
+the existing transform event. Native CI includes optional face dependency
+inside the isolated environment and checks a real abstention on synthetic media;
+no global Homebrew installation. Actual connector exposure is a separate gate.

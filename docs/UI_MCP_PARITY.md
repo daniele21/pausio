@@ -24,8 +24,10 @@ effects and validation, not that remote clients can bypass user consent.
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Independent evidence-pack review/consent; motion clips local/file handoff |
 | Apply staged agent edits, final approval/export | Human Studio UI | Human-only | Explicit acceptance, preview review, final confirmation; export stays local |
 | JSON project import/export | UI | Agent reads scoped projection and submits typed edits | File-level transfer remains human-controlled |
-| Music/riser/SFX placement, voice/FX mixer, PIP images, source graphics | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Raw import human-only; separate asset consent; shared renderer |
-| Video B-roll MP4/MOV, semantic auto-editing, face-aware v11 reframing | Not implemented in v11 | Not implemented in v11 | Do not advertise as available |
+| Music/riser/SFX buses, fades, source trims, PIP images, source graphics, silent B-roll video | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Separate asset consent; shared renderer |
+| Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
+| Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
+| Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
 The original v10 Studio at / retains legacy MCP operations documented in
 [TOOL_CATALOG.md](TOOL_CATALOG.md). Some legacy tooling and security contracts
@@ -87,27 +89,49 @@ sound/visual quality or live ChatGPT/Claude tunnel support.
 
 ## Composition assets (v11)
 
-Human-only raw import in Studio: select music, riser, SFX (32 MiB/180 s maximum)
-or PNG/JPEG/WebP (12 MiB, max 12 MP), declaring that you can use the media.
+Local raw import in Studio: select music, riser, SFX (32 MiB/180 s maximum)
+PNG/JPEG/WebP (12 MiB, max 12 MP), or silent B-roll MP4/MOV (32 MiB/60 s, max 1080p/60 fps), declaring that you can use the media.
 Private session registry, max 32 files, content SHA-256, canonical digest filename,
 provenance `user_supplied`. No paths/URLs or original bytes shared over MCP.
 Select the separate asset consent when granting AI proposals; only already imported
 IDs, role, duration/dimensions, digest filename and declared provenance are
-visible, not original labels. Renew the grant after importing new assets.
+visible, not original labels. Renew the grant after manually importing new assets. A separate **new AI asset upload** checkbox
+permits `pausio_import_montage_asset({scope,variant,revision,role,filename,origin,data_base64})`
+for at most 512 KiB decoded bytes per call, four attempts/minute, within the same
+15-minute grant, 32-asset catalog and local quota. Role is music/riser/sfx/image/video.
+Origin is user_supplied/created_for_user/licensed_by_user; not independent license verification.
+Upload adds metadata and immutable bytes to the private catalog, not a timeline edit.
+Returned hash is granted to the calling scope; prior ungranted assets require renewal.
+Placement remains a staged reviewed command. No URL, path, source-take import or remote retrieval.
 
 | Operation | UI and canonical MCP stage payload |
 |---|---|
-| Mixer | `audio.mixer.configure {voice_gain_db,voice_muted,fx_gain_db,fx_muted}` |
-| Audio placement | `audio.add {clip:{id,asset_sha256,filename,start_ms,duration_ms,gain_db,muted}}` |
-| Move/trim audio | `audio.update {clip_id,start_ms,duration_ms,gain_db}` |
+| Mixer | `audio.mixer.configure {voice_gain_db,voice_muted,fx_gain_db,fx_muted,buses?}`; optional buses = music/riser/sfx each {gain_db,muted} |
+| Audio placement | `audio.add {clip:{id,asset_sha256,filename,start_ms,duration_ms,gain_db,muted,bus?,source_start_ms?,fade_in_ms?,fade_out_ms?}}` |
+| Move/trim audio | `audio.update {clip_id,start_ms,duration_ms,gain_db,bus?,source_start_ms?,fade_in_ms?,fade_out_ms?}` |
 | Per-placement mix/remove | `audio.clip.mix {clip_id,gain_db,muted}`, `audio.remove {clip_id}` |
 | PIP add/update/remove | `image.overlay.add/update {image:{id,asset_sha256,filename,start_ms,duration_ms,x_pct,y_pct,width_pct}}`; `image.overlay.remove {image_id}` |
+| Silent video B-roll | `video.overlay.add/update {video:{id,asset_sha256,filename,start_ms,duration_ms,source_start_ms,x_pct,y_pct,width_pct,full_frame}}`; `video.overlay.remove {video_id}` |
 | Source graphic add/update/remove | `graphic.overlay.add/update {graphic:{id,segment_id,start_ms,end_ms,text,kind,animation,x_pct,y_pct,font_size,color}}`; `graphic.overlay.remove {graphic_id}` (text consent) |
 
 Audio/PIP use edited-output time, graphics use the specific clip occurrence's
 source time. Image/audio placement uses the same canonical tape, private registry
 and render for both clients; out-of-bounds trims fail closed rather than silently
 remove overlays. Mastering measures the actual final mix before final encoding.
-Audio assets use a shared FX bus and per-placement gain/mute (not separate music,
-riser and SFX buses yet). No source-offset trims, fades, imported video B-roll,
-or raw MCP asset upload in v11 yet. Real client compatibility is a separate test.
+The FX master controls all audio assets; optional independent music/riser/SFX
+sub-buses and per-placement gain/mute, source offsets and nonoverlapping fades
+are persisted in v11 events. Old events default to the generic FX bus, zero
+offset/fades; no migration silently reassigns them. Both mastering passes share
+the identical mix chain. B-roll uses edited output time and source offset,
+0.4–12 s per placement, up to 4, PIP or center-cropped full-frame, with
+original narration unchanged; its own audio is ignored by design. New events
+fail closed in older readers that do not support them.
+
+Face suggestion: `pausio_analyze_montage_face({scope,variant,revision,clip_id,start_ms,end_ms,zoom_pct})`
+starts the shared bounded job (500–60000 ms within the clip, 105–130%).
+With optional `pip install '.[face]'`, five local frames are evaluated for one
+stable face. Poll `pausio_get_montage_job` for face_proposal. A ready result
+contains a validated constant `video.transform.add`; otherwise it skips.
+No face images/identity leave the local tool. UI applies or MCP stages the same
+command. This is static reframing, not dynamic face tracking. Real chat client
+compatibility and actual smartphone footage quality remain separate tests.

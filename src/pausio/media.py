@@ -19,6 +19,7 @@ from pausio.captions import ass_document
 from pausio.graphic_overlays import compose_graphics_ass
 from pausio.split_dashboard import compile_speaker_splits
 from pausio.image_overlays import validate_image_overlays
+from pausio.video_overlays import validate_video_overlays, VIDEO_EXTENSIONS, MAX_VIDEO_BYTES, MAX_VIDEO_MS
 from pausio.domain import Interval
 from pausio.visual_fx import motion_filter, prepare_motion_fx
 from pausio.visual_transitions import compile_dips
@@ -145,7 +146,7 @@ def probe(path: Path) -> MediaInfo:
 def asset_input_options(path: Path) -> list[str]:
     formats = {".png":"png_pipe,image2", ".jpg":"jpeg_pipe,image2", ".jpeg":"jpeg_pipe,image2",
                ".webp":"webp_pipe,image2", ".wav":"wav", ".mp3":"mp3",
-               ".m4a":"mov", ".aac":"aac", ".flac":"flac", ".ogg":"ogg"}
+               ".m4a":"mov", ".mp4":"mov", ".mov":"mov", ".aac":"aac", ".flac":"flac", ".ogg":"ogg"}
     if path.suffix.lower() not in formats:
         raise MediaError("Unsupported composition asset format")
     return ["-protocol_whitelist", "file", "-format_whitelist", formats[path.suffix.lower()]]
@@ -187,6 +188,35 @@ def probe_image(path: Path, *, restricted=False) -> tuple[int, int]:
         return width, height
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise MediaError("Impossibile leggere l'immagine importata.") from exc
+
+
+def probe_broll(path: Path) -> MediaInfo:
+    """Bounded local MP4/MOV preflight. Only the video stream is rendered."""
+    from fractions import Fraction
+    if path.is_symlink() or not path.is_file() or path.suffix.lower() not in VIDEO_EXTENSIONS or not 0 < path.stat().st_size <= MAX_VIDEO_BYTES:
+        raise MediaError("Video B-roll non valido (MP4/MOV max 32 MiB).")
+    result = _run([require_binary("ffprobe"), "-v", "error", *asset_input_options(path),
+                   "-probesize", "2000000", "-analyzeduration", "2000000",
+                   "-show_streams", "-show_format", "-of", "json", str(path)], timeout_s=20)
+    try:
+        data = json.loads(result.stdout)
+        streams = data["streams"]
+        video = [v for v in streams if v["codec_type"] == "video"]
+        if len(video) != 1 or len(streams) > 2 or any(v["codec_type"] not in {"video","audio"} for v in streams):
+            raise ValueError()
+        v = video[0]
+        if v.get("disposition", {}).get("attached_pic") or v["codec_name"] not in {"h264","hevc","mpeg4"}:
+            raise ValueError()
+        w,h = int(v["width"]),int(v["height"])
+        length = _milliseconds(v.get("duration"))
+        if length is None or not 400 <= length <= MAX_VIDEO_MS or not (32 <= w <= 1920 and 32 <= h <= 1920 and w*h <= 1920*1080):
+            raise ValueError()
+        fps = Fraction(v["avg_frame_rate"])
+        if not 1 <= fps <= 60:
+            raise ValueError()
+        return MediaInfo(length,w,h,any(x["codec_type"]=="audio" for x in streams),v["codec_name"],v["avg_frame_rate"])
+    except (ValueError, KeyError, TypeError, ZeroDivisionError) as exc:
+        raise MediaError("B-roll richiede un video H.264/HEVC/MPEG4 fino a 1080p, 60 fps, 60 s.") from exc
 
 
 def probe_audio(path: Path, *, restricted=False) -> int:
@@ -272,6 +302,7 @@ def render(
     graphic_overlays: list[dict] | None = None,
     scene_templates: list[dict] | None = None,
     image_overlays: list[tuple[Path, dict]] | None = None,
+    video_overlays: list[tuple[Path, dict]] | None = None,
     output_window: tuple[int, int] | None = None,
     clip_sources: tuple[tuple[Path, bool], ...] | None = None,
     multi_audio: dict | None = None,
@@ -324,6 +355,10 @@ def render(
     if graphic_overlays is not None and not isinstance(graphic_overlays, list):
         raise MediaError("graphic_overlays must be a list or None")
     images = image_overlays or []
+    videos = video_overlays or []
+    if videos and clip_sources is None:
+        raise MediaError("Video B-roll requires the multi-source renderer.")
+    overlays = [(p,c,False) for p,c in images] + [(p,c,True) for p,c in videos]
     output_ms = sum(s.end_ms - s.start_ms for s in segments)
     try:
         validate_window(output_window, output_ms)
@@ -331,13 +366,14 @@ def render(
         raise MediaError(str(exc)) from exc
     try:
         validate_image_overlays([clip for _, clip in images], output_ms)
+        validate_video_overlays([clip for _, clip in videos], output_ms)
     except ValueError as exc:
         raise MediaError(str(exc)) from exc
     if clip_sources is not None:
         from pausio.project_commands import _audio_clip, _validate_multi_audio_clips
-        _validate_multi_audio_clips([_audio_clip(c, output_ms) for _, c in audio_fx or []], output_ms)
+        _validate_multi_audio_clips([_audio_clip(c, output_ms, multi=True) for _, c in audio_fx or []], output_ms)
         for asset, clip in audio_fx or []:
-            if probe_audio(asset, restricted=True) < clip["duration_ms"]:
+            if probe_audio(asset, restricted=True) < clip["duration_ms"] + clip.get("source_start_ms", 0):
                 raise MediaError("Audio asset shorter than the placement.")
             with asset.open("rb") as data:
                 if hashlib.file_digest(data, "sha256").hexdigest() != clip["asset_sha256"]:
@@ -350,6 +386,13 @@ def render(
             digest = hashlib.file_digest(data, "sha256").hexdigest()
         if digest != clip["asset_sha256"]:
             raise MediaError("Hash dell'immagine B-roll differente; reimporta l'asset.")
+    for asset, clip in videos:
+        info = probe_broll(asset)
+        if clip["source_start_ms"] + clip["duration_ms"] > info.duration_ms:
+            raise MediaError("Video B-roll sorgente troppo breve.")
+        with asset.open("rb") as data:
+            if hashlib.file_digest(data, "sha256").hexdigest() != clip["asset_sha256"]:
+                raise MediaError("Hash video B-roll diverso.")
     has_text = bool(captions) or bool(graphic_overlays) or bool(scene_templates)
     # Validate subtitle text/style for both preview and final output.
     render_ffmpeg = require_binary("ffmpeg")
@@ -442,7 +485,7 @@ def render(
     split_scenes = [s for s in scene_templates or []
                     if s["template"] == "dashboard_split"]
     normalized = "[normalv]" if split_scenes else (
-        "[pipbase]" if images else "[basev]" if has_text else "[outv]")
+        "[pipbase]" if overlays else "[basev]" if has_text else "[outv]")
     components.append(
         f"[joinedv]fps=30,scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease,"
         f"pad={size[0]}:{size[1]}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"
@@ -450,11 +493,11 @@ def render(
     )
     if split_scenes:
         speaker = compile_speaker_splits(components, normalized, split_scenes, size)
-        last_label = "[pipbase]" if images else "[basev]" if has_text else "[outv]"
+        last_label = "[pipbase]" if overlays else "[basev]" if has_text else "[outv]"
         components.append(f"{speaker}null{last_label}")
-    if images:
+    if overlays:
         last = "[pipbase]"
-        for i, (_, clip) in enumerate(images):
+        for i, (_, clip, is_video) in enumerate(overlays):
             # Input order: original video, sound FX, then image assets.
             input_index = (len(clip_sources) if clip_sources is not None else 1) + len(audio_fx or []) + i
             width = max(2, round(size[0]*clip["width_pct"]/100)//2*2)
@@ -463,20 +506,28 @@ def render(
             end = (clip["start_ms"]+clip["duration_ms"])/1000
             x = clip["x_pct"]/100
             y = clip["y_pct"]/100
-            components.append(
-                f"[{input_index}:v:0]scale={width}:{height}:"
-                "force_original_aspect_ratio=decrease,format=rgba"
-                f"[pipimage{i}]"
-            )
-            target = "[basev]" if has_text and i==len(images)-1 else (
-                "[outv]" if i==len(images)-1 else f"[pipstage{i}]"
+            if is_video:
+                if clip["full_frame"]:
+                    width,height=size
+                    x=y=.5
+                offset=clip["source_start_ms"]/1000
+                duration=clip["duration_ms"]/1000
+                geometry=(f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+                          if clip["full_frame"] else f"scale={width}:{height}:force_original_aspect_ratio=decrease")
+                components.append(f"[{input_index}:v:0]trim=start={offset:.3f}:duration={duration:.3f},"
+                                  f"setpts=PTS-STARTPTS+{start:.3f}/TB,{geometry},setsar=1,format=rgba[pipimage{i}]")
+            else:
+                components.append(f"[{input_index}:v:0]scale={width}:{height}:force_original_aspect_ratio=decrease,format=rgba[pipimage{i}]")
+            target = "[basev]" if has_text and i==len(overlays)-1 else (
+                "[outv]" if i==len(overlays)-1 else f"[pipstage{i}]"
             )
             components.append(
                 f"{last}[pipimage{i}]overlay="
                 f"x='(main_w-overlay_w)*{x:.3f}':"
                 f"y='(main_h-overlay_h)*{y:.3f}':"
-                f"enable='between(t\\,{start:.3f}\\,{end:.3f})':shortest=1:format=auto"
-                + (",format=yuv420p" if i==len(images)-1 else "")
+                f"enable='gte(t\\,{start:.3f})*lt(t\\,{end:.3f})':"
+                + ("eof_action=pass:shortest=0:repeatlast=0:format=auto" if is_video else "shortest=1:format=auto")
+                + (",format=yuv420p" if i==len(overlays)-1 else "")
                 + target
             )
             last = target
@@ -542,6 +593,8 @@ def render(
             args.extend((asset_input_options(path) if clip_sources is not None else []) + ["-i", str(path)])
         for path, _ in images:
             args.extend((asset_input_options(path) if clip_sources is not None else []) + ["-loop", "1", "-framerate", "30", "-i", str(path)])
+        for path, _ in videos:
+            args.extend(asset_input_options(path) + ["-i", str(path)])
         video_label, audio_label = append_window_filters(
             filters, output_window,
             audio_label=("[outa]" if mixing or master_filter else "[joineda]")

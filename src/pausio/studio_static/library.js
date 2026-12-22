@@ -51,7 +51,7 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='pause-analysis'?'Analisi pause AI Natural…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
+      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='face-reframe'?'Analisi inquadratura locale…':job.kind==='pause-analysis'?'Analisi pause AI Natural…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
       if (['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
@@ -203,22 +203,24 @@
       if(data!==current||locked()||grant!==data.mcp_access)return;
       data.mcp_access=next.mcp_access;
       drawAccess();
-      if(JSON.stringify(next.job)!==JSON.stringify(data.job)||JSON.stringify(next.agent_proposal)!==JSON.stringify(data.agent_proposal)||next.project?.revision!==data.project?.revision)await refresh();
+      if(JSON.stringify(next.job)!==JSON.stringify(data.job)||JSON.stringify(next.agent_proposal)!==JSON.stringify(data.agent_proposal)||next.project?.revision!==data.project?.revision||JSON.stringify(next.composition_assets)!==JSON.stringify(data.composition_assets))await refresh();
       else drawAgentProposal();
     } catch(e){report(e.message,true);}
   },5000);
   $('montage-agent-grant').addEventListener('click',()=>perform(async()=>{
     const assets=readyAssets();
     if(!variant||!assets.length||assets.length>32)throw new Error('Seleziona una variante e fino a 32 take.');
-    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,composition:$('composition-consent').checked});
-    $('composition-consent').checked=false;
+    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,composition:$('composition-consent').checked,asset_upload:$('asset-upload-consent').checked});
+    $('composition-consent').checked=$('asset-upload-consent').checked=false;
   },'Assistente autorizzato a proporre modifiche.'));
   $('montage-agent-revoke').addEventListener('click',()=>perform(()=>post('revoke-session',{}),'Accesso revocato.'));
+  $('composition-consent').addEventListener('change',()=>{if(!$('composition-consent').checked)$('asset-upload-consent').checked=false;});
+  $('asset-upload-consent').addEventListener('change',()=>{if($('asset-upload-consent').checked)$('composition-consent').checked=true;});
   let compositionConsentScope = null;
   function drawAgentProposal(){
     const consentScope=session+":"+variant;
-    if(compositionConsentScope!==consentScope){$('composition-consent').checked=false;compositionConsentScope=consentScope;}
-    $('composition-consent').disabled=locked()||!data.project;
+    if(compositionConsentScope!==consentScope){$('composition-consent').checked=$('asset-upload-consent').checked=false;compositionConsentScope=consentScope;}
+    $('composition-consent').disabled=$('asset-upload-consent').disabled=locked()||!data.project;
     const a=data.mcp_access, p=data.agent_proposal, active=a?.active&&a.edit&&a.session===session&&a.variant===variant;
     $('montage-agent-grant').disabled=locked()||!data.project||!readyAssets().length||readyAssets().length>32;
     $('montage-agent-grant').textContent=active?'Rinnova accesso AI':'Autorizza proposte AI';

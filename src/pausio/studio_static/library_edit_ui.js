@@ -159,8 +159,23 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
     });
     $('montage-auto-apply').disabled=busy||!autoSelected.size;
   }
+  function faceProposal(){
+    const f=currentJob?.face_proposal,s=scope();
+    return f&&f.session===s.session&&f.variant===s.variant&&f.revision===project?.revision?f:null;
+  }
+  $('montage-face-suggest').addEventListener('click',()=>perform(()=>post('job',{kind:'face-reframe',...scope(),revision:project.revision,clip_id:m('clip').value,start_ms:Math.round(+m('start').value*1000),end_ms:Math.round(+m('end').value*1000),zoom_pct:+m('to').value})));
+  $('montage-face-apply').addEventListener('click',()=>{const f=faceProposal();if(f?.command)command(f.command.type,f.command.payload);});
+  function drawFace(){
+    const f=faceProposal();
+    $('montage-face-suggest').disabled=busy||!project?.clips.length;
+    $('montage-face-review').hidden=!f;
+    if(f){
+      $('montage-face-status').textContent=f.status==='ready'?'Inquadratura proposta da campioni locali; controlla l’anteprima.':'Nessuna inquadratura sicura consigliata: volto assente, ambiguo, in movimento o effetto sovrapposto.';
+      $('montage-face-apply').hidden=!f.command;$('montage-face-apply').disabled=busy;
+    }
+  }
   function drawFx(){
-    $('montage-fx').hidden=!project?.clips.length;drawAuto();
+    $('montage-fx').hidden=!project?.clips.length;drawAuto();drawFace();
     const motion=project?.video_fx||[], dips=project?.video_transitions||[], clips=project?.clips||[];
     $('montage-fx-count').textContent=motion.length+' movimenti · '+dips.length+' transizioni';
     const newScope=JSON.stringify(scope());

@@ -112,25 +112,27 @@ class SessionStudio:
                 raise LibraryError("Metadati del take non corrispondenti al progetto.")
             if verify and asset not in resolved:
                 resolved[asset] = lib.original(session, asset)
-        composition = [(row, False) for row in tape.view.audio_clips] + [(row, True) for row in tape.view.image_overlays]
+        composition = [(row, "audio") for row in tape.view.audio_clips] + [(row, "image") for row in tape.view.image_overlays] + [(row, "video") for row in tape.view.video_overlays]
         if history:
             historical_audio = {}
             for cmd in tape.commands:
                 if cmd["type"] == "audio.add":
                     row = cmd["payload"]["clip"]
                     historical_audio[row["id"]] = dict(row)
-                    composition.append((row, False))
+                    composition.append((row, "audio"))
                 elif cmd["type"] == "audio.update":
                     row = historical_audio[cmd["payload"]["clip_id"]]
                     row = {**row, **{k:v for k,v in cmd["payload"].items() if k != "clip_id"}}
                     historical_audio[row["id"]] = row
-                    composition.append((row, False))
+                    composition.append((row, "audio"))
                 elif cmd["type"] in ("image.overlay.add", "image.overlay.update"):
-                    composition.append((cmd["payload"]["image"], True))
-        for clip, image in composition:
+                    composition.append((cmd["payload"]["image"], "image"))
+                elif cmd["type"] in ("video.overlay.add", "video.overlay.update"):
+                    composition.append((cmd["payload"]["video"], "video"))
+        for clip, kind in composition:
             row = assets.get(lib, session, clip["asset_sha256"])
-            if (row["filename"] != clip["filename"] or (row["role"] == "image") != image or
-                    (not image and clip["duration_ms"] > row["duration_ms"])):
+            if (row["filename"] != clip["filename"] or (row["role"] not in ({"music","riser","sfx"} if kind == "audio" else {kind})) or
+                    (kind != "image" and clip["duration_ms"] + clip.get("source_start_ms", 0) > row["duration_ms"])):
                 raise LibraryError("Identità, formato o durata asset non corrispondenti.")
             if verify:
                 resolved[row["sha256"]] = assets.path(lib, session, row)
@@ -165,7 +167,7 @@ class SessionStudio:
                                          "can_undo": tape.can_undo, "can_redo": tape.can_redo,
                                          "duration_ms": clips[-1]["output_end_ms"] if clips else 0,
                                          "audio_master": tape.view.multi_audio, "audio_mix": tape.view.audio_mix,
-                                         "audio_clips": list(tape.view.audio_clips), "image_overlays": list(tape.view.image_overlays),
+                                         "audio_clips": list(tape.view.audio_clips), "image_overlays": list(tape.view.image_overlays), "video_overlays": list(tape.view.video_overlays),
                                          "graphic_overlays": list(tape.view.graphic_overlays),
                                          "source_captions": list(tape.view.source_captions),
                                          "caption_style": tape.view.caption_style,
@@ -579,6 +581,16 @@ class SessionStudio:
                 total = len(body["windows"])
                 self._drop_pack()
                 body = {**body, "token": uuid.uuid4().hex}
+            elif kind == "face-reframe":
+                self._keys(body, ("kind", "session", "variant", "revision", "clip_id", "start_ms", "end_ms", "zoom_pct"))
+                tape = self._tape(lib, body["session"], body["variant"])
+                clip = next((c for c in tape.view.clips if c["clip_id"] == body["clip_id"]), None)
+                a,b,z = body["start_ms"],body["end_ms"],body["zoom_pct"]
+                if (type(body["revision"]) is not int or body["revision"] != tape.revision or not clip or
+                    any(type(v) is not int for v in (a,b,z)) or not clip["start_ms"] <= a < b <= clip["end_ms"] or
+                    not 500 <= b-a <= 60000 or not 105 <= z <= 130):
+                    raise LibraryError("Intervallo reframing non valido (500 ms–60 s; zoom 105–130%).")
+                total = 1
             elif kind == "pause-analysis":
                 self._keys(body, ("kind", "session", "variant", "revision", "clip_id"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -678,6 +690,31 @@ class SessionStudio:
                         pack = build_pack(lib, session, body["token"], body["windows"],
                                           body["modalities"], dossier, progress)
                     self._publish_pack(pack)
+                elif kind == "face-reframe":
+                    from .face_reframe import propose_face_anchor, FaceAnalysisUnavailable
+                    variant = body["variant"]
+                    tape = self._tape(lib, session, variant)
+                    if tape.revision != body["revision"]:
+                        raise LibraryError("Il montaggio è cambiato; ripeti l'analisi.")
+                    clip = next(c for c in tape.view.clips if c["clip_id"] == body["clip_id"])
+                    a,b,z = body["start_ms"],body["end_ms"],body["zoom_pct"]
+                    try:
+                        result = propose_face_anchor(lib.original(session,clip["source"]["sha256"]),start_ms=a,end_ms=b,zoom_pct=z,library_input=True)
+                    except FaceAnalysisUnavailable:
+                        raise LibraryError("Reframing non disponibile: installa OpenCV locale opzionale o verifica la sorgente.") from None
+                    proposal = {"session":session,"variant":variant,"revision":tape.revision,
+                                "status":result["status"],"reason":result.get("reason")}
+                    if result["status"] == "ready":
+                        effect = {"id":uuid.uuid4().hex,"segment_id":clip["clip_id"],"start_ms":a,"end_ms":b,
+                                  "kind":"punch","start_scale_pct":z,"end_scale_pct":z,
+                                  "anchor_x_pct":result["anchor_x_pct"],"anchor_y_pct":result["anchor_y_pct"]}
+                        try:
+                            tape.append("video.transform.add", {"effect":effect})
+                        except ProjectFormatError:
+                            proposal.update(status="skip",reason="conflicting_motion")
+                        else:
+                            proposal["command"]={"type":"video.transform.add","payload":{"effect":effect}}
+                    self.job = {**self.job,"done":1,"face_proposal":proposal}
                 elif kind == "pause-analysis":
                     variant = body["variant"]
                     tape = self._tape(lib, session, variant)
@@ -739,6 +776,7 @@ class SessionStudio:
                                    audio_mix=tape.view.audio_mix,
                                    audio_fx=[(paths[c["asset_sha256"]], c) for c in tape.view.audio_clips],
                                    image_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.image_overlays],
+                                   video_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.video_overlays],
                                    graphic_overlays=multi_output_graphics(tape))
                             if kind == "review" and staged.stat().st_size > 64*1024**2:
                                 raise LibraryError("Copia di revisione oltre 64 MiB.")

@@ -362,6 +362,75 @@ class MultiSourceHTTP(unittest.TestCase):
             from pausio import composition_assets
             with self.assertRaises(LibraryError):composition_assets.get(lib,"other",ingest["sha256"])
 
+    def test_v11_agent_import_broll_audio_and_face_parity(self):
+        import base64
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        p=self.state()["project"]
+        for asset in (a,b):
+            p=self.command(p,"clip.add",{"asset_id":asset,"start_ms":0,"end_ms":1200})["project"]
+        origin={"Origin":"http://"+self.host}
+        client=StudioClient(self.server.server_port)
+        def grant(upload=False):
+            body={"session":"shoot","variant":"angle-a","assets":[a,b],"edit":True,"text":True,"prepare":True,"composition":True,"asset_upload":upload}
+            self.assertEqual(self.req("POST","/api/library/grant-session",body,origin)[0],200)
+            return {"scope":call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"],"variant":"angle-a"}
+        video=self.root/"broll.mp4"; wav=self.root/"fx.wav"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=lime:s=96x96:d=1:r=30","-c:v","libx264","-pix_fmt","yuv420p",str(video)],check=True)
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","sine=frequency=880:duration=2","-c:a","pcm_s16le",str(wav)],check=True)
+        scope=grant()
+        def imp(file,role,**kw):
+            return call_tool("pausio_import_montage_asset",{**scope,"revision":p["revision"],"filename":file.name,"origin":"created_for_user","role":role,"data_base64":base64.b64encode(file.read_bytes()).decode(),**kw},client)
+        with self.assertRaises(MCPToolError):imp(video,"video")
+        scope=grant(True)
+        with self.assertRaises(MCPToolError):imp(video,"video",filename="../broll.mp4")
+        with self.assertRaises(MCPToolError):imp(video,"video",revision=p["revision"]-1)
+        v=imp(video,"video")["asset"]; au=imp(wav,"music")["asset"]
+        self.assertNotIn("label",v); self.assertEqual(v["provenance"],"created_for_user")
+        self.assertEqual(self.state()["project"]["revision"],p["revision"])
+        self.assertEqual(len(call_tool("pausio_get_montage",scope,client)["composition_assets"]),2)
+        broll={"id":"a"*32,"asset_sha256":v["sha256"],"filename":v["filename"],"start_ms":500,"duration_ms":600,"source_start_ms":200,"full_frame":True,"x_pct":50,"y_pct":50,"width_pct":50}
+        audio={"id":"b"*32,"asset_sha256":au["sha256"],"filename":au["filename"],"start_ms":500,"duration_ms":1000,"source_start_ms":700,"fade_in_ms":250,"fade_out_ms":250,"bus":"music","gain_db":-6,"muted":False}
+        mix={"voice_gain_db":0,"voice_muted":True,"fx_gain_db":0,"fx_muted":False,"buses":{k:{"gain_db":0,"muted":k!="music"} for k in ("music","riser","sfx")}}
+        commands=[{"type":"video.overlay.add","payload":{"video":broll}},{"type":"audio.add","payload":{"clip":audio}},{"type":"audio.mixer.configure","payload":mix}]
+        def stage(commands):
+            return call_tool("pausio_stage_montage_edits",{**scope,"revision":p["revision"],"commands":commands},client)
+        with self.assertRaises(MCPToolError):stage([{"type":"video.overlay.add","payload":{"video":{**broll,"source_start_ms":800}}}])
+        with self.assertRaises(MCPToolError):stage([{"type":"audio.add","payload":{"clip":{**audio,"fade_in_ms":900}}}])
+        pending=stage(commands)
+        self.assertFalse(self.state()["project"]["video_overlays"])
+        self.assertEqual(self.req("POST","/api/library/apply-agent-proposal",{"session":"shoot","variant":"angle-a","proposal_id":pending["proposal_id"]},origin)[0],200)
+        p=self.state()["project"]
+        self.assertEqual(p["video_overlays"],[broll]);self.assertEqual(p["audio_clips"],[audio])
+        self.assertEqual(ProjectTape.from_dict(self.server.library_studio.project("shoot","angle-a")).view.video_overlays,(broll,))
+        self.post("job",{"kind":"preview","session":"shoot","variant":"angle-a","revision":p["revision"]},202)
+        p=self.wait_job()["project"]
+        self.assertTrue(p["preview_ready"])
+        output=next((self.lib/"assemblies"/"shoot"/"angle-a").glob("preview-*.mp4"))
+        def pixel(at):
+            return subprocess.check_output(["ffmpeg","-v","error","-ss",str(at),"-i",str(output),"-vf","crop=2:2:268:478,scale=1:1,format=rgb24","-frames:v","1","-f","rawvideo","-"])
+        self.assertGreater(pixel(.8)[1],pixel(.8)[0]+80)
+        self.assertGreater(pixel(.2)[0],pixel(.2)[1]+80)
+        self.assertGreater(pixel(1.15)[0],150)
+        # Compare actual decoded audio energy inside the fade and steady mix.
+        from array import array
+        def energy(at):
+            raw=subprocess.check_output(["ffmpeg","-v","error","-ss",str(at),"-i",str(output),"-t","0.06","-vn","-ac","1","-ar","16000","-f","s16le","-"])
+            samples=array("h",raw);return sum(x*x for x in samples)/max(1,len(samples))
+        self.assertGreater(energy(.95),energy(.53)*4)
+        self.assertGreater(energy(.95),energy(1.43)*4)
+        # Face calculation is optional; the job path is shared and the candidate stays unapplied.
+        with patch("pausio.face_reframe.propose_face_anchor",return_value={"status":"ready","anchor_x_pct":70,"anchor_y_pct":50}):
+            call_tool("pausio_analyze_montage_face",{**scope,"revision":p["revision"],"clip_id":p["clips"][0]["clip_id"],"start_ms":0,"end_ms":1000,"zoom_pct":115},client)
+            self.wait_job()
+        proposal=call_tool("pausio_get_montage_job",scope,client)["job"]["face_proposal"]
+        self.assertEqual(proposal["command"]["payload"]["effect"]["anchor_x_pct"],70)
+        self.assertFalse(self.state()["project"]["video_fx"])
+        p=self.command(p,"video.overlay.remove",{"video_id":broll["id"]})["project"]
+        self.assertEqual(self.command(p,"history.undo",{})["project"]["video_overlays"],[broll])
+
     def test_scoped_montage_proposal_atomic_parity(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
         from pausio.montage_access import MONTAGE_EDIT_TYPES

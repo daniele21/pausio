@@ -112,11 +112,17 @@ def mix_chains(effects, mix, output_ms, input_count, *, voice="[joineda]"):
     for i, (_, clip) in enumerate(effects):
         start = clip["start_ms"]
         length = min(clip["duration_ms"], output_ms-start)
-        muted = mix["fx_muted"] or clip.get("muted", False)
-        volume = "0" if muted else f'{clip["gain_db"] + mix["fx_gain_db"]}dB'
+        bus = mix.get("buses", {}).get(clip.get("bus", "fx"), {})
+        muted = mix["fx_muted"] or clip.get("muted", False) or bus.get("muted", False)
+        volume = "0" if muted else f'{clip["gain_db"] + mix["fx_gain_db"] + bus.get("gain_db", 0)}dB'
+        offset = clip.get("source_start_ms", 0)
+        fade_in, fade_out = clip.get("fade_in_ms", 0), clip.get("fade_out_ms", 0)
+        fades = (f"afade=t=in:st=0:d={fade_in/1000:.3f}," if fade_in else "")
+        if fade_out:
+            fades += f"afade=t=out:st={(length-fade_out)/1000:.3f}:d={fade_out/1000:.3f},"
         chains.append(f"[{input_count+i}:a:0]aresample=48000,aformat=channel_layouts=stereo,"
-                      f"atrim=duration={length/1000:.3f},asetpts=PTS-STARTPTS,"
-                      f"volume={volume},adelay={start}:all=1[fx{i}]")
+                      f"atrim=start={offset/1000:.3f}:duration={length/1000:.3f},asetpts=PTS-STARTPTS,"
+                      f"{fades}volume={volume},adelay={start}:all=1[fx{i}]")
         labels.append(f"[fx{i}]")
     chains.append("".join(labels) + (f"amix=inputs={len(labels)}:duration=first:dropout_transition=0:normalize=0"
                   if len(labels)>1 else "anull") + "[mixeda]")

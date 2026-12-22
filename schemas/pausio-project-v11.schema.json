@@ -1077,6 +1077,29 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 180000
+                  },
+                  "bus": {
+                    "enum": [
+                      "fx",
+                      "music",
+                      "riser",
+                      "sfx"
+                    ]
+                  },
+                  "source_start_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 180000
+                  },
+                  "fade_in_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 180000
+                  },
+                  "fade_out_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 180000
                   }
                 }
               }
@@ -1151,6 +1174,71 @@
                   },
                   "fx_muted": {
                     "type": "boolean"
+                  },
+                  "buses": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "music",
+                      "riser",
+                      "sfx"
+                    ],
+                    "properties": {
+                      "music": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "gain_db",
+                          "muted"
+                        ],
+                        "properties": {
+                          "gain_db": {
+                            "type": "integer",
+                            "minimum": -36,
+                            "maximum": 12
+                          },
+                          "muted": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "riser": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "gain_db",
+                          "muted"
+                        ],
+                        "properties": {
+                          "gain_db": {
+                            "type": "integer",
+                            "minimum": -36,
+                            "maximum": 12
+                          },
+                          "muted": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "sfx": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "gain_db",
+                          "muted"
+                        ],
+                        "properties": {
+                          "gain_db": {
+                            "type": "integer",
+                            "minimum": -36,
+                            "maximum": 12
+                          },
+                          "muted": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -1363,6 +1451,93 @@
                 ],
                 "properties": {
                   "image_id": {
+                    "$ref": "#/$defs/id"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "video.overlay.add"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "video"
+                ],
+                "properties": {
+                  "video": {
+                    "$ref": "#/$defs/video_overlay"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "video.overlay.update"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "video"
+                ],
+                "properties": {
+                  "video": {
+                    "$ref": "#/$defs/video_overlay"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "video.overlay.remove"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "video_id"
+                ],
+                "properties": {
+                  "video_id": {
                     "$ref": "#/$defs/id"
                   }
                 }
@@ -2131,6 +2306,29 @@
         },
         "muted": {
           "type": "boolean"
+        },
+        "bus": {
+          "enum": [
+            "fx",
+            "music",
+            "riser",
+            "sfx"
+          ]
+        },
+        "source_start_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180000
+        },
+        "fade_in_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180000
+        },
+        "fade_out_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180000
         }
       }
     },
@@ -2256,6 +2454,68 @@
           "type": "integer",
           "minimum": 20,
           "maximum": 70
+        }
+      }
+    },
+    "video_overlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "asset_sha256",
+        "filename",
+        "start_ms",
+        "duration_ms",
+        "x_pct",
+        "y_pct",
+        "width_pct",
+        "source_start_ms",
+        "full_frame"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[^/\\\\\\u0000]+\\.(?:mp4|mov)$"
+        },
+        "start_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 12000
+        },
+        "x_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "y_pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "width_pct": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 70
+        },
+        "source_start_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000
+        },
+        "full_frame": {
+          "type": "boolean"
         }
       }
     }

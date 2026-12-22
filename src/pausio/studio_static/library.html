@@ -101,7 +101,7 @@
           <section class="library-tool-panel" aria-labelledby="montage-agent-title">
             <h3 id="montage-agent-title">Montaggio con l'assistente AI</h3>
             <p class="muted">Autorizza per 15 minuti questa variante e i take disponibili, incluse trascrizioni e preparazioni locali. L'AI può proporre tagli, sottotitoli, movimenti, transizioni e modifiche audio. Solo tu puoi applicare la proposta e confermare l'export.</p>
-            <div class="library-inline"><label class="library-check"><input id="composition-consent" type="checkbox"> Consenti all’AI di usare gli asset già importati (solo ID, ruolo e metadati)</label>
+            <div class="library-inline"><label class="library-check"><input id="composition-consent" type="checkbox"> Consenti all’AI di usare gli asset già importati (solo ID, ruolo e metadati)</label><label class="library-check"><input id="asset-upload-consent" type="checkbox"> Consenti anche nuovi asset AI (max 512 KiB; nessun inserimento automatico)</label>
         <button id="montage-agent-grant" class="button button-outline">Autorizza proposte AI</button><button id="montage-agent-revoke" class="button button-outline" hidden>Revoca accesso</button></div>
             <p id="montage-agent-status" role="status"></p>
             <div id="montage-share-preview" hidden>
@@ -214,8 +214,8 @@
     <details class="library-options library-panel" id="composition-options">
       <summary>Musica, effetti sonori, immagini e grafiche</summary>
       <form id="composition-upload" class="library-master-form">
-        <label>Tipo asset<select id="composition-role"><option value="music">Musica di sottofondo</option><option value="riser">Riser</option><option value="sfx">Effetto sonoro</option><option value="image">Immagine PIP</option></select></label>
-        <label>File locale<input id="composition-file" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.ogg,.png,.jpg,.jpeg,.webp" required></label>
+        <label>Tipo asset<select id="composition-role"><option value="music">Musica di sottofondo</option><option value="riser">Riser</option><option value="sfx">Effetto sonoro</option><option value="image">Immagine PIP</option><option value="video">Video B-roll</option></select></label>
+        <label>File locale<input id="composition-file" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.ogg,.png,.jpg,.jpeg,.webp,.mp4,.mov" required></label>
         <button class="button button-outline" type="submit">Importa asset</button>
       </form>
       <p class="muted">Solo file locali che puoi utilizzare. L’anteprima renderizzata riproduce il risultato reale.</p>
@@ -282,6 +282,10 @@
           <button type="submit" class="button button-outline" id="montage-motion-save">Aggiungi movimento</button>
           <button type="button" class="button button-outline" id="montage-motion-cancel" hidden>Annulla modifica</button>
         </form>
+        <button type="button" class="button button-outline" id="montage-face-suggest">Suggerisci inquadratura volto</button>
+        <div id="montage-face-review" hidden aria-live="polite">
+          <p id="montage-face-status"></p><button type="button" class="button button-outline" id="montage-face-apply">Applica inquadratura proposta</button>
+        </div>
         <div id="montage-motion-list" class="library-caption-list"></div>
         <form id="montage-dip-form" class="library-master-form">
           <label>Taglio fra clip <select id="montage-dip-boundary" required></select></label>

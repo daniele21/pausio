@@ -83,9 +83,10 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.locator("#composition-controls").get_by_role("button",name="Aggiungi alla timeline",exact=True).click()
                     page.get_by_role("button",name="Silenzia traccia").wait_for(state="visible",timeout=20000)
                     page.get_by_label("Voce (dB)").fill("-3")
+                    page.get_by_label("Riser (dB)",exact=True).fill("-5")
                     page.get_by_role("button",name="Salva mixer").click()
                     wait_until(page,"() => !document.querySelector('#montage-agent-grant').disabled")
-                    page.locator("#composition-consent").check()
+                    page.locator("#asset-upload-consent").check()
                     # A real client stages edits; the project changes only after the actual UI button.
                     from pausio.local_mcp import StudioClient, call_tool
                     client=StudioClient(server.server_port)
@@ -97,6 +98,23 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     self.assertEqual(len(state["audio_clips"]),1)
                     self.assertEqual(state["audio_mix"]["voice_gain_db"],-3)
                     self.assertEqual(len(state["composition_assets"]),1)
+                    self.assertEqual(state["audio_mix"]["buses"]["riser"]["gain_db"],-5)
+                    self.assertEqual(state["audio_clips"][0]["bus"],"riser")
+                    self.assertTrue(grant["asset_upload"])
+                    import base64
+                    broll=root/"ai-broll.mp4"
+                    subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=lime:s=96x96:d=1:r=30","-c:v","libx264","-pix_fmt","yuv420p",str(broll)],check=True,timeout=30)
+                    imported=call_tool("pausio_import_montage_asset",{**params,"revision":state["revision"],"role":"video","filename":broll.name,"origin":"created_for_user","data_base64":base64.b64encode(broll.read_bytes()).decode()},client)
+                    form=page.locator("#composition-controls form").filter(has=page.get_by_role("heading",name="Video B-roll · ai-broll.mp4",exact=True))
+                    form.wait_for(state="visible",timeout=20000)
+                    form.get_by_label("Durata (s)").fill(".6")
+                    form.get_by_label("Offset video sorgente (s)").fill(".1")
+                    form.get_by_label("Schermo intero").check()
+                    form.get_by_role("button",name="Aggiungi alla timeline").click()
+                    wait_until(page,"() => document.querySelectorAll('#composition-controls form').length>=6 && !document.querySelector('#montage-agent-grant').disabled")
+                    state=call_tool("pausio_get_montage",params,client)
+                    self.assertEqual(state["video_overlays"][0]["asset_sha256"],imported["asset"]["sha256"])
+                    self.assertEqual(state["video_overlays"][0]["source_start_ms"],100)
                     # Stage a camera-independent overlay using the shared catalog.
                     fmt=next(t for t in call_tool("pausio_get_scene_templates",{},client)["templates"] if t["id"]=="floating_insight")
                     scene={"id":"9"*32,"template":fmt["id"],"start_ms":100,"duration_ms":1000,"accent":"mint",

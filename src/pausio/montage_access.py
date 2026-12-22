@@ -8,11 +8,14 @@ from __future__ import annotations
 import base64
 from collections import deque
 import hashlib
+import io
 import json
 import uuid
 
 from .media_library import LibraryError
+from .media import MediaError
 from . import composition_assets
+from .mcp_assets import decode_media, AssetToolError
 from .media_observation import frame_jpeg
 from .audio_observation import audio_wav
 from .mcp_audio_observation import _levels
@@ -24,6 +27,7 @@ MONTAGE_EDIT_TYPES = frozenset({
     "clip.audio.gain", "audio.master.configure", "audio.mixer.configure",
     "audio.add", "audio.update", "audio.clip.mix", "audio.remove",
     "image.overlay.add", "image.overlay.update", "image.overlay.remove",
+    "video.overlay.add", "video.overlay.update", "video.overlay.remove",
     "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove",
     "caption.sources.set", "caption.sources.generate", "caption.correct", "caption.retime",
     "caption.style", "caption.configure", "caption.clear",
@@ -37,7 +41,7 @@ MAX_BATCH_BYTES = 192 * 1024
 MONTAGE_OPERATIONS = frozenset({
     "pausio_get_montage", "pausio_stage_montage_edits", "pausio_get_montage_job",
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
-    "pausio_get_montage_frame", "pausio_get_montage_audio",
+    "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
 })
 
 
@@ -56,6 +60,7 @@ def describe(tape, *, text=False, composition=frozenset()):
         "audio_master": tape.view.multi_audio, "audio_mix": tape.view.audio_mix,
         "audio_clips": [row for row in tape.view.audio_clips if row["asset_sha256"] in composition],
         "image_overlays": [row for row in tape.view.image_overlays if row["asset_sha256"] in composition],
+        "video_overlays": [row for row in tape.view.video_overlays if row["asset_sha256"] in composition],
         "graphic_overlays": [row if text else {k:v for k,v in row.items() if k != "text"} for row in tape.view.graphic_overlays], "caption_style": tape.view.caption_style,
         "caption_config": tape.view.caption_config,
         "caption_count": len(multi_output_captions(tape)),
@@ -164,7 +169,38 @@ class MontageAccess:
                         "pending_proposal": bool(self.pending),
                         "preview_ready": studio._ready(lib,access.session,access.variant,tape,"preview"),
                         "sharing": self.share_state(tape),
-                        "allowed_commands": sorted(MONTAGE_EDIT_TYPES)}
+                        "allowed_commands": sorted(MONTAGE_EDIT_TYPES), "asset_upload": access.asset_upload}
+        if op == "pausio_import_montage_asset":
+            studio._keys(args, ("scope", "variant", "revision", "role", "filename", "origin", "data_base64"))
+            if not access.asset_upload:
+                raise LibraryError("Consenti separatamente l'importazione AI di nuovi asset in Studio.")
+            role = args["role"]
+            if not isinstance(role, str) or role not in {"music", "riser", "sfx", "image", "video"}:
+                raise LibraryError("Ruolo asset non valido.")
+            access.limit(access.uploads, 4)
+            try:
+                raw, name = decode_media(args, role if role in {"image","video"} else "audio")
+            except AssetToolError as exc:
+                raise LibraryError(str(exc)) from exc
+            # Catalog import is not a timeline edit. Only consented, local
+            # bytes can enter the catalog; placement still requires review.
+            with studio.mutation(), studio.library() as lib:
+                tape = self.bound(access, studio, lib, args)
+                self.revision(tape, args)
+                sha = hashlib.sha256(raw).hexdigest()
+                # Do not implicitly authorize a pre-existing, ungranted file.
+                existing = {r["sha256"] for r in composition_assets.catalog(lib, access.session)}
+                if sha in existing and sha not in access.composition:
+                    raise LibraryError("Rinnova il consenso per gli asset già presenti.")
+                try:
+                    row = composition_assets.ingest(lib, access.session, name, io.BytesIO(raw), len(raw), role, provenance=args["origin"])
+                except MediaError:
+                    raise LibraryError("Formato, durata o codec dell'asset non valido.") from None
+                if not access.summary().get("active"):
+                    raise LibraryError("Consenso scaduto; asset locale non condiviso.")
+                access.composition = access.composition | {row["sha256"]}
+                return {"asset": {k:v for k,v in row.items() if k not in {"label", "session_id", "suffix"}},
+                        "revision": tape.revision, "placed": False}
         if op in ("pausio_get_montage_frame","pausio_get_montage_audio"):
             return self.observe(access,studio,op,args)
         if op == "pausio_suggest_montage_visual_fx":
@@ -179,13 +215,16 @@ class MontageAccess:
             with studio.library() as lib:
                 tape = self.bound(access, studio, lib, args)
             job = studio.job
-            if studio.job_scope != access.scope or job["kind"] not in ("pause-analysis", "preview", "review"):
+            if studio.job_scope != access.scope or job["kind"] not in ("pause-analysis", "face-reframe", "preview", "review"):
                 return {"job": None}
             result = {k: job[k] for k in ("kind", "status", "done", "total")}
             proposal = job.get("pause_proposal")
             if proposal and proposal["revision"] == tape.revision:
                 result["pause_proposal"] = {k: proposal[k] for k in (
                     "revision", "clip_id", "parts", "removed_ms", "source_start_ms", "source_end_ms")}
+            face = job.get("face_proposal")
+            if face and face["revision"] == tape.revision and face["variant"] == access.variant:
+                result["face_proposal"] = {k:v for k,v in face.items() if k not in {"session","variant"}}
             return {"job": result}
         if op == "pausio_stage_montage_edits":
             studio._keys(args, ("scope", "variant", "revision", "commands"))
@@ -219,27 +258,26 @@ class MontageAccess:
                             if not isinstance(row, dict):
                                 raise LibraryError("Clip non valida.")
                             access.check(row.get("asset_id"))
-                    if kind.startswith("graphic.") and not access.text:
+                    if kind.startswith(("graphic.", "scene.template.")) and not access.text:
                         raise LibraryError("Consenti l'accesso al testo per modificare le grafiche.")
-                    if kind in {"audio.add", "image.overlay.add", "image.overlay.update"}:
-                        row = payload.get("clip" if kind == "audio.add" else "image")
+                    if kind in {"audio.add", "image.overlay.add", "image.overlay.update", "video.overlay.add", "video.overlay.update"}:
+                        row = payload.get("clip" if kind == "audio.add" else "video" if kind.startswith("video.") else "image")
                         if not isinstance(row, dict) or row.get("asset_sha256") not in access.composition:
                             raise LibraryError("Asset di composizione non autorizzato.")
-                    if kind in {"audio.update", "audio.clip.mix", "audio.remove", "image.overlay.update", "image.overlay.remove"}:
-                        image = kind.startswith("image.")
-                        ident = (payload.get("image", {}).get("id") if kind == "image.overlay.update" else
-                                 payload.get("image_id" if image else "clip_id"))
-                        rows = candidate.view.image_overlays if image else candidate.view.audio_clips
+                    if kind in {"audio.update", "audio.clip.mix", "audio.remove", "image.overlay.update", "image.overlay.remove", "video.overlay.update", "video.overlay.remove"}:
+                        field = "image" if kind.startswith("image.") else "video" if kind.startswith("video.") else "clip"
+                        ident = (payload.get(field, {}).get("id") if field != "clip" and kind.endswith(".update") else payload.get(field+"_id"))
+                        rows = {"image":candidate.view.image_overlays,"video":candidate.view.video_overlays,"clip":candidate.view.audio_clips}[field]
                         if not any(row["id"] == ident and row["asset_sha256"] in access.composition for row in rows):
                             raise LibraryError("Asset di composizione non autorizzato.")
                     if kind == "audio.mixer.configure" and any(row["asset_sha256"] not in access.composition for row in candidate.view.audio_clips):
                         raise LibraryError("Consenti gli asset audio del montaggio prima di modificare il mixer.")
-                    before_assets = {(row["asset_sha256"], json.dumps(row, sort_keys=True)) for row in (*candidate.view.audio_clips, *candidate.view.image_overlays)}
-                    before_graphics = candidate.view.graphic_overlays
+                    before_assets = {(row["asset_sha256"], json.dumps(row, sort_keys=True)) for row in (*candidate.view.audio_clips, *candidate.view.image_overlays, *candidate.view.video_overlays)}
+                    before_text = (candidate.view.graphic_overlays, candidate.view.scene_templates, candidate.view.source_captions)
                     candidate = studio.edit_tape(lib, access.session, candidate, kind, payload)
                     if kind.startswith("history."):
-                        after_assets = {(row["asset_sha256"], json.dumps(row, sort_keys=True)) for row in (*candidate.view.audio_clips, *candidate.view.image_overlays)}
-                        if before_graphics != candidate.view.graphic_overlays and not access.text:
+                        after_assets = {(row["asset_sha256"], json.dumps(row, sort_keys=True)) for row in (*candidate.view.audio_clips, *candidate.view.image_overlays, *candidate.view.video_overlays)}
+                        if before_text != (candidate.view.graphic_overlays, candidate.view.scene_templates, candidate.view.source_captions) and not access.text:
                             raise LibraryError("Cronologia con grafiche testuali non autorizzate.")
                         if any(row[0] not in access.composition for row in before_assets ^ after_assets):
                             raise LibraryError("Cronologia con asset di composizione non autorizzati.")
@@ -256,7 +294,10 @@ class MontageAccess:
                         "commands": len(commands), "duration_ms": self.pending["after_ms"], "applied": False}
         if not access.prepare:
             raise LibraryError("Preparazione non autorizzata.")
-        if op == "pausio_analyze_montage_pauses":
+        if op == "pausio_analyze_montage_face":
+            studio._keys(args, ("scope","variant","revision","clip_id","start_ms","end_ms","zoom_pct"))
+            request = {"kind":"face-reframe", **{k:args[k] for k in ("clip_id","start_ms","end_ms","zoom_pct")}}
+        elif op == "pausio_analyze_montage_pauses":
             studio._keys(args, ("scope", "variant", "revision", "clip_id"))
             request = {"kind": "pause-analysis", "clip_id": args["clip_id"]}
         elif op == "pausio_prepare_montage_preview":
