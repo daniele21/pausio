@@ -187,3 +187,21 @@
 #director-consent legend { font-weight:600; white-space:normal; }
 #director-consent .library-check { display:flex; margin:6px 0; align-items:flex-start; }
 #director-grant { width:100%; }
+
+/* The director is the common workflow, not another inspector panel. */
+.library-assistant-actions label { font-size:13px; font-weight:600; }
+.library-assistant-actions select { width:100%; min-width:0; }
+.library-assistant-settings { grid-column:1/-1; margin:0; }
+.library-director-permissions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:6px 16px; }
+.library-director-permissions .library-check { flex-wrap:nowrap; align-items:center; min-height:36px; }
+.library-director-permissions .library-check input { flex:0 0 auto; height:auto; min-height:0; }
+.library-assistant-settings form { margin-top:12px; }
+#project-file-options { grid-column:1/-1; width:100%; }
+#project-file-options > .button { margin:4px 0; width:100%; }
+@media (max-width:650px) {
+  .library-main { padding-top:16px; }
+  .library-heading { margin-bottom:12px; gap:8px; }
+  .library-heading h1 { margin:0; }
+  .library-session-bar { padding:12px; gap:6px; }
+  .library-assistant { gap:8px; }
+}

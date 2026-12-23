@@ -164,3 +164,8 @@ entry alone does not establish client support.
   face-aware framing proposes a static bounded transform, never identity or
   dynamic tracking. Keep the matrix in
   docs/UI_MCP_PARITY.md and the executable tests in sync.
+
+## Director-first UX gate
+
+- In multi-take Studio use one primary Director card and one variant selector. Prefer a new-draft choice on the primary action instead of requiring a named variant beforehand. Show exact consent scope in plain language before activation; keep granular, legacy and technical controls discoverable in collapsed settings. New advanced tools must not add another primary panel.
+- Negotiate frontend/backend compatibility from the running service, not static assets or MCP bridge catalog. Mixed-version requests fail closed with an actionable restart instruction. Test first-run and upgrade paths, responsive primary CTA visibility, and preservation of legacy/manual functionality.

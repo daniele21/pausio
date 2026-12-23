@@ -154,21 +154,53 @@
     } catch(e){if(n===observationSequence&&active===session)report(e.message,true);}
   }
   const readyAssets = () => data.takes.filter(t=>t.present).map(t=>t.asset_id);
+  const directorReady = () => data.director_ui_version === 1;
+  let consentScope = null;
+  const directorPermissions = () => ({
+    composition:$('composition-consent').checked,
+    asset_upload:$('asset-upload-consent').checked,
+    director:{frames:$('director-frames').checked,audio:$('director-audio').checked}
+  });
   function drawAccess() {
+    const key=session+":"+variant;
     const a=data.mcp_access, assets=readyAssets(), activeHere=a?.active&&a.session===session;
-    const complete=activeHere&&a.count===assets.length&&a.text&&a.prepare&&!a.edit;
+    const directorHere=activeHere&&a.director&&a.variant===variant;
+    if(consentScope!==key){
+      $('director-frames').checked=directorHere?!!a.director.frames:true;
+      $('director-audio').checked=directorHere?!!a.director.audio:true;
+      $('composition-consent').checked=directorHere?!!(a.composition_count||a.asset_upload):true;
+      $('asset-upload-consent').checked=directorHere?!!a.asset_upload:false;
+      consentScope=key;
+    }
     const missing=data.takes.length-assets.length;
+    const p=directorPermissions();
     $('assistant-summary').textContent=assets.length+' video disponibili'+(missing?' · '+missing+' non disponibili':'');
-    $('assistant-status').textContent=a?.active ?
-      (activeHere ? 'Accesso attivo · '+a.count+' video · '+Math.ceil(a.seconds/60)+' min'+(a.text&&a.prepare?'':' · Permessi personalizzati') :
-        'Accesso attivo per un’altra sessione: '+a.session+'. Una nuova autorizzazione lo sostituisce.') :
-      assets.length>32 ? 'Più di 32 video: scegli un gruppo negli strumenti avanzati.' : !assets.length ?
-        'Importa i video per iniziare.' : 'Accesso non attivo';
-    $('assistant-status').classList.toggle('is-active',!!activeHere);
+    const included=['trascrizioni',...(p.director.frames?['fotogrammi']:[]),...(p.director.audio?['brevi estratti audio/voce']:[]),...(p.composition?['metadati degli asset']:[]),...(p.asset_upload?['import di piccoli asset']:[])];
+    $('assistant-description').textContent='Per 60 min, consenti ai client MCP: '+included.join(', ')+', modifiche e anteprime. Nessun video intero. Accesso revocabile; conferma ed export manuali.';
+    let status;
+    if(!directorReady())status='Studio non aggiornato: chiudi il processo Pausio Studio nel Terminale, riavvialo e ricarica questa pagina.';
+    else if(a?.active)status=activeHere?
+      ((a.director?'AI Director':a.edit?'Solo proposte':'Solo analisi')+' attivo'+(a.variant?' · '+a.variant:'')+' · '+Math.ceil(a.seconds/60)+' min'+(a.director?' · '+a.director_batches+' batch':'')+
+       (a.director?' · '+(a.director.frames?'fotogrammi':'senza fotogrammi')+' · '+(a.director.audio?'audio':'senza audio'):'')):
+      'Accesso attivo per '+a.session+'. Un nuovo avvio lo sostituisce.';
+    else if(assets.length>32)status='Più di 32 video: usa la selezione avanzata per l’analisi.';
+    else if(!assets.length)status='Importa i video per iniziare.';
+    else if(data.project?.approved)status='Montaggio confermato. Scegli Nuovo montaggio per iniziare un’altra bozza.';
+    else status=variant?'Pronto per AI Director.':'Verrà creato un nuovo montaggio.';
+    $('assistant-status').textContent=status;
+    $('assistant-status').classList.toggle('is-active',!!activeHere&&directorReady());
     $('assistant-next').hidden=!activeHere;
-    $('access-all').disabled=locked()||!assets.length||assets.length>32;
-    $('access-all').textContent=(complete?'Rinnova accesso':'Autorizza analisi')+' · '+assets.length+' video';
+    $('assistant-next-copy').textContent=a?.director?'Chiedi di analizzare e montare i video. Le modifiche compaiono qui; non devi approvarle una per una.':'Chiedi di analizzare i video o proporre modifiche.';
+    const eligibleGrant=!!assets.length&&assets.length<=32;
+    $('director-grant').disabled=locked()||!directorReady()||!eligibleGrant||!!data.project?.approved;
+    $('director-grant').textContent=directorHere?'Rinnova accesso':'Avvia AI Director';
+    $('director-grant').classList.toggle('button-primary',!directorHere);
+    $('director-grant').classList.toggle('button-outline',!!directorHere);
+    $('access-all').disabled=locked()||!eligibleGrant;
+    $('access-all').textContent='Solo analisi · '+assets.length+' video';
+    $('montage-agent-grant').disabled=locked()||!data.project||!eligibleGrant;
     $('access-revoke').hidden=!a?.active;
+    for(const id of ['director-frames','director-audio','composition-consent','asset-upload-consent'])$(id).disabled=locked();
     $('access-text').disabled=$('access-prepare').disabled=locked();
     $('access-edit').disabled=locked()||!variant;
     $('access-grant').disabled=locked()||!selectedEvidence.size||selectedEvidence.size>32;
@@ -209,35 +241,33 @@
   },5000);
   $('montage-agent-grant').addEventListener('click',()=>perform(async()=>{
     const assets=readyAssets();
-    if(!variant||!assets.length||assets.length>32)throw new Error('Seleziona una variante e fino a 32 take.');
-    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,composition:$('composition-consent').checked,asset_upload:$('asset-upload-consent').checked});
-    $('composition-consent').checked=$('asset-upload-consent').checked=false;
+    if(!variant||!assets.length||assets.length>32)throw new Error('Seleziona un montaggio e fino a 32 video.');
+    const {composition,asset_upload}=directorPermissions();
+    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,composition,asset_upload});
+    mode='edit';
   },'Assistente autorizzato a proporre modifiche.'));
   $('director-grant').addEventListener('click',()=>perform(async()=>{
     const assets=readyAssets();
-    if(!variant||!assets.length||assets.length>32||data.project?.approved)throw new Error('Seleziona un montaggio non confermato e fino a 32 take.');
-    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,
-      composition:$('composition-consent').checked,asset_upload:$('asset-upload-consent').checked,
-      director:{frames:$('director-frames').checked,audio:$('director-audio').checked}});
-    $('composition-consent').checked=$('asset-upload-consent').checked=$('director-frames').checked=$('director-audio').checked=false;
-  },'AI Director attivo: le modifiche sono annullabili, l’export resta manuale.'));
-  $('montage-agent-revoke').addEventListener('click',()=>perform(()=>post('revoke-session',{}),'Accesso revocato.'));
-  $('composition-consent').addEventListener('change',()=>{if(!$('composition-consent').checked)$('asset-upload-consent').checked=false;});
-  $('asset-upload-consent').addEventListener('change',()=>{if($('asset-upload-consent').checked)$('composition-consent').checked=true;});
-  let compositionConsentScope = null;
+    if(!directorReady())throw new Error('Riavvia Pausio Studio dopo l’aggiornamento.');
+    if(!assets.length||assets.length>32||data.project?.approved)throw new Error('Scegli una bozza non confermata e da 1 a 32 video.');
+    const permissions=directorPermissions();
+    if(!variant){
+      let name='montaggio', n=2;
+      while(data.variants.includes(name))name='montaggio-'+n++;
+      await post('variant',{session,variant:name});
+      variant=name;consentScope=session+':'+variant;resetAssembly();updateURL();
+    }
+    try{await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,...permissions});}
+    catch(e){if(e.message==='Parametri non validi.')throw new Error('Studio non riconosce i parametri AI Director. Chiudi il processo nel Terminale, riavvia Pausio Studio e ricarica la pagina.');throw e;}
+    mode='edit';$('director-consent').open=false;
+  },'AI Director attivo. Continua in ChatGPT.'));
+  $('composition-consent').addEventListener('change',()=>{if(!$('composition-consent').checked)$('asset-upload-consent').checked=false;drawAccess();});
+  $('asset-upload-consent').addEventListener('change',()=>{if($('asset-upload-consent').checked)$('composition-consent').checked=true;drawAccess();});
+  for(const id of ['director-frames','director-audio'])$(id).addEventListener('change',drawAccess);
   function drawAgentProposal(){
-    const consentScope=session+":"+variant;
-    if(compositionConsentScope!==consentScope){$('composition-consent').checked=$('asset-upload-consent').checked=$('director-frames').checked=$('director-audio').checked=false;compositionConsentScope=consentScope;}
-    $('composition-consent').disabled=$('asset-upload-consent').disabled=locked()||!data.project;
     const a=data.mcp_access, p=data.agent_proposal, active=a?.active&&a.edit&&a.session===session&&a.variant===variant;
-    $('montage-agent-grant').disabled=locked()||!data.project||!readyAssets().length||readyAssets().length>32;
-    $('director-grant').disabled=$('montage-agent-grant').disabled||!!data.project?.approved;
-    $('director-frames').disabled=$('director-audio').disabled=$('director-grant').disabled;
-    $('director-grant').textContent=active&&a.director?'Rinnova AI Director':'Avvia AI Director';
-    $('montage-agent-grant').textContent=active?'Rinnova accesso AI':'Autorizza proposte AI';
-    $('montage-agent-revoke').hidden=!active;
-    $('montage-agent-status').textContent=active?'Accesso attivo · '+ Math.ceil(a.seconds/60)+' min · '+(a.director?'AI Director · '+a.director_batches+' batch · '+(a.director.frames?'fotogrammi consentiti':'fotogrammi no')+' · '+(a.director.audio?'audio consentito':'audio no'):'solo proposte'):'Accesso montaggio non attivo';
     $('montage-share-preview').hidden=!active||!!a.director||!data.project?.preview_ready;
+    $('legacy-review-panel').hidden=$('montage-share-preview').hidden&&(!p||!active);
     $('montage-share-frames').checked=!!data.project?.sharing?.frames;
     $('montage-share-audio').checked=!!data.project?.sharing?.audio;
     $('montage-share-frames').disabled=$('montage-share-audio').disabled=locked();
@@ -402,10 +432,10 @@
     if(!data.sessions.length)$('new-session').open=true;
     setMode(mode);
     if(!session){evidenceUI.draw('',[],null,busy);return;}
-    setOptions($('variant-picker'),data.variants.map(v=>[v,v]),variant,'Scegli una variante');
+    setOptions($('variant-picker'),data.variants.map(v=>[v,v]),variant,'Nuovo montaggio');
     for(const id of ['variant-picker','variant-name','take-upload','proxy-profile'])$(id).disabled=busy;
     $('create-variant').querySelector('button').disabled=busy;
-    const p=data.project; $('project-actions').hidden=!p; $('master-options').hidden=!p;
+    const p=data.project; $('project-actions').hidden=!p; $('manual-montage-empty').hidden=!!p; $('master-options').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
     drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
@@ -433,8 +463,8 @@
   }
   $('create-session').addEventListener('submit',e=>{e.preventDefault(); const title=$('session-title').value.trim();if(!title)return;perform(async()=>{const id=(title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'session')+'-'+crypto.randomUUID().slice(0,8);await post('create',{session:id,title});session=id;variant='';mode='videos';$('new-session').open=false;resetPlayer();resetAssembly();updateURL();$('session-title').value='';},'Sessione creata.');});
   $('session-picker').addEventListener('change',()=>{const next=$('session-picker').value;perform(async()=>{session=next;variant='';mode='videos';resetPlayer();resetAssembly();updateURL();});});
-  $('variant-picker').addEventListener('change',()=>{const next=$('variant-picker').value;perform(async()=>{variant=next;resetAssembly();updateURL();});});
-  $('create-variant').addEventListener('submit',e=>{e.preventDefault();const name=$('variant-name').value;perform(async()=>{await post('variant',{session,variant:name});variant=name;resetAssembly();updateURL();$('variant-name').value='';},'Variante creata.');});
+  $('variant-picker').addEventListener('change',()=>{const next=$('variant-picker').value;perform(async()=>{variant=next;mode=next?'edit':'videos';resetAssembly();updateURL();});});
+  $('create-variant').addEventListener('submit',e=>{e.preventDefault();const name=$('variant-name').value;perform(async()=>{await post('variant',{session,variant:name});variant=name;mode='edit';resetAssembly();updateURL();$('variant-name').value='';$('director-consent').open=false;},'Variante creata.');});
   $('take-upload').addEventListener('change',()=>{const files=Array.from($('take-upload').files);$('take-upload').value='';if(!files.length)return;if(files.length>32){report('Importa fino a 32 file per volta.',true);return;}perform(async()=>{let failed=[];for(const f of files){try{if(f.size>data.max_asset_bytes)throw new Error('File oltre il limite di 8 GiB.');await upload(f);}catch(e){failed.push(`${f.name}: ${e.message}`);}}if(failed.length)throw new Error(failed.join(' · '));},`${files.length} take importati.`);});
   $('prepare-all').addEventListener('click',()=>{const profile=$('proxy-profile').value;const assets=data.takes.filter(t=>t.present&&!t.derived.some(x=>x.kind==='proxy'&&x.present&&x.metadata.profile===profile)).slice(0,32).map(t=>t.asset_id);if(assets.length)prepare(assets,profile);else report('Tutti i proxy selezionati sono disponibili.');});
   $('repair-proxy').addEventListener('click',()=>{if(chosen)prepare([chosen.asset_id],$('proxy-profile').value);});
