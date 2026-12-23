@@ -87,3 +87,8 @@ Domain references: [FFmpeg filters](https://ffmpeg.org/ffmpeg-filters.html), [Au
 ## Maintenance policy
 
 Keep repo-wide invariants in `AGENTS.md`; domain-specific procedures in individual skills; details in skill `references/`. Update the relevant skill when architecture or implementation changes, run static checks, then evaluate at least one task prompt. Record unsolved issues and unverified media quality, and review changes to agent instructions as carefully as source code.
+
+Use `pausio-ui-mcp-parity` for every changed authoring operation, observation,
+asset or tool surface; [UI_MCP_PARITY.md](UI_MCP_PARITY.md) is the normative
+capability matrix. Reject UI-only or MCP-only authoring changes unless a
+documented security boundary requires human action.

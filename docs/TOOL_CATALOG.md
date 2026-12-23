@@ -177,7 +177,7 @@ La CLI e il MCP non espongono necessariamente le stesse operazioni o lo stesso c
 
 ## 8. Limiti verificati: ciò che NON va promesso
 
-- **No B-roll video MP4/MOV** attraverso i tool correnti; il B-roll supportato dal bridge sono immagini statiche sovrapposte.
+- **Editor v10:** no B-roll video MP4/MOV; v11 supporta B-roll video muto via tool scoped descritti sotto.
 - **No scouting automatico** di immagini/video, nessuna libreria media remota e nessun import automatico di URL o di bytes da file generati nella chat.
 - **No invio dell'MP4 in ChatGPT** via MCP, né accesso generico ai file del Mac; solo export/download locali in Studio.
 - **No audio mastering LUFS**, trascrizione senza pesi in cache, né approvazione finale unattended.
@@ -208,5 +208,14 @@ Quando cambia l'API MCP, aggiornare contemporaneamente **mcp_tool_catalog.py**, 
 **Studio multi-take (v11, locale):** `pausio studio --library-dir <directory>`
 (equivalente alla libreria CLI) → `/library` → sessioni, import multi-file,
 proxy, montaggi e anteprima/export. I comandi `clip.add/trim/move/remove` e
-`timeline.approve` sono operativi nella UI v11; non sono esposti via MCP in
-questa versione. Il catalogo MCP esistente resta limitato all'editor v10.
+`timeline.approve` sono operativi nella UI v11; i comandi di editing sono proponibili dal MCP scoped, ma la conferma/export rimane umana.
+
+## Multi-take authoring (v11 development)
+
+Use `pausio_import_montage_asset` for separately consented local catalog imports (≤512 KiB); `pausio_analyze_montage_face` for optional local static reframing proposals. Video B-roll and audio bus/fade/source trims are canonical stage commands.
+
+The normative Studio/MCP capability matrix, exact argument shapes, review
+workflow, explicit human-only actions, and unsupported features are in
+[UI_MCP_PARITY.md](UI_MCP_PARITY.md). The single-source commands above
+continue to address v10. Always discover actual client tools and current
+variant grant; do not assume all catalog entries are present in a live tunnel.

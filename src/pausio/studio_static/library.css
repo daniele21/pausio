@@ -144,3 +144,41 @@
   .library-session-bar > details { margin-left:0; }
   .library-mode-nav button { flex:1; }
 }
+
+.library-edit-panel { margin-top:14px; padding:14px; border:1px solid var(--border); border-radius:9px; background:var(--bg); min-width:0; }
+.library-edit-panel > summary { cursor:pointer; font-weight:650; }
+.library-edit-panel h3 { margin:0 0 8px; }
+.library-caption-list { display:grid; gap:8px; margin:10px 0; min-width:0; }
+.library-caption-row { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,.6fr) minmax(0,.6fr); gap:8px; align-items:end; border-top:1px solid var(--border); padding-top:8px; }
+.library-caption-row label { display:grid; gap:4px; min-width:0; }
+.library-caption-row input { width:100%; }
+.library-caption-row .library-inline { grid-column:1/-1; }
+.library-caption-sources { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; gap:8px; }
+.library-caption-sources select { width:100%; }
+@media (max-width:650px) {
+  .library-caption-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .library-caption-row label:first-child { grid-column:1/-1; }
+  .library-caption-sources { grid-template-columns:minmax(0,1fr); }
+}
+
+.library-agent-command { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; font-size: .8rem; }
+#agent-proposal { margin-top: .75rem; border-top: 1px solid var(--border, #52525b); padding-top: .75rem; }
+#agent-proposal-commands { padding-inline-start: 1.4rem; max-height: 24rem; overflow: auto; }
+
+.library-scene-form { display:grid; gap:8px; grid-template-columns:minmax(0,1fr); margin:8px 0; }
+.library-scene-form label { display:grid; gap:4px; min-width:0; }
+.library-scene-form input,.library-scene-form select,.library-scene-form textarea { width:100%; min-width:0; }
+
+
+/* Composition forms retain their controls at narrow mobile widths. */
+#composition-controls .library-master-form > h3 { grid-column:1/-1; margin:0; }
+#composition-controls .library-master-form,
+#composition-controls .library-master-form > label,
+#composition-upload > label { min-width:0; }
+#composition-controls input:not([type=checkbox]), #composition-upload input[type=file] { min-width:0; max-width:100%; width:100%; }
+/* Existing take uploads use hidden absolute file inputs with separate labels.
+   The composition inspector uses a visible, in-flow file input. */
+#composition-upload input[type=file] { position:static; height:auto; opacity:1; font:inherit; }
+#composition-upload, #composition-controls, #composition-controls > form { min-width:0; max-width:100%; }
+#composition-controls h3, #composition-options label { overflow-wrap:anywhere; }
+#composition-controls .library-master-form button { white-space:normal; overflow-wrap:anywhere; }

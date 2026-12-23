@@ -62,7 +62,10 @@ ASSETS = {
     "/library": ("library.html", "text/html; charset=utf-8"),
     "/library.css": ("library.css", "text/css; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript; charset=utf-8"),
+    "/library_scene_ui.js": ("library_scene_ui.js", "text/javascript; charset=utf-8"),
+    "/library_edit_ui.js": ("library_edit_ui.js", "text/javascript; charset=utf-8"),
     "/library_evidence_ui.js": ("library_evidence_ui.js", "text/javascript; charset=utf-8"),
+    "/library_composition_ui.js": ("library_composition_ui.js", "text/javascript; charset=utf-8"),
     "/library_audio_ui.js": ("library_audio_ui.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/image_overlay_ui.css": ("image_overlay_ui.css", "text/css; charset=utf-8"),
@@ -1319,10 +1322,12 @@ class StudioHandler(BaseHTTPRequestHandler):
     def _library_post(self, action: str) -> None:
         service = self.server.library_studio
         try:
-            if action == "upload":
+            if action in ("upload", "composition-upload"):
                 if self.headers.get("Content-Type") != "application/octet-stream":
                     raise LibraryError("Upload video non valido.")
-                size = self._content_length(DEFAULT_MAX_BYTES)
+                if action == "composition-upload" and self.headers.get("Origin") != "http://" + self.headers["Host"]:
+                    raise LibraryError("Importa gli asset direttamente da Studio.")
+                size = self._content_length(DEFAULT_MAX_BYTES if action == "upload" else 32 * 1024**2)
                 deadline = time.monotonic() + LIBRARY_UPLOAD_DEADLINE_S
                 # read1 returns after at most one underlying socket read; a
                 # slow streaming client cannot reset the wall-time budget.
@@ -1332,13 +1337,14 @@ class StudioHandler(BaseHTTPRequestHandler):
                     return self.rfile.read1(amount)
                 from types import SimpleNamespace
                 result = service.import_stream(self.headers.get("X-Pausio-Session", ""),
-                                               unquote(self.headers.get("X-Filename", "")), SimpleNamespace(read=read_chunk), size)
+                                               unquote(self.headers.get("X-Filename", "")), SimpleNamespace(read=read_chunk), size,
+                                               role=self.headers.get("X-Pausio-Role", "") if action == "composition-upload" else None)
             elif action == "job":
                 self._json(202, service.start_job(self._read_json()))
                 return
             elif action in ("resume-batch", "cancel-batch", "discard-batch"):
                 result = service.batch_action(action, self._read_json())
-            elif action in ("grant-session", "revoke-session", "session-tools"):
+            elif action in ("grant-session", "revoke-session", "session-tools", "apply-agent-proposal", "discard-agent-proposal", "share-montage-preview"):
                 body = self._read_json()
                 with service.lock:
                     if action == "session-tools":
@@ -1347,6 +1353,13 @@ class StudioHandler(BaseHTTPRequestHandler):
                         raise LibraryError("Consenso richiesto direttamente da Studio.")
                     elif action == "grant-session":
                         result = service.access.grant(service, body)
+                    elif action == "share-montage-preview":
+                        if not service.access.summary().get("edit"):
+                            raise LibraryError("Autorizza prima il montaggio.")
+                        result = service.access.montage.share(service.access, service, body)
+                    elif action in ("apply-agent-proposal", "discard-agent-proposal"):
+                        result = service.access.montage.review(service.access, service, body,
+                                                               apply=action == "apply-agent-proposal")
                     else:
                         service._keys(body, ())
                         result = service.access.revoke()
@@ -1367,7 +1380,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = service.discard_pack(self._read_json())
             elif action in {"proposal-validate", "proposal-apply"}:
                 result = service.proposal(self._read_json(), apply=action == "proposal-apply")
-            elif action in {"create", "variant", "command", "import-project", "clear-proxies"}:
+            elif action == "suggest-visual-fx":
+                result = service.suggest_visual_fx(self._read_json())
+            elif action in {"create", "variant", "command", "command-batch", "import-project", "clear-proxies"}:
                 result = service.mutate(action, self._read_json())
             else:
                 self._failed(404, "Endpoint libreria non trovato.")

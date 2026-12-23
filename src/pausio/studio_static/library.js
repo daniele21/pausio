@@ -51,7 +51,7 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
+      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='face-reframe'?'Analisi inquadratura locale…':job.kind==='pause-analysis'?'Analisi pause AI Natural…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
       if (['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
@@ -77,7 +77,11 @@
     const revision = data.project.revision;
     return perform(async()=> { await post('command',{...scope(),revision,type,payload}); resetAssembly(); },'Montaggio salvato.');
   }
+  const sceneUI = createLibrarySceneUI({command,element,button,report,seconds,scope});
+  const compositionUI = createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL});
   const audioUI = createLibraryAudioUI({command,element,button,report});
+  const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,
+    play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
   const evidenceUI = createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time,seconds,locked,monitor:()=>chosen?{asset_id:chosen.asset_id,start_ms:Math.round(Number($('clip-start').value)*1000),end_ms:Math.round(Number($('clip-end').value)*1000)}:null});
   function chooseTake(take, proxy=null, seek=null) {
     const changed = chosen?.asset_id!==take.asset_id || playerProxy!==proxy;
@@ -152,7 +156,7 @@
   const readyAssets = () => data.takes.filter(t=>t.present).map(t=>t.asset_id);
   function drawAccess() {
     const a=data.mcp_access, assets=readyAssets(), activeHere=a?.active&&a.session===session;
-    const complete=activeHere&&a.count===assets.length&&a.text&&a.prepare;
+    const complete=activeHere&&a.count===assets.length&&a.text&&a.prepare&&!a.edit;
     const missing=data.takes.length-assets.length;
     $('assistant-summary').textContent=assets.length+' video disponibili'+(missing?' · '+missing+' non disponibili':'');
     $('assistant-status').textContent=a?.active ?
@@ -166,11 +170,12 @@
     $('access-all').textContent=(complete?'Rinnova accesso':'Autorizza analisi')+' · '+assets.length+' video';
     $('access-revoke').hidden=!a?.active;
     $('access-text').disabled=$('access-prepare').disabled=locked();
+    $('access-edit').disabled=locked()||!variant;
     $('access-grant').disabled=locked()||!selectedEvidence.size||selectedEvidence.size>32;
     $('access-grant').textContent='Autorizza per 15 minuti · '+selectedEvidence.size+' take';
     $('access-revoke').disabled=!a?.active;
     $('access-status').textContent=a?.active ?
-      [a.session,a.count+' take','misure audio',a.text?'testo':'',a.prepare?'preparazione locale':'',
+      [a.session,a.count+' take','misure audio',a.text?'testo':'',a.prepare?'preparazione locale':'',a.edit?'proposte '+a.variant:'',
        Math.ceil(a.seconds/60)+' min residui'].filter(Boolean).join(' · ') : 'Accesso disattivato';
   }
   // One explicit, informed user action for the common workflow. The existing
@@ -180,29 +185,78 @@
     if(!assets.length||assets.length>32)throw new Error('Seleziona da 1 a 32 video disponibili.');
     await post('grant-session',{session,assets,text:true,prepare:true});
     selectedEvidence=new Set(assets);
-    $('access-text').checked=$('access-prepare').checked=false;
+    $('access-text').checked=$('access-prepare').checked=$('access-edit').checked=false;
   },'Accesso autorizzato. Continua in ChatGPT.'));
   $('access-grant').addEventListener('click',()=>perform(async()=>{
-    await post('grant-session',{session,assets:[...selectedEvidence],text:$('access-text').checked,prepare:$('access-prepare').checked});
-    $('access-text').checked=$('access-prepare').checked=false;
+    await post('grant-session',{session,assets:[...selectedEvidence],text:$('access-text').checked,prepare:$('access-prepare').checked,...($('access-edit').checked&&variant?{variant,edit:true}:{})});
+    $('access-text').checked=$('access-prepare').checked=$('access-edit').checked=false;
   }));
   $('access-revoke').addEventListener('click',async()=>{
-    try { data.mcp_access=await post('revoke-session',{});drawAccess(); }
+    try { data.mcp_access=await post('revoke-session',{});await refresh(); }
     catch(e){report(e.message,true);}
   });
   setInterval(async()=>{
     if(document.hidden||locked()||!data.mcp_access?.active)return;
     const current=data, grant=data.mcp_access;
     try {
-      const next=await request(apiURL('state'));
+      const next=await request(apiURL('state',session?(variant?scope():{session}):{}));
       if(data!==current||locked()||grant!==data.mcp_access)return;
       data.mcp_access=next.mcp_access;
       drawAccess();
-      if(JSON.stringify(next.job)!==JSON.stringify(data.job))await refresh();
+      if(JSON.stringify(next.job)!==JSON.stringify(data.job)||JSON.stringify(next.agent_proposal)!==JSON.stringify(data.agent_proposal)||next.project?.revision!==data.project?.revision||JSON.stringify(next.composition_assets)!==JSON.stringify(data.composition_assets))await refresh();
+      else drawAgentProposal();
     } catch(e){report(e.message,true);}
   },5000);
+  $('montage-agent-grant').addEventListener('click',()=>perform(async()=>{
+    const assets=readyAssets();
+    if(!variant||!assets.length||assets.length>32)throw new Error('Seleziona una variante e fino a 32 take.');
+    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,composition:$('composition-consent').checked,asset_upload:$('asset-upload-consent').checked});
+    $('composition-consent').checked=$('asset-upload-consent').checked=false;
+  },'Assistente autorizzato a proporre modifiche.'));
+  $('montage-agent-revoke').addEventListener('click',()=>perform(()=>post('revoke-session',{}),'Accesso revocato.'));
+  $('composition-consent').addEventListener('change',()=>{if(!$('composition-consent').checked)$('asset-upload-consent').checked=false;});
+  $('asset-upload-consent').addEventListener('change',()=>{if($('asset-upload-consent').checked)$('composition-consent').checked=true;});
+  let compositionConsentScope = null;
+  function drawAgentProposal(){
+    const consentScope=session+":"+variant;
+    if(compositionConsentScope!==consentScope){$('composition-consent').checked=$('asset-upload-consent').checked=false;compositionConsentScope=consentScope;}
+    $('composition-consent').disabled=$('asset-upload-consent').disabled=locked()||!data.project;
+    const a=data.mcp_access, p=data.agent_proposal, active=a?.active&&a.edit&&a.session===session&&a.variant===variant;
+    $('montage-agent-grant').disabled=locked()||!data.project||!readyAssets().length||readyAssets().length>32;
+    $('montage-agent-grant').textContent=active?'Rinnova accesso AI':'Autorizza proposte AI';
+    $('montage-agent-revoke').hidden=!active;
+    $('montage-agent-status').textContent=active?'Accesso attivo · '+ Math.ceil(a.seconds/60)+' min · solo proposte':'Accesso montaggio non attivo';
+    $('montage-share-preview').hidden=!active||!data.project?.preview_ready;
+    $('montage-share-frames').checked=!!data.project?.sharing?.frames;
+    $('montage-share-audio').checked=!!data.project?.sharing?.audio;
+    $('montage-share-frames').disabled=$('montage-share-audio').disabled=locked();
+    $('agent-proposal').hidden=!p||!active;
+    if(!p||!active)return;
+    const stale=p.revision!==data.project?.revision;
+    $('agent-proposal-summary').textContent=stale?'Il montaggio è cambiato: scarta e chiedi una nuova proposta.':p.commands.length+' modifiche · durata '+seconds(p.before_ms)+' → '+seconds(p.after_ms)+' s. Nessuna modifica applicata.';
+    const list=$('agent-proposal-commands');list.replaceChildren();
+    for(const c of p.commands){
+      const item=element('li'), detail=element('details'), label=element('summary','',c.type);
+      const pre=element('pre','library-agent-command',JSON.stringify(c.payload,null,2));detail.append(label,pre);item.append(detail);list.append(item);
+    }
+    $('agent-proposal-apply').disabled=locked()||stale;
+    $('agent-proposal-discard').disabled=false;
+  }
+  for(const id of ['montage-share-frames','montage-share-audio']){
+    $(id).addEventListener('change',()=>{
+      const body={...scope(),revision:data.project.revision,frames:$('montage-share-frames').checked,audio:$('montage-share-audio').checked};
+      return perform(()=>post('share-montage-preview',body));
+    });
+  }
+  for(const action of ['apply','discard']){
+    $('agent-proposal-'+action).addEventListener('click',()=>{
+      const p=data.agent_proposal;if(!p)return;
+      if(action==='apply'&&!confirm('Applicare queste modifiche al montaggio? Rivedi poi l’anteprima e conferma separatamente l’export.'))return;
+      return perform(async()=>{await post(action+'-agent-proposal',{...scope(),proposal_id:p.id});resetAssembly();},action==='apply'?'Proposta applicata. Controlla l’anteprima.':'Proposta scartata.');
+    });
+  }
   function drawObservations() {
-    if(evidenceSession!==session){$('access-text').checked=$('access-prepare').checked=false;evidenceSession=session;selectedEvidence=new Set();$('include-transcripts').checked=false;observation=null;proposal=null;observationSequence++;}
+    if(evidenceSession!==session){$('access-text').checked=$('access-prepare').checked=$('access-edit').checked=false;evidenceSession=session;selectedEvidence=new Set();$('include-transcripts').checked=false;observation=null;proposal=null;observationSequence++;}
     const busy=locked(), grid=$('observation-grid');
     $('analyze-audio').disabled=$('transcribe-takes').disabled=busy||!data.takes.some(eligible);
     $('asr-language').disabled=busy;
@@ -299,7 +353,7 @@
       const actions=element('div','library-inline');
       const trim=button('Salva trim',()=>{if(!start.checkValidity()||!end.checkValidity()||start.value===''||end.value===''){report('Intervallo non valido.',true);return;}command('clip.trim',{clip_id:clip.clip_id,start_ms:Math.round(Number(start.value)*1000),end_ms:Math.round(Number(end.value)*1000)});},locked());
       actions.append(trim,button('↑',()=>command('clip.move',{clip_id:clip.clip_id,index:i-1}),locked()||i===0),button('↓',()=>command('clip.move',{clip_id:clip.clip_id,index:i+1}),locked()||i===p.clips.length-1),button('Rimuovi',()=>command('clip.remove',{clip_id:clip.clip_id}),locked()));
-      actions.children[1].setAttribute('aria-label',`Sposta clip ${i+1} prima`); actions.children[2].setAttribute('aria-label',`Sposta clip ${i+1} dopo`);row.append(actions);if(clip.source.has_audio)row.append(audioUI.gainControl(clip,locked()));list.append(row);
+      actions.children[1].setAttribute('aria-label',`Sposta clip ${i+1} prima`); actions.children[2].setAttribute('aria-label',`Sposta clip ${i+1} dopo`);actions.append(editUI.pauseButton(clip,locked()));row.append(actions);if(clip.source.has_audio)row.append(audioUI.gainControl(clip,locked()));list.append(row);
     });
   }
   let stopping=null;
@@ -342,7 +396,7 @@
     $('create-variant').querySelector('button').disabled=busy;
     const p=data.project; $('project-actions').hidden=!p; $('master-options').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
-    drawBatch(busy); drawTakes(); drawTimeline(); drawObservations(); audioUI.draw(p,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
+    drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;
     $('add-clip').disabled=busy||!chosen||!p; $('repair-proxy').disabled=busy||!chosen;

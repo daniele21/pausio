@@ -235,3 +235,64 @@ def propose_visual_fx(
         "total_output_ms":output_offset,
         "candidates":chosen,
     }
+
+
+def propose_montage_visual_fx(tape, preset: str) -> dict:
+    """Multi-source adapter: respect repeated/reordered sources and output cadence.
+
+    Only actual montage boundaries and source-caption timing are used. Existing
+    motion is never overwritten. The caller reviews canonical add commands.
+    """
+    if type(preset) is not str or preset not in ("naturale", "educativo", "dinamico"):
+        raise ValueError("Preset montaggio non valido.")
+    from .project_commands import multi_output_clips, ProjectFormatError
+    clips = multi_output_clips(tape)
+    rules = PROFILE_RULES[preset]
+    existing = tape.view.video_fx
+    engine = "pausio.visualfx.montage-v1"
+    duration = clips[-1]["output_end_ms"] if clips else 0
+    budget = max(0, min(MAX_CANDIDATES, math.ceil(duration*rules["max_per_min"]/60000))-len(existing))
+    phrases = {row["sha256"]: [c["start_ms"] for c in row["cues"]]
+               for row in tape.view.source_captions}
+    choices = []
+    offsets = {c["clip_id"]: c["output_start_ms"]-c["start_ms"] for c in clips}
+    occupied = [fx["start_ms"]+offsets[fx["segment_id"]] for fx in existing]
+    for i, clip in enumerate(clips):
+        a,b = clip["start_ms"], clip["end_ms"]
+        sha, ident = clip["source"]["sha256"], clip["clip_id"]
+        # A montage boundary is a real edited cut, not a detected silence.
+        if i and b-a >= rules["min_segment_ms"]:
+            start = a+min(150,(b-a)//12)
+            end = min(b,start+1250)
+            choices.append((85,clip,"punch",start,end,rules["punch_pct"],rules["punch_pct"],"montage_cut_boundary"))
+        if b-a >= rules["push_ms"]+900:
+            for start in phrases.get(sha, []):
+                if a+650 <= start <= b-rules["push_ms"]-150:
+                    choices.append((60,clip,"slow_push",start,start+rules["push_ms"],100,rules["push_pct"],"caption_boundary"))
+                    break
+    choices.sort(key=lambda c:(-c[0],c[3]+offsets[c[1]["clip_id"]],c[1]["clip_id"],c[2]))
+    picked=[]
+    candidate=tape
+    for score,clip,kind,start,end,scale_a,scale_b,evidence in choices:
+        if len(picked)>=budget:
+            break
+        ident=clip["clip_id"]
+        when=start+offsets[ident]
+        if any(abs(when-t)<rules["gap_ms"] for t in occupied):
+            continue
+        if any(fx["segment_id"]==ident and start<fx["end_ms"] and end>fx["start_ms"] for fx in existing):
+            continue
+        effect={"id":_identity((engine,preset,clip["source"]["sha256"],ident,kind,start,end)),
+                "segment_id":ident,"kind":kind,"start_ms":start,"end_ms":end,
+                "start_scale_pct":scale_a,"end_scale_pct":scale_b,"anchor_x_pct":50,"anchor_y_pct":48}
+        command={"type":"video.transform.add","payload":{"effect":effect}}
+        try:
+            candidate=candidate.append(command["type"],command["payload"])
+        except ProjectFormatError:
+            continue
+        picked.append({"command":command,"output_time_ms":when,"evidence":evidence,"score_0_100":score})
+        occupied.append(when)
+    return {"engine":engine,"preset":preset,"base_revision":tape.revision,
+            "candidates":sorted(picked,key=lambda p:p["output_time_ms"]),
+            "missing_signals":["semantic_prosody","face_tracking","scene_detection","waveform_energy"]
+                              +([] if phrases else ["caption_boundaries"])}

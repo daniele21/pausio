@@ -297,3 +297,27 @@ See [multi-take workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
 After updating, restart Studio once so it publishes its actual port. Use `pausio mcp` (without `--studio-port`) for automatic discovery; explicit ports remain supported. For a custom Studio `--data-dir`, pass the same directory to `pausio mcp --data-dir`. On macOS the default private descriptor is `~/Library/Application Support/Pausio/Studio/service.json`. TunnelPulse can use this file as its optional discovery input while retaining the configured loopback path and identity marker. Existing tunnel profiles need a one-time removal of `--studio-port 8765` to opt in. Never expose the Studio HTTP port directly.
 
 In the multi-take workbench, grant only the selected takes and separate transcript/preparation permissions before invoking the scoped MCP tools. Discovery supplies the HTTP port, never the sharing grant. Existing v10 projects remain in their private Studio directory; the media library is separate. A connector may need to refresh its MCP tool catalog after upgrade.
+
+### Multi-take editing parity (development)
+
+In **Sessioni multi-take → Montaggio**, each timeline clip now has
+**Analizza pause** with a separate AI Natural review/apply step. The montage
+also exposes **Sottotitoli** (reuse cached take transcripts, edit text/timing,
+font/style/position) and **Video FX** (manual zoom/motion and dip-black).
+These use typed history and the same FFmpeg preview/export engine alongside
+clip gain/mastering. See the [parity workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#parity-increment--ai-natural-subtitles-and-motion-in-montaggio).
+The single-take editor remains supported; multi-take composition and scoped MCP authoring are available on the v11 development branch.
+
+### AI-native multi-take authoring (development)
+
+From Montaggio, authorize proposals for the selected variant. An external
+MCP client can read the scoped timeline, stage typed edit batches, analyze
+pauses, prepare transcripts, suggest motion, add editorial scenes and render
+a local review preview. The creator reviews and applies each batch; final
+approval/export stay in Studio. Separate per-revision switches authorize real
+preview JPEG/WAV samples. See the [UI/MCP parity matrix](docs/UI_MCP_PARITY.md)
+for exact tool contracts, permissions and remaining gaps. v11 includes imported audio, role buses, fades and source offsets, PIP images,
+silent MP4/MOV B-roll, and graphic overlays. Bounded agent asset import
+requires a separate grant; the local picker handles larger files. Optional
+`pip install '.[face]'` enables stable-face crop proposals; no dynamic tracking.
+The live connector still needs a catalog refresh and real-client QA.

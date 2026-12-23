@@ -253,3 +253,56 @@ flags, disclosed adjacent to the button. A custom grant remains available
 under advanced controls. Opening Studio is never consent. Actual frame/audio
 delivery remains a separate opt-in on a visible review card; no original
 video is sent, and final approval/renderer semantics are unchanged.
+
+## ADR — Incremental parity instead of a separate rendering pipeline
+
+Extend the v11 command reducer additively, retaining old project documents
+and using existing AI Natural, ASR/caption, motion and dip validators.
+A pause proposal is not an edit; accepting it splits one clip atomically,
+preserving gain. Captions are bound to original asset SHA and mapped through
+each occurrence, while zooms are bound to clip IDs and dip transitions to
+adjacent clip IDs. Invalidating timeline edits are rejected instead of
+silently deleting visual FX. All preview sizes and final export use the
+same FFmpeg compiler with output captions after per-clip motion.
+No new remote scope, model or media upload is introduced. Assets, automated
+FX and scoped multi-take mutation parity remain separate increments.
+
+## ADR — AI-native multi-take authoring and review (implemented increment)
+
+Every new editor capability is designed for both clients. v11 multi-take
+MCP uses a temporary take+variant grant, explicit allowlist, optimistic revision
+and one bounded staged candidate. Human Studio action accepts an atomic batch;
+final approval and export are separate. Existing v10 tools stay compatible.
+The same SessionStudio candidate builder handles UI and MCP edits. Independent
+revision-bound preview JPEG/WAV sharing closes the feedback loop without
+granting arbitrary file reads. Scene templates use the existing shared
+FFmpeg/libass compiler, and movement suggestions use cut/caption evidence,
+not a new model API. See [UI/MCP capability matrix](UI_MCP_PARITY.md).
+
+
+## v11: session-owned composition media and native CI
+
+Composition assets use a bounded, private session catalog (SQLite migration 3);
+canonical placements reference the digest filename and verified SHA-256, not
+user paths. Audio/PIP placement uses output time; source graphics bind to one
+clip occurrence. Both clients use the same replay and FFmpeg graph. Separate
+Studio consent grants the existing asset metadata only, not bytes or filesystem
+access. For native validation use the private owner-gated central-direct
+local-runner-infra workflow, never public source dispatch or self-hosted PRs.
+
+
+## v11: explicit agent asset upload, advanced audio and silent B-roll
+
+Separate upload consent (in addition to composition metadata consent) grants
+bounded 512 KiB byte imports through the same session-owned importer; no
+timeline mutation until a reviewed proposal. Preserve declared provenance,
+verify actual codec/size/duration/hash, prohibit paths/URLs and existing
+ungranted hashes. B-roll MP4/MOV has bounded duration/resolution/frame rate,
+explicit source/output timing, silent PIP or center-cropped full frame; one
+canonical compositor before text and captions. Optional audio bus configuration,
+per-placement source offset and fades preserve old v11 playback defaults; the
+same mix chain feeds measurement and final encoding. The optional local face
+job proposes a stable static crop or abstains, not dynamic tracking, and emits
+the existing transform event. Native CI includes optional face dependency
+inside the isolated environment and checks a real abstention on synthetic media;
+no global Homebrew installation. Actual connector exposure is a separate gate.

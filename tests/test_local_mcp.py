@@ -176,7 +176,13 @@ class LocalMCPProtocolTests(unittest.TestCase):
         self.assertIn("image.overlay.update", inventory["allowed_edit_commands"])
         self.assertNotIn("timeline.approve", inventory["allowed_edit_commands"])
         self.assertNotIn("audio.add", inventory["allowed_edit_commands"])
-        self.assertIn("video B-roll files", inventory["unsupported"])
+        self.assertIn("video B-roll files in the legacy v10 editor (supported in v11)", inventory["unsupported"])
+        self.assertNotIn("video.overlay.add", inventory["allowed_edit_commands"])
+        self.assertIn("video.overlay.add", inventory["multi_take"]["commands"])
+        self.assertIn("pausio_import_montage_asset", inventory["multi_take"]["tools"])
+        self.assertIn("pausio_analyze_montage_face", inventory["multi_take"]["tools"])
+        self.assertNotIn("timeline.approve", inventory["multi_take"]["commands"])
+        self.assertIn("dynamic face tracking", inventory["multi_take"]["not_supported"])
         self.assertEqual(self.studio.requests, [])
 
     def test_editorial_preview_range_and_offline_transcription(self):

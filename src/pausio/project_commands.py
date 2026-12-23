@@ -14,12 +14,14 @@ from dataclasses import dataclass
 from typing import Any
 
 from pausio.captions import (
+    remap_captions,
     CAPTION_STYLES, MAX_CAPTIONS, MAX_CAPTION_LENGTH,
     default_caption_config, validate_caption_config
 )
 from pausio.domain import EditPlan, Interval
 from pausio.visual_transitions import compile_dips, MAX_TRANSITIONS
 from pausio.graphic_overlays import validate_graphic, validate_graphics
+from pausio.video_overlays import validate_video_overlay, validate_video_overlays
 from pausio.image_overlays import validate_image_overlay, validate_image_overlays
 from pausio.scene_templates import validate_scene, validate_scenes
 from pausio.planner import CUT_PRESETS, validate_cut_settings
@@ -30,7 +32,12 @@ MULTI_SOURCE_VERSION = 11
 MULTI_SOURCE_MEDIA = {"kind": "multi-source"}
 MAX_MULTI_CLIPS = 24
 MAX_MULTI_DURATION_MS = 600_000
-MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve"})
+MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve",
+                         "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
+                         "caption.style", "caption.configure", "caption.clear",
+                         "video.transform.add", "video.transform.update", "video.transform.remove",
+                         "video.transition.add", "video.transition.update", "video.transition.remove",
+                         "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove", "video.overlay.add", "video.overlay.update", "video.overlay.remove"})
 PREVIOUS_VERSION = 9
 V8_VERSION = 8
 V7_VERSION = 7
@@ -247,20 +254,33 @@ def default_audio_mix() -> dict:
             "fx_gain_db": 0, "fx_muted": False}
 
 
+AUDIO_BUSES = ("music", "riser", "sfx")
+AUDIO_PLACEMENT_FIELDS = {"bus", "source_start_ms", "fade_in_ms", "fade_out_ms"}
+
+
 def validate_audio_mix(raw: Any) -> dict:
-    mix = _object(raw, set(default_audio_mix()), "audio.mixer.configure")
+    required = set(default_audio_mix())
+    if not isinstance(raw, dict) or not required <= set(raw) or set(raw) - required - {"buses"}:
+        raise ProjectFormatError("Invalid audio mixer fields")
+    mix = raw
+    if "buses" in mix:
+        buses = _object(mix["buses"], set(AUDIO_BUSES), "audio buses")
+        for bus, params in buses.items():
+            _object(params, {"gain_db", "muted"}, bus)
+            if type(params["gain_db"]) is not int or not -36 <= params["gain_db"] <= 12 or type(params["muted"]) is not bool:
+                raise ProjectFormatError("Invalid audio bus gain/mute")
     for key in ("voice_gain_db", "fx_gain_db"):
         if type(mix[key]) is not int or not -36 <= mix[key] <= 12:
             raise ProjectFormatError(f"{key} must be an integer from -36 to +12 dB")
     for key in ("voice_muted", "fx_muted"):
         if type(mix[key]) is not bool:
             raise ProjectFormatError(f"{key} must be boolean")
-    return dict(mix)
+    return copy.deepcopy(mix)
 
 
-def _audio_clip(raw: Any, media_duration: int) -> dict:
+def _audio_clip(raw: Any, media_duration: int, *, multi=False) -> dict:
     fields = {"id", "asset_sha256", "filename", "start_ms", "duration_ms", "gain_db"}
-    if not isinstance(raw, dict) or not fields <= set(raw) or set(raw) - fields - {"muted"}:
+    if not isinstance(raw, dict) or not fields <= set(raw) or set(raw) - fields - {"muted"} - (AUDIO_PLACEMENT_FIELDS if multi else set()):
         raise ProjectFormatError("audio clip has missing or unknown fields")
     clip = raw
     ident = _id(clip["id"], "audio clip.id")
@@ -287,6 +307,14 @@ def _audio_clip(raw: Any, media_duration: int) -> dict:
     }
     if "muted" in clip:
         result["muted"] = clip["muted"]
+    if multi:
+        bus = clip.get("bus", "fx")
+        if not isinstance(bus, str) or bus not in ("fx", *AUDIO_BUSES):
+            raise ProjectFormatError("Invalid audio bus")
+        offset, fade_in, fade_out = (clip.get(k, 0) for k in ("source_start_ms", "fade_in_ms", "fade_out_ms"))
+        if any(type(n) is not int or n < 0 for n in (offset, fade_in, fade_out)) or offset + length > 180_000 or fade_in + fade_out > length:
+            raise ProjectFormatError("Invalid audio source range or fades")
+        result.update({k: clip[k] for k in AUDIO_PLACEMENT_FIELDS if k in clip})
     return result
 
 
@@ -407,9 +435,18 @@ class ProjectView:
     video_transitions: tuple[dict, ...] = ()
     graphic_overlays: tuple[dict, ...] = ()
     image_overlays: tuple[dict, ...] = ()
+    video_overlays: tuple[dict, ...] = ()
     scene_templates: tuple[dict, ...] = ()
     clips: tuple[dict, ...] = ()
     multi_audio: dict | None = None
+    source_captions: tuple[dict, ...] = ()
+
+
+def _validate_multi_audio_clips(items, total):
+    if len(items) > 16 or len({row["id"] for row in items}) != len(items):
+        raise ProjectFormatError("Massimo 16 tracce audio con ID distinti.")
+    if any(row["start_ms"] + row["duration_ms"] > total for row in items):
+        raise ProjectFormatError("Traccia audio fuori dalla timeline; modifica prima il suo intervallo.")
 
 
 def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
@@ -420,6 +457,14 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     sources: dict[str, dict] = {}
     approved = False
     multi_audio = default_multi_audio()
+    source_captions: dict[str, list[dict]] = {}
+    video_fx: list[dict] = []
+    video_transitions: list[dict] = []
+    caption_style = "social"
+    caption_config = None
+    scene_templates: list[dict] = []
+    audio_clips, image_overlays, graphic_overlays, video_overlays = [], [], [], []
+    audio_mix = default_audio_mix()
     for raw in commands:
         cmd = _object(raw, {"id", "type", "payload"}, "command")
         event = _id(cmd["id"], "command.id")
@@ -439,7 +484,236 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             multi_audio = validate_multi_audio(payload)
             approved = False
             continue
-        if kind in {"clip.add", "clip.replace"}:
+        if kind == "audio.mixer.configure":
+            audio_mix = validate_audio_mix(payload)
+            approved = False
+            continue
+        if kind.startswith("audio."):
+            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            if kind == "audio.add":
+                _object(payload, {"clip"}, kind)
+                row = _audio_clip(payload["clip"], total, multi=True)
+                audio_clips = [*audio_clips, row]
+            else:
+                fields = {"clip_id"} | ({"start_ms", "gain_db", "duration_ms"} if kind == "audio.update"
+                                       else {"gain_db", "muted"} if kind == "audio.clip.mix" else set())
+                if kind == "audio.update":
+                    if not isinstance(payload, dict) or not fields <= set(payload) or set(payload) - fields - AUDIO_PLACEMENT_FIELDS:
+                        raise ProjectFormatError("Invalid audio placement fields")
+                else:
+                    _object(payload, fields, kind)
+                ident = _id(payload["clip_id"], "clip_id")
+                if not any(row["id"] == ident for row in audio_clips):
+                    raise ProjectFormatError("Asset audio non trovato.")
+                if kind == "audio.remove":
+                    audio_clips = [row for row in audio_clips if row["id"] != ident]
+                else:
+                    changes = {k:v for k,v in payload.items() if k != "clip_id"}
+                    audio_clips = [_audio_clip({**row, **changes}, total, multi=True) if row["id"] == ident else row for row in audio_clips]
+            _validate_multi_audio_clips(audio_clips, total)
+            approved = False
+            continue
+        if kind.startswith("video.overlay."):
+            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            try:
+                if kind.endswith(".remove"):
+                    _object(payload, {"video_id"}, kind)
+                    ident = _id(payload["video_id"], "video_id")
+                    if not any(x["id"] == ident for x in video_overlays):
+                        raise ProjectFormatError("Video B-roll non trovato.")
+                    video_overlays = [x for x in video_overlays if x["id"] != ident]
+                else:
+                    _object(payload, {"video"}, kind)
+                    row = validate_video_overlay(payload["video"], total)
+                    if kind.endswith(".add"):
+                        video_overlays = [*video_overlays, row]
+                    else:
+                        if not any(x["id"] == row["id"] for x in video_overlays):
+                            raise ProjectFormatError("Video B-roll non trovato.")
+                        video_overlays = [row if x["id"] == row["id"] else x for x in video_overlays]
+                validate_video_overlays(video_overlays, total)
+            except ValueError as exc:
+                raise ProjectFormatError(str(exc)) from exc
+            approved = False
+            continue
+        if kind.startswith(("image.overlay.", "graphic.overlay.")):
+            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            is_image = kind.startswith("image.")
+            items = image_overlays if is_image else graphic_overlays
+            field = "image" if is_image else "graphic"
+            segments = [{"id": c["clip_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]} for c in clips]
+            duration = max((c["source"]["duration_ms"] for c in clips), default=0)
+            try:
+                if kind.endswith(".remove"):
+                    _object(payload, {field+"_id"}, kind)
+                    ident = _id(payload[field+"_id"], field+"_id")
+                    if not any(row["id"] == ident for row in items):
+                        raise ProjectFormatError("Overlay non trovato.")
+                    items = [row for row in items if row["id"] != ident]
+                else:
+                    _object(payload, {field}, kind)
+                    row = (validate_image_overlay(payload[field], total) if is_image else
+                           validate_graphic(payload[field], segments, duration))
+                    if kind.endswith(".add"):
+                        items = [*items, row]
+                    else:
+                        if not any(item["id"] == row["id"] for item in items):
+                            raise ProjectFormatError("Overlay non trovato.")
+                        items = [row if item["id"] == row["id"] else item for item in items]
+                if is_image:
+                    validate_image_overlays(items, total)
+                    image_overlays = items
+                else:
+                    validate_graphics(items, segments, duration)
+                    graphic_overlays = items
+            except ValueError as exc:
+                raise ProjectFormatError(str(exc)) from exc
+            approved = False
+            continue
+        if kind.startswith("scene.template."):
+            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            try:
+                if kind.endswith(".remove"):
+                    _object(payload, {"scene_id"}, kind)
+                    ident = _id(payload["scene_id"], "scene_id")
+                    if not any(row["id"] == ident for row in scene_templates):
+                        raise ProjectFormatError("Scena non trovata.")
+                    updated = [row for row in scene_templates if row["id"] != ident]
+                else:
+                    _object(payload, {"scene"}, kind)
+                    scene = validate_scene(payload["scene"], total)
+                    if kind.endswith(".add"):
+                        updated = [*scene_templates, scene]
+                    else:
+                        if not any(row["id"] == scene["id"] for row in scene_templates):
+                            raise ProjectFormatError("Scena non trovata.")
+                        updated = [scene if row["id"] == scene["id"] else row for row in scene_templates]
+                validate_scenes(updated, total)
+            except ValueError as exc:
+                raise ProjectFormatError(str(exc)) from exc
+            scene_templates = updated
+            approved = False
+            continue
+        if kind.startswith("video."):
+            segments = [{"id": c["clip_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]} for c in clips]
+            duration = max((c["source"]["duration_ms"] for c in clips), default=0)
+            is_motion = kind.startswith("video.transform.")
+            items = video_fx if is_motion else video_transitions
+            field = "effect" if is_motion else "transition"
+            if kind.endswith(".remove"):
+                _object(payload, {field+"_id"}, kind)
+                ident = _id(payload[field+"_id"], field+"_id")
+                if not any(row["id"] == ident for row in items):
+                    raise ProjectFormatError("Effetto o transizione non trovato.")
+                items = [row for row in items if row["id"] != ident]
+            else:
+                _object(payload, {field}, kind)
+                item = (_video_transform(payload[field], segments, duration) if is_motion
+                        else _video_transition(payload[field], segments))
+                if kind.endswith(".add"):
+                    items = [*items, item]
+                else:
+                    if not any(row["id"] == item["id"] for row in items):
+                        raise ProjectFormatError("Effetto o transizione non trovato.")
+                    items = [item if row["id"] == item["id"] else row for row in items]
+            if is_motion:
+                _validate_video_fx(items, segments, duration)
+                video_fx = items
+            else:
+                _validate_video_transitions(items, segments)
+                video_transitions = items
+            approved = False
+            continue
+        if kind.startswith("caption."):
+            if kind == "caption.sources.set":
+                _object(payload, {"sources", "style"}, kind)
+                style = payload["style"]
+                if style not in CAPTION_STYLES:
+                    raise ProjectFormatError("Stile sottotitoli non valido.")
+                entries = payload["sources"]
+                if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_MULTI_CLIPS:
+                    raise ProjectFormatError("Sorgenti sottotitoli non valide.")
+                next_captions = {}
+                ids = set()
+                for entry in entries:
+                    _object(entry, {"sha256", "cues"}, kind)
+                    sha = entry["sha256"]
+                    if not isinstance(sha, str) or sha not in {c["source"]["sha256"] for c in clips} or sha in next_captions:
+                        raise ProjectFormatError("Sorgente sottotitoli non attiva o duplicata.")
+                    cues = _captions(entry["cues"], sources[sha]["duration_ms"])
+                    for cue in cues:
+                        if cue["id"] in ids:
+                            raise ProjectFormatError("ID sottotitolo duplicato.")
+                        ids.add(cue["id"])
+                    if len(ids) > MAX_CAPTIONS:
+                        raise ProjectFormatError("Massimo 500 sottotitoli per montaggio.")
+                    next_captions[sha] = cues
+                source_captions = next_captions
+                caption_style = style
+                caption_config = default_caption_config(style)
+            elif kind in {"caption.correct", "caption.retime"}:
+                fields = {"caption_id", "text"} if kind == "caption.correct" else {"caption_id", "start_ms", "end_ms"}
+                _object(payload, fields, kind)
+                ident = _id(payload["caption_id"], "caption_id")
+                found = False
+                for sha, cues in source_captions.items():
+                    if not any(c["id"] == ident for c in cues):
+                        continue
+                    found = True
+                    changes = ({"text": _caption_text(payload["text"])} if kind == "caption.correct"
+                               else {"start_ms": payload["start_ms"], "end_ms": payload["end_ms"]})
+                    updated = [{**{k:v for k,v in c.items() if k != "words"}, **changes}
+                               if c["id"] == ident else c for c in cues]
+                    source_captions[sha] = _captions(updated, sources[sha]["duration_ms"])
+                    break
+                if not found:
+                    raise ProjectFormatError("Sottotitolo non trovato.")
+            elif kind == "caption.clear":
+                _object(payload, set(), kind)
+                if not source_captions:
+                    raise ProjectFormatError("Nessun sottotitolo da rimuovere.")
+                source_captions = {}
+            elif kind == "caption.style":
+                _object(payload, {"style"}, kind)
+                if not source_captions or payload["style"] not in CAPTION_STYLES:
+                    raise ProjectFormatError("Stile sottotitoli non disponibile.")
+                caption_style = payload["style"]
+                caption_config = default_caption_config(caption_style)
+            elif kind == "caption.configure":
+                _object(payload, {"config"}, kind)
+                if not source_captions:
+                    raise ProjectFormatError("Genera prima i sottotitoli.")
+                try:
+                    caption_config = validate_caption_config(payload["config"])
+                except ValueError as exc:
+                    raise ProjectFormatError(str(exc)) from exc
+                caption_style = caption_config["preset"]
+            approved = False
+            continue
+        if kind == "clip.split":
+            _object(payload, {"clip_id", "parts"}, kind)
+            ident = _id(payload["clip_id"], "clip_id")
+            index = next((i for i, c in enumerate(clips) if c["clip_id"] == ident), None)
+            if index is None:
+                raise ProjectFormatError("Clip non trovata.")
+            original = clips[index]
+            parts = payload["parts"]
+            if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_MULTI_CLIPS - len(clips) + 1:
+                raise ProjectFormatError("Troppi intervalli: massimo 24 clip.")
+            previous = original["start_ms"]
+            replacement = []
+            for part in parts:
+                _object(part, {"clip_id", "start_ms", "end_ms"}, kind)
+                child = _id(part["clip_id"], "clip_id")
+                start = _integer(part["start_ms"], "start_ms")
+                end = _integer(part["end_ms"], "end_ms")
+                if child in used_clips or not previous <= start < end <= original["end_ms"] or end-start < 100:
+                    raise ProjectFormatError("Intervalli della proposta non validi.")
+                used_clips.add(child)
+                previous = end
+                replacement.append({**original, "clip_id": child, "start_ms": start, "end_ms": end})
+            clips[index:index+1] = replacement
+        elif kind in {"clip.add", "clip.replace"}:
             if kind == "clip.replace":
                 _object(payload, {"clips"}, kind)
                 additions = payload["clips"]
@@ -491,8 +765,58 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             total += end-start
         if total > MAX_MULTI_DURATION_MS:
             raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
+        try:
+            validate_scenes(scene_templates, total)
+            validate_image_overlays(image_overlays, total)
+            validate_video_overlays(video_overlays, total)
+            _validate_multi_audio_clips(audio_clips, total)
+        except ValueError as exc:
+            raise ProjectFormatError("Modifica prima le scene che uscirebbero dalla timeline.") from exc
+        # A trim/move/split must not silently drop or re-anchor existing FX.
+        segments = [{"id": c["clip_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]} for c in clips]
+        duration = max((c["source"]["duration_ms"] for c in clips), default=0)
+        try:
+            _validate_video_fx(video_fx, segments, duration)
+            _validate_video_transitions(video_transitions, segments)
+            validate_graphics(graphic_overlays, segments, duration)
+        except ValueError as exc:
+            raise ProjectFormatError("Rimuovi o modifica prima gli effetti video collegati alla clip/taglio.") from exc
         approved = False
-    return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio)
+    return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio,
+                       caption_style=caption_style, caption_config=copy.deepcopy(caption_config),
+                       video_fx=tuple(copy.deepcopy(video_fx)), video_transitions=tuple(copy.deepcopy(video_transitions)),
+                       scene_templates=tuple(copy.deepcopy(scene_templates)),
+                       audio_clips=tuple(copy.deepcopy(audio_clips)), audio_mix=audio_mix,
+                       image_overlays=tuple(copy.deepcopy(image_overlays)), video_overlays=tuple(copy.deepcopy(video_overlays)), graphic_overlays=tuple(copy.deepcopy(graphic_overlays)),
+                       source_captions=tuple({"sha256": sha, "cues": copy.deepcopy(cues)}
+                                             for sha, cues in source_captions.items()))
+
+
+def multi_output_graphics(tape: ProjectTape) -> list[dict]:
+    by_clip = {c["clip_id"]: c for c in multi_output_clips(tape)}
+    return [{**g, "start_ms": g["start_ms"] + by_clip[g["segment_id"]]["output_start_ms"] - by_clip[g["segment_id"]]["start_ms"],
+             "end_ms": g["end_ms"] + by_clip[g["segment_id"]]["output_start_ms"] - by_clip[g["segment_id"]]["start_ms"]}
+            for g in tape.view.graphic_overlays]
+
+
+def multi_output_captions(tape: ProjectTape) -> list[dict]:
+    """Project source-anchored captions independently for each clip occurrence."""
+    if not tape.is_multi_source:
+        raise ProjectFormatError("Expected multi-source project")
+    by_asset = {entry["sha256"]: entry["cues"] for entry in tape.view.source_captions}
+    output = []
+    for clip in multi_output_clips(tape):
+        offset = clip["output_start_ms"]
+        cues = remap_captions(by_asset.get(clip["source"]["sha256"], []),
+                              (Interval(clip["start_ms"], clip["end_ms"]),))
+        for cue in cues:
+            mapped = {**cue, "start_ms": cue["start_ms"] + offset,
+                      "end_ms": cue["end_ms"] + offset}
+            if "words" in cue:
+                mapped["words"] = [{**w, "start_ms": w["start_ms"] + offset,
+                                    "end_ms": w["end_ms"] + offset} for w in cue["words"]]
+            output.append(mapped)
+    return output
 
 
 def multi_output_clips(tape: ProjectTape) -> list[dict]:
@@ -694,6 +1018,7 @@ def _replay(media: dict, commands: tuple[dict, ...]) -> ProjectView:
             ]
             approved = False
         elif kind == "audio.mixer.configure":
+            _object(payload, set(default_audio_mix()), kind)
             audio_mix = validate_audio_mix(payload)
             approved = False
         elif kind == "audio.clip.mix":

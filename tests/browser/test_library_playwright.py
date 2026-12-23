@@ -20,6 +20,139 @@ def wait_until(page, predicate, timeout=30000):
 
 
 class SessionWorkbenchAudit(unittest.TestCase):
+    def test_pause_captions_and_motion_ui(self):
+        from unittest.mock import patch
+        from pausio.media import ffmpeg_has_filter
+        from pausio.media_library import MediaLibrary
+        if not ffmpeg_has_filter("ass"): self.skipTest("libass unavailable")
+        ARTIFACTS.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); source=root/"speech.mp4"
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=black:s=240x320:r=30:d=5",
+                "-f","lavfi","-i","aevalsrc=if(between(t\\,1.5\\,3.3)\\,0\\,0.2*sin(2*PI*440*t)):s=48000:d=5",
+                "-c:v","libx264","-threads","1","-c:a","aac","-shortest",str(source)],check=True,timeout=30)
+            workspace=StudioWorkspace();server=create_server(port=0,workspace=workspace,library_directory=root/"library")
+            service=server.library_studio
+            service.mutate("create",{"session":"shoot","title":"Parity"})
+            service.mutate("variant",{"session":"shoot","variant":"angle-a"})
+            with source.open("rb") as f: asset=service.import_stream("shoot",source.name,f,source.stat().st_size)["asset_id"]
+            state=service.state("shoot","angle-a"); duration=state["takes"][0]["metadata"]["duration_ms"]
+            service.mutate("command",{"session":"shoot","variant":"angle-a","revision":0,"type":"clip.add",
+                "payload":{"asset_id":asset,"start_ms":0,"end_ms":duration}})
+            transcript={"schema_version":1,"source_duration_ms":duration,"provider":"pausio-local",
+                "backend":"mlx-whisper","model":"/private/snapshot","language":"it","text":"Prima Dopo",
+                "segments":[{"start_ms":100,"end_ms":800,"text":"Prima"},{"start_ms":3400,"end_ms":4200,"text":"Dopo"}],
+                "word_timestamps_available":False,"warnings":[],"source":"/private/take.mp4"}
+            with (patch("pausio.media_library._check_local_runtime"),
+                  patch("pausio.media_library._local_model_directory",return_value=root/"snapshot"),
+                  patch("pausio.media_library.transcribe_video_local",return_value=transcript)):
+                with MediaLibrary(root/"library") as lib: lib.prepare_transcript("shoot",asset,language="it")
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                with sync_playwright() as pw:
+                    options={"headless":True,"args":["--no-sandbox"]}
+                    if os.environ.get("PAUSIO_CHROMIUM_EXECUTABLE"): options["executable_path"]=os.environ["PAUSIO_CHROMIUM_EXECUTABLE"]
+                    browser=pw.chromium.launch(**options); page=browser.new_page(viewport={"width":1440,"height":900})
+                    errors=[];page.on("pageerror",lambda e: errors.append(str(e)))
+                    page.goto(f"http://127.0.0.1:{server.server_port}/library?session=shoot&variant=angle-a")
+                    page.get_by_role("button",name="Analizza pause").click()
+                    page.locator("#pause-review").wait_for(state="visible",timeout=60000)
+                    self.assertEqual(page.locator(".library-clip").count(),1)
+                    page.locator("#pause-apply").click()
+                    wait_until(page,"() => document.querySelectorAll('.library-clip').length===2 && document.querySelector('#pause-review').hidden")
+                    page.locator("#montage-captions > summary").click()
+                    page.locator("#montage-caption-generate").click()
+                    wait_until(page,"() => document.querySelectorAll('.library-caption-row').length===2 && !document.querySelector('#montage-caption-generate').disabled")
+                    row=page.locator(".library-caption-row").first
+                    row.get_by_label("Testo").fill("Testo revisionato")
+                    row.get_by_role("button",name="Salva testo").click()
+                    wait_until(page,"() => document.querySelector('.library-caption-row input').value==='Testo revisionato' && !document.querySelector('#montage-caption-generate').disabled")
+                    page.locator("#montage-fx > summary").click()
+                    with patch("pausio.face_reframe.propose_face_anchor",return_value={"status":"skip","reason":"no_stable_unique_face"}):
+                        page.locator("#montage-face-suggest").click()
+                        page.locator("#montage-face-review").wait_for(state="visible",timeout=20000)
+                    self.assertTrue(page.locator("#montage-face-apply").is_hidden())
+                    self.assertIn("0 movimenti",page.locator("#montage-fx-count").text_content())
+                    page.locator("#montage-motion-save").click()
+                    wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 movimenti') && !document.querySelector('#montage-dip-save').disabled")
+                    page.locator("#montage-dip-save").click()
+                    wait_until(page,"() => document.querySelector('#montage-fx-count').textContent.includes('1 transizioni') && !document.querySelector('#preview').disabled")
+                    # Browser imports a local synthetic asset and edits the shared tape.
+                    audio=root/"riser.wav"
+                    subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","sine=frequency=880:duration=1","-c:a","pcm_s16le",str(audio)],check=True,timeout=30)
+                    page.locator("#composition-options > summary").click()
+                    page.locator("#composition-role").select_option("riser")
+                    page.locator("#composition-file").set_input_files(str(audio))
+                    page.get_by_role("button",name="Importa asset").click()
+                    page.locator("#composition-controls").get_by_role("button",name="Aggiungi alla timeline",exact=True).wait_for(state="visible",timeout=20000)
+                    page.locator("#composition-controls").get_by_role("button",name="Aggiungi alla timeline",exact=True).click()
+                    page.get_by_role("button",name="Silenzia traccia").wait_for(state="visible",timeout=20000)
+                    page.get_by_label("Voce (dB)").fill("-3")
+                    page.get_by_label("Riser (dB)",exact=True).fill("-5")
+                    page.get_by_role("button",name="Salva mixer").click()
+                    wait_until(page,"() => !document.querySelector('#montage-agent-grant').disabled")
+                    page.locator("#asset-upload-consent").check()
+                    # A real client stages edits; the project changes only after the actual UI button.
+                    from pausio.local_mcp import StudioClient, call_tool
+                    client=StudioClient(server.server_port)
+                    page.locator("#montage-agent-grant").click()
+                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('Accesso attivo')")
+                    grant=call_tool("pausio_list_sessions",{},client)["sessions"][0]
+                    params={"scope":grant["scope"],"variant":"angle-a"}
+                    state=call_tool("pausio_get_montage",params,client)
+                    self.assertEqual(len(state["audio_clips"]),1)
+                    self.assertEqual(state["audio_mix"]["voice_gain_db"],-3)
+                    self.assertEqual(len(state["composition_assets"]),1)
+                    self.assertEqual(state["audio_mix"]["buses"]["riser"]["gain_db"],-5)
+                    self.assertEqual(state["audio_clips"][0]["bus"],"riser")
+                    self.assertTrue(grant["asset_upload"])
+                    import base64
+                    broll=root/"ai-broll.mp4"
+                    subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=lime:s=96x96:d=1:r=30","-c:v","libx264","-pix_fmt","yuv420p",str(broll)],check=True,timeout=30)
+                    imported=call_tool("pausio_import_montage_asset",{**params,"revision":state["revision"],"role":"video","filename":broll.name,"origin":"created_for_user","data_base64":base64.b64encode(broll.read_bytes()).decode()},client)
+                    form=page.locator("#composition-controls form").filter(has=page.get_by_role("heading",name="Video B-roll · ai-broll.mp4",exact=True))
+                    form.wait_for(state="visible",timeout=20000)
+                    form.get_by_label("Durata (s)").fill(".6")
+                    form.get_by_label("Offset video sorgente (s)").fill(".1")
+                    form.get_by_label("Schermo intero").check()
+                    form.get_by_role("button",name="Aggiungi alla timeline").click()
+                    wait_until(page,"() => document.querySelectorAll('#composition-controls form').length>=6 && !document.querySelector('#montage-agent-grant').disabled")
+                    state=call_tool("pausio_get_montage",params,client)
+                    self.assertEqual(state["video_overlays"][0]["asset_sha256"],imported["asset"]["sha256"])
+                    self.assertEqual(state["video_overlays"][0]["source_start_ms"],100)
+                    # Stage a camera-independent overlay using the shared catalog.
+                    fmt=next(t for t in call_tool("pausio_get_scene_templates",{},client)["templates"] if t["id"]=="floating_insight")
+                    scene={"id":"9"*32,"template":fmt["id"],"start_ms":100,"duration_ms":1000,"accent":"mint",
+                           "content":{f["key"]:f["default"] for f in fmt["fields"]}}
+                    commands=[{"type":"scene.template.add","payload":{"scene":scene}},
+                              {"type":"clip.audio.gain","payload":{"clip_id":state["clips"][0]["clip_id"],"gain_db":-2}}]
+                    call_tool("pausio_stage_montage_edits",{**params,"revision":state["revision"],"commands":commands},client)
+                    page.locator("#agent-proposal").wait_for(state="visible",timeout=20000)
+                    self.assertFalse(call_tool("pausio_get_montage",params,client)["scene_templates"])
+                    page.once("dialog",lambda d:d.accept())
+                    page.locator("#agent-proposal-apply").click()
+                    wait_until(page,"() => document.querySelector('#agent-proposal').hidden && document.querySelector('#montage-scene-count').textContent.includes('1 scene') && !document.querySelector('#preview').disabled")
+                    scene_state=call_tool("pausio_get_montage",params,client)
+                    self.assertEqual(scene_state["scene_templates"],[scene])
+                    self.assertEqual(scene_state["clips"][0]["gain_db"],-2)
+                    page.locator("#montage-scenes > summary").click()
+                    self.assertTrue(page.get_by_role("button",name="Rimuovi scena").is_visible())
+                    page.locator("#preview").click()
+                    wait_until(page,"() => !document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
+                    self.assertTrue(page.locator("#export").is_disabled())
+                    for width,height in [(1440,900),(1024,768),(390,844),(320,700)]:
+                        page.set_viewport_size({"width":width,"height":height})
+                        overflow=page.evaluate("""() => [...document.querySelectorAll('body *')].map(e=>({id:e.id,tag:e.tagName,cls:String(e.className),right:Math.round(e.getBoundingClientRect().right)})).filter(e=>e.right>innerWidth+1).slice(0,20)""")
+                        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width+1,overflow)
+                        page.locator("#composition-options").scroll_into_view_if_needed()
+                        page.screenshot(path=str(ARTIFACTS/f"composition-parity-{width}.png"))
+                        page.locator("#montage-fx").scroll_into_view_if_needed()
+                        page.screenshot(path=str(ARTIFACTS/f"multi-parity-{width}.png"))
+                    self.assertEqual(errors,[])
+                    browser.close()
+            finally:
+                server.shutdown();server.server_close();thread.join(timeout=2);workspace.close()
+
     def test_multitake_ui(self):
         ARTIFACTS.mkdir(parents=True,exist_ok=True)
         with tempfile.TemporaryDirectory() as tmp:

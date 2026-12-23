@@ -7,6 +7,7 @@ human timeline approval stays in Studio.
 from __future__ import annotations
 
 from typing import Any
+from .local_asr import ASR_MODELS, LANGUAGES
 
 # A safe subset of existing UI commands. Never expose timeline.approve here.
 # audio.add and image.overlay.add require physical asset import/relink in Studio.
@@ -68,14 +69,55 @@ SESSION_TOOLS = [
     _tool("pausio_prepare_takes", "Start local 360p proxies, audio measurements or offline Italian ASR. Poll pausio_list_takes.",
           _object(scope=_SCOPE, assets={"type": "array", "items": _ASSET, "minItems": 1, "maxItems": 32, "uniqueItems": True},
                   kind={"type": "string", "enum": ["proxy", "audio-qc", "transcript"]}), read_only=False),
+    _tool("pausio_prepare_take_proxies", "Prepare authorized takes at a selected Studio proxy resolution.",
+          _object(scope=_SCOPE, assets={"type":"array","items":_ASSET,"minItems":1,"maxItems":32,"uniqueItems":True},
+                  profile={"type":"string","enum":["360p","720p"]}), read_only=False),
+    _tool("pausio_prepare_take_transcripts", "Prepare authorized take transcripts in the selected language using an offline cached model; never download.",
+          _object(scope=_SCOPE, assets={"type":"array","items":_ASSET,"minItems":1,"maxItems":32,"uniqueItems":True},
+                  model={"type":"string","enum":list(ASR_MODELS)}, language={"type":"string","enum":sorted(LANGUAGES)}), read_only=False),
     _tool("pausio_prepare_samples", "Prepare local frames or audio from source windows of 500–6000 ms. Sharing requires separate Studio consent.",
           _object(scope=_SCOPE, frames=_FLAG, audio=_FLAG, windows={"type": "array", "minItems": 1, "maxItems": 6,
                   "items": _object(asset_id=_ASSET, start_ms=_TIME, end_ms=_TIME)}), read_only=False),
 ]
 
 
+from .montage_access import MONTAGE_EDIT_TYPES
+
+_VARIANT = {"type": "string", "minLength": 1, "maxLength": 80}
+MONTAGE_TOOLS = [
+    _tool("pausio_get_montage", "Read the authorized variant's exact timeline, clip source SHA-256, effects, captions (text only with consent), and revision.",
+          _object(scope=_SCOPE, variant=_VARIANT)),
+    _tool("pausio_stage_montage_edits", "Stage 1–24 typed v11 edits atomically for human review in Studio. No project mutation, approval or export. Use current revision, authorized asset IDs and stable clip IDs. clip.add/replace use asset_id, start_ms, end_ms, optional clip_id; other commands use canonical payloads, including voice/FX and role buses, audio.add/update/clip.mix/remove (source offset and fades), image.overlay.add/update/remove, video.overlay.add/update/remove and graphic.overlay.add/update/remove. Existing asset IDs and digest filenames from get_montage require separate Studio consent; new bounded asset imports use pausio_import_montage_asset with separate grant.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
+                  commands={"type":"array", "minItems":1, "maxItems":24, "items":
+                            _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}),
+          read_only=False),
+    _tool("pausio_import_montage_asset", "Import up to 512 KiB of generated or licensed image/audio/short video bytes into the authorized local session catalog. Separate upload consent; no paths or URLs, no timeline placement. Stage placement for human review.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
+                  role={"type":"string","enum":["music","riser","sfx","image","video"]},
+                  filename={"type":"string","maxLength":160,"minLength":1},
+                  origin={"type":"string","enum":["created_for_user","user_supplied","licensed_by_user"]},
+                  data_base64={"type":"string","maxLength":699052,"minLength":4}), read_only=False),
+    _tool("pausio_suggest_montage_visual_fx", "Suggest bounded motion based on actual montage cut and caption boundaries. Read-only and revision-bound; stage selected commands for user review.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, preset={"type":"string","enum":["naturale","educativo","dinamico"]})),
+    _tool("pausio_analyze_montage_pauses", "Analyze quiet intervals in one authorized clip with AI Natural. Poll montage job for revision-bound split proposal; does not cut audio.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, clip_id={"type":"string","pattern":"^[a-f0-9]{32}$"}), read_only=False),
+    _tool("pausio_analyze_montage_face", "Request optional offline stable single-face crop analysis in one authorized clip, not dynamic tracking. Poll montage job for a validated punch proposal or a skip; never mutate timeline.",
+          _object(scope=_SCOPE,variant=_VARIANT,revision=_TIME,clip_id={"type":"string","pattern":"^[a-f0-9]{32}$"},start_ms=_TIME,end_ms=_TIME,zoom_pct={"type":"integer","minimum":105,"maximum":130}),read_only=False),
+    _tool("pausio_prepare_montage_preview", "Render the authorized, saved montage locally. Preview/review only; never export or share bytes.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, kind={"type":"string","enum":["preview","review"]}), read_only=False),
+    _tool("pausio_get_montage_frame", "Read one real JPEG at edited-output ms from the current FFmpeg preview. Separate revision-bound frame consent required; 12/min.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, at_ms=_TIME)),
+    _tool("pausio_get_montage_audio", "Read one real 0.5–6s WAV from the current FFmpeg preview. Separate revision-bound audio consent required; 4/min.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, start_ms=_TIME, duration_ms={"type":"integer","minimum":500,"maximum":6000})),
+    _tool("pausio_get_montage_job", "Read only the scoped montage job status and pause/face proposal if current.",
+          _object(scope=_SCOPE, variant=_VARIANT)),
+]
+
+
 TOOLS: list[dict[str, Any]] = [
     *SESSION_TOOLS,
+    *MONTAGE_TOOLS,
     _tool("pausio_get_capabilities",
           "Discover exactly which local editing operations this MCP connector supports, "
           "what must be prepared in Studio and what is not implemented."),
@@ -256,6 +298,13 @@ def capabilities_report() -> dict[str, Any]:
         "transport": "local_stdio_only",
         "tool_names": [item["name"] for item in TOOLS],
         "allowed_edit_commands": sorted(EDIT_TYPES),
+        "multi_take": {"commands": sorted(MONTAGE_EDIT_TYPES),
+                       "tools": [t["name"] for t in MONTAGE_TOOLS],
+                       "permission": "Separate temporary variant editing grant in Studio",
+                       "writes": "Stage timeline edits; human applies proposal, approves and exports in Studio. Separate opt-in permits bounded local asset import.",
+                       "composition": "Image PIP, silent video B-roll, source graphics, music/riser/SFX buses, per-placement gains/mutes/source offsets/fades",
+                       "face_reframe": "Optional local stable-face crop proposal; skips ambiguity, no dynamic tracking",
+                       "not_supported": ["dynamic face tracking", "semantic auto-editing", "remote asset retrieval", "MCP source video import"]},
         "source_video_import": "Studio UI only",
         "image_broll": "Image overlays can be imported from <=512 KiB base64 "
                        "provided by the connected client, duplicated from current "
@@ -286,7 +335,7 @@ def capabilities_report() -> dict[str, Any]:
                         "output stays on Mac",
         "transcription": "Local cached MLX Whisper only; no implicit model downloads",
         "unsupported": [
-            "video B-roll files",
+            "video B-roll files in the legacy v10 editor (supported in v11)",
             "automatic B-roll asset selection",
             "whole-video/audio transfer or automatic sharing without separate user opt-in",
             "automatic retrieval of ChatGPT-generated file bytes or arbitrary URLs",
