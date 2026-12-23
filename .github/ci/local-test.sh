@@ -78,3 +78,13 @@ face = propose_face_anchor(Path(sys.argv[1]), start_ms=0, end_ms=1000, zoom_pct=
 assert face["status"] == "skip", "Synthetic black video has no face"
 print("Native offline face detector correctly abstained on synthetic blank video.")
 PY2
+# Exercise the offline detector on two copies of local synthesized speech.
+ffmpeg -nostdin -loglevel error -i "$tmp/synthetic.aiff" -filter_complex '[0:a]asplit=2[a][b];[a]apad=pad_dur=1.5[p];[p][b]concat=n=2:v=0:a=1[out]' -map '[out]' -c:a aac "$tmp/voice.m4a"
+python - "$tmp/voice.m4a" <<'PYVAD'
+from pathlib import Path
+import sys
+from pausio.speech_trials import voice_gaps
+gaps = voice_gaps(Path(sys.argv[1]), 0, 30000)
+assert any(g.duration_ms > 900 for g in gaps), "Expected internal voice gap"
+print("Offline WebRTC detected a pause between two synthesized utterances.")
+PYVAD

@@ -48,6 +48,16 @@ class FakeStudio:
 
 
 class LocalMCPProtocolTests(unittest.TestCase):
+    def test_pause_preset_optional(self):
+        from unittest.mock import Mock
+        studio = Mock()
+        args = dict(scope="1"*32, variant="a", revision=1, clip_id="2"*32)
+        for extra in ({}, {"preset":"balanced"}, {"preset":"dynamic"}):
+            call_tool("pausio_analyze_montage_pauses", {**args, **extra}, studio)
+            self.assertEqual(studio.request.call_args.args[2]["arguments"], {**args, **extra})
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_analyze_montage_pauses", {**args, "path":"x"}, studio)
+
     def test_session_tools_are_closed(self):
         from pausio.mcp_tool_catalog import SESSION_TOOLS
         for tool in SESSION_TOOLS:

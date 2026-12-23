@@ -179,3 +179,23 @@ applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.
 ## AI Director (v11, single initial authorization)
 
 In the main Monta con AI card select a draft or leave Nuovo montaggio selected, review the disclosed permission summary (customize only if needed), then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Refresh the actual connector after installing a version with the 43-tool catalog.
+
+## Compare before editing
+On one revision run pausio_analyze_montage_pauses separately for natural,
+balanced and dynamic. Poll pausio_get_montage_job after each call, record
+parts, removed_ms, protected_count and blocked before starting the next job.
+Respect the four-start rolling minute limit. Discard results if revision changes.
+Use the unchanged cut as baseline. Reject conflicts and check word boundaries
+and short interjections first. Never optimize for removed time alone.
+If approved for Director editing, preview the selected reversible draft and
+check both joins. Report missing listening checks explicitly.
+
+For social video compare a face-first baseline with one changed element at
+a time. Check phone-size readability, contrast, subtitle timing, clearance
+around eyes and platform controls, and whether an insert explains something
+the narration leaves abstract. Prefer one concrete example over repeated
+headline text. Separate technical checks from audience retention metrics.
+
+For noisy multi-take footage first request preset compare and inspect all
+three WebRTC trials in one job. Use the pausio-ai-director skill for the
+render and observation loop and pausio-visual-qa for the final review.

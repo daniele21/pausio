@@ -209,7 +209,8 @@ def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
         raise MCPToolError("Tool arguments must be an object")
     for tool in [*SESSION_TOOLS, *MONTAGE_TOOLS]:
         if name == tool["name"]:
-            if set(arguments) != set(tool["inputSchema"]["properties"]):
+            schema = tool["inputSchema"]
+            if not set(schema.get("required", schema["properties"])) <= set(arguments) <= set(schema["properties"]):
                 raise MCPToolError("Invalid session arguments")
             return studio.request("POST", "/api/library/session-tools", {"operation": name, "arguments": arguments})
     if name in {"pausio_get_scene_templates", "pausio_list_assets", "pausio_get_capabilities", "pausio_get_project",

@@ -29,6 +29,11 @@ Skills follow the [Agent Skills specification](https://agentskills.io/specificat
 
 | Task | Skill |
 | --- | --- |
+| Review local WebRTC voice gaps against speech and cue timing before shortening pauses. | `pausio-speech-aware-editing` |
+| Plan and test a clear opening and takeaway for short social videos. | `pausio-social-retention` |
+| Inspect rendered Pausio graphics and mobile captions before recommending a draft. | `pausio-visual-qa` |
+| Design restrained graphics and motion for vertical talking-head explainers. | `pausio-social-motion-design` |
+| Compare reversible Pausio draft trials and inspect actual previews under one active Director grant. | `pausio-ai-director` |
 | Python modules, domain contracts, refactoring or CLI | `pausio-python-architecture` |
 | FFmpeg, FFprobe, encoding, timestamps or A/V sync | `pausio-media-ffmpeg` |
 | Silence policies, jump cuts, creator pacing, human approval | `pausio-natural-editing` |
