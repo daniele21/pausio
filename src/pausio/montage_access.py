@@ -247,7 +247,9 @@ class MontageAccess:
             proposal = job.get("pause_proposal")
             if proposal and proposal["revision"] == tape.revision:
                 result["pause_proposal"] = {k: proposal[k] for k in (
-                    "revision", "clip_id", "parts", "removed_ms", "source_start_ms", "source_end_ms")}
+                    "revision", "clip_id", "parts", "removed_ms", "source_start_ms", "source_end_ms", "preset", "blocked", "protected_count")}
+                if "trials" in proposal:
+                    result["pause_proposal"].update(engine=proposal["engine"], trials=proposal["trials"])
             face = job.get("face_proposal")
             if face and face["revision"] == tape.revision and face["variant"] == access.variant:
                 result["face_proposal"] = {k:v for k,v in face.items() if k not in {"session","variant"}}
@@ -340,8 +342,9 @@ class MontageAccess:
             studio._keys(args, ("scope","variant","revision","clip_id","start_ms","end_ms","zoom_pct"))
             request = {"kind":"face-reframe", **{k:args[k] for k in ("clip_id","start_ms","end_ms","zoom_pct")}}
         elif op == "pausio_analyze_montage_pauses":
-            studio._keys(args, ("scope", "variant", "revision", "clip_id"))
-            request = {"kind": "pause-analysis", "clip_id": args["clip_id"]}
+            args = {"preset": "natural", **args}
+            studio._keys(args, ("scope", "variant", "revision", "clip_id", "preset"))
+            request = {"kind": "pause-analysis", "clip_id": args["clip_id"], "preset": args["preset"]}
         elif op == "pausio_prepare_montage_preview":
             studio._keys(args, ("scope", "variant", "revision", "kind"))
             if args["kind"] not in ("preview", "review"):

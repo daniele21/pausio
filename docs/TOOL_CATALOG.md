@@ -227,3 +227,8 @@ variant grant; do not assume all catalog entries are present in a live tunnel.
 - `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`: approved modality, verified authorized source hash, 500–6000 ms mono WAV.
 
 The full server advertises 43 tools; actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
+
+Per pausio_analyze_montage_pauses il parametro opzionale preset accetta
+natural, balanced e dynamic. Confronta le proposte sulla stessa revisione
+come descritto in CHATGPT_EDITOR_TRIAL.md. Non applicare proposte blocked.
+Use preset compare for WebRTC VAD and read pause_proposal.trials. Individual presets use energy detection.

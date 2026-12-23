@@ -272,7 +272,7 @@ def parse_silences(log: str, duration_ms: int) -> list[Interval]:
 
 
 def detect_silences(
-    path: Path, duration_ms: int, *, noise_db: int = -35, min_detection_ms: int = 550,
+    path: Path, duration_ms: int, *, noise_db: int = -35, min_detection_ms: int = 550, restricted_input: bool = False,
 ) -> list[Interval]:
     """FFmpeg signal-level detection: not a speech recognizer or a VAD."""
     if not -90 <= noise_db <= -5:
@@ -282,6 +282,7 @@ def detect_silences(
     duration_sec = min_detection_ms / 1000
     result = _run([
         require_binary("ffmpeg"), "-hide_banner", "-nostdin", "-v", "info",
+        *(["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm"] if restricted_input else []),
         "-i", str(path), "-map", "0:a:0", "-vn",
         "-af", f"silencedetect=noise={noise_db}dB:d={duration_sec:.3f}",
         "-f", "null", "-",

@@ -11,21 +11,29 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
     const choices=records(t), selected=selections.get(t.asset_id);
     return choices.find(r=>r.cache_key===selected)||choices.find(r=>r.metadata.language===$('montage-asr-language').value)||choices[0];
   };
+  let selectedTrial=0, trialJob=null;
   function proposal() {
     const p=currentJob?.pause_proposal, s=scope();
-    if(currentJob?.status!=='done'||!p||!project||p.session!==s.session||p.variant!==s.variant||p.revision!==project.revision||dismissed===p.parts[0]?.clip_id)return null;
-    return p;
+    if(currentJob?.status!=='done'||!p||!project||p.session!==s.session||p.variant!==s.variant||p.revision!==project.revision||dismissed===(p.parts[0]?.clip_id||p.clip_id))return null;
+    if(trialJob!==p.parts[0]?.clip_id){trialJob=p.parts[0]?.clip_id;selectedTrial=0;}
+    return p.trials?{...p,...p.trials[selectedTrial]}:p;
   }
-  $('pause-apply').addEventListener('click',()=>{const p=proposal();if(p?.removed_ms)command('clip.split',{clip_id:p.clip_id,parts:p.parts});});
-  $('pause-dismiss').addEventListener('click',()=>{const p=proposal();if(p){dismissed=p.parts[0].clip_id;drawPause();}});
+  $('pause-apply').addEventListener('click',()=>{const p=proposal();if(p?.removed_ms&&!p.blocked)command('clip.split',{clip_id:p.clip_id,parts:p.parts});});
+  $('pause-dismiss').addEventListener('click',()=>{const p=proposal();if(p){dismissed=currentJob.pause_proposal.parts[0]?.clip_id||p.clip_id;drawPause();}});
   function drawPause() {
     const p=proposal(), area=$('pause-review');area.hidden=!p;
     if(!p)return;
-    $('pause-summary').textContent=p.removed_ms?`Proposta: ${p.parts.length} intervalli mantenuti · ${seconds(p.removed_ms)} s da rimuovere.`:'Nessuna pausa lunga da rimuovere con il preset Naturale.';
-    $('pause-apply').hidden=!p.removed_ms;$('pause-apply').disabled=busy;$('pause-dismiss').disabled=busy;
+    const trials=$('pause-trials');trials.replaceChildren();
+    (p.trials||[]).forEach((t,i)=>{
+      const choice=button(['Naturale','Bilanciato','Dinamico'][i]+' · '+seconds(t.removed_ms)+' s',()=>{selectedTrial=i;drawPause();},busy);
+      choice.setAttribute('aria-pressed',String(i===selectedTrial));trials.append(choice);
+    });
+    const name={natural:'Naturale',balanced:'Bilanciato',dynamic:'Dinamico'}[p.preset]||'Naturale';
+    $('pause-summary').textContent=name+' · '+(p.removed_ms?`Proposta: ${p.parts.length} intervalli mantenuti · ${seconds(p.removed_ms)} s da rimuovere.`:'Nessuna pausa da rimuovere.')+(p.blocked?' Taglio incompatibile con la timeline attuale.':'')+(p.protected_count?' Intervalli protetti dai sottotitoli: '+p.protected_count:'');
+    $('pause-apply').hidden=!p.removed_ms||p.blocked;$('pause-apply').disabled=busy;$('pause-dismiss').disabled=busy;
     const ranges=$('pause-ranges');ranges.replaceChildren();
     const clip=project.clips.find(c=>c.clip_id===p.clip_id);
-    if(!clip||!p.removed_ms)return;
+    if(!clip||!p.removed_ms||!p.parts.length)return;
     let cursor=p.source_start_ms;
     for(const part of [...p.parts,{start_ms:p.source_end_ms,end_ms:p.source_end_ms}]){
       if(part.start_ms>cursor){
@@ -39,8 +47,8 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
     }
   }
   function pauseButton(clip,locked){
-    const b=button('Analizza pause',()=>perform(()=>post('job',{kind:'pause-analysis',...scope(),revision:project.revision,clip_id:clip.clip_id})),locked||!clip.source.has_audio||clip.source.duration_ms>1800000);
-    b.title='AI Natural: suggerisce tagli, senza modificare il montaggio';return b;
+    const b=button('Analizza pause',()=>perform(()=>post('job',{kind:'pause-analysis',preset:$('pause-preset').value,...scope(),revision:project.revision,clip_id:clip.clip_id})),locked||!clip.source.has_audio||clip.source.duration_ms>1800000);
+    b.title='Analisi del volume: suggerisce tagli, senza modificare il montaggio';return b;
   }
   $('montage-asr-language').addEventListener('change',()=>{selections.clear();drawCaptions();});
   $('montage-transcribe').addEventListener('click',()=>{

@@ -202,6 +202,13 @@ class MultiSourceHTTP(unittest.TestCase):
         p=self.command(p,"clip.audio.gain",{"clip_id":p["clips"][0]["clip_id"],"gain_db":-3})["project"]
         request={"kind":"pause-analysis","session":"shoot","variant":"angle-a","revision":p["revision"],"clip_id":p["clips"][0]["clip_id"]}
         self.post("job",{**request,"revision":0},409)
+        self.post("job",{**request,"preset":"bad"},400)
+        for preset in ("balanced","dynamic"):
+            self.post("job",{**request,"preset":preset},202)
+            trial=self.wait_job()["job"]["pause_proposal"]
+            self.assertEqual(trial["preset"],preset)
+            self.assertFalse(trial["blocked"])
+            self.assertGreater(trial["removed_ms"],1200)
         self.post("job",request,202)
         state=self.wait_job()
         proposal=state["job"]["pause_proposal"]
@@ -571,6 +578,11 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertEqual(call("get_montage")["revision"],0)
             self.assertIsNone(self.state()["agent_proposal"])
         self.assertEqual(edit(0,[add,gain])["revision"],2)
+        call("analyze_montage_pauses",revision=2,clip_id="1"*32,preset="compare")
+        self.wait_job()
+        trial=call("get_montage_job")["job"]["pause_proposal"]
+        self.assertEqual([x["preset"] for x in trial["trials"]],["natural","balanced","dynamic"])
+        self.assertEqual(call("get_montage")["revision"],2)
         self.assertEqual(self.state()["project"]["clips"][0]["gain_db"],-3)
         self.assertFalse(call("get_montage")["approved"])
         with self.assertRaises(MCPToolError): edit(0,[gain])

@@ -233,10 +233,11 @@
       <div class="library-section-head"><h2 id="timeline-title">Timeline del montaggio</h2><span id="timeline-duration" class="library-chip">0:00</span></div>
       <p class="muted">L'ordine delle clip definisce il video finale. Ogni intervallo è riferito al suo take originale.</p>
       <div id="timeline-track" class="library-track" aria-label="Durata e ordine delle clip"></div>
+      <label>Ritmo dei tagli <select id="pause-preset"><option value="compare">Confronta con VAD</option><option value="natural">Naturale</option><option value="balanced">Bilanciato</option><option value="dynamic">Dinamico</option></select></label>
       <div id="timeline-clips" class="library-clip-list"></div>
       <section id="pause-review" class="library-edit-panel" aria-live="polite" hidden>
-        <h3>Proposta tagli AI Natural</h3>
-        <p id="pause-summary"></p>
+        <h3>Proposta di taglio</h3>
+        <div id="pause-trials" class="library-inline"></div><p id="pause-summary"></p>
         <p class="muted">Le zone a basso livello non sono necessariamente pause del parlato. Riascolta prima di applicare.</p>
         <div id="pause-ranges"></div>
         <div class="library-inline"><button id="pause-apply" class="button button-primary">Applica tagli</button>

@@ -24,12 +24,12 @@ from pausio import composition_assets as assets
 from pausio.library_sharing import PackSharing
 from pausio.domain import Interval
 from pausio.captions import CAPTION_STYLES, propose_captions
-from pausio.planner import AI_NATURAL, propose_segments
+from pausio.planner import CUT_PRESETS, policy_from_cut_settings, propose_segments
 from pausio.scene_templates import catalog as scene_template_catalog
 from pausio.visual_fx_auto import propose_montage_visual_fx
 from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_windows
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
-from pausio.media import MediaError, probe, render
+from pausio.media import MediaError, detect_silences, probe, render
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
@@ -597,7 +597,10 @@ class SessionStudio:
                     raise LibraryError("Intervallo reframing non valido (500 ms–60 s; zoom 105–130%).")
                 total = 1
             elif kind == "pause-analysis":
-                self._keys(body, ("kind", "session", "variant", "revision", "clip_id"))
+                body = {"preset": "natural", **body}
+                self._keys(body, ("kind", "session", "variant", "revision", "clip_id", "preset"))
+                if not isinstance(body["preset"], str) or body["preset"] not in (*CUT_PRESETS, "compare"):
+                    raise LibraryError("Preset pause non valido.")
                 tape = self._tape(lib, body["session"], body["variant"])
                 clip = next((c for c in tape.view.clips if c["clip_id"] == body["clip_id"]), None)
                 if type(body["revision"]) is not int or body["revision"] != tape.revision:
@@ -727,23 +730,55 @@ class SessionStudio:
                         raise LibraryError("Il montaggio è cambiato; ripeti l'analisi.")
                     clip = next(c for c in tape.view.clips if c["clip_id"] == body["clip_id"])
                     sha = clip["source"]["sha256"]
-                    record = lib.prepare_audio_qc(session, sha)
-                    qc = lib.audio_qc(session, sha, record["cache_key"])
-                    a, b = clip["start_ms"], clip["end_ms"]
-                    silences = [Interval(max(a, r["start_ms"])-a, min(b, r["end_ms"])-a)
-                                for r in qc["quiet_intervals"] if max(a, r["start_ms"]) < min(b, r["end_ms"])]
-                    kept = propose_segments(b-a, silences, AI_NATURAL)
-                    parts = [{"clip_id": uuid.uuid4().hex, "start_ms": a+s.start_ms, "end_ms": a+s.end_ms}
-                             for s in kept]
-                    removed = b-a-sum(s.duration_ms for s in kept)
-                    # Validate complete candidate without committing anything.
-                    if removed:
-                        tape.append("clip.split", {"clip_id": clip["clip_id"], "parts": parts})
-                    self.job = {**self.job, "done": 1, "pause_proposal": {
-                        "session": session, "variant": variant, "revision": tape.revision,
-                        "clip_id": clip["clip_id"], "parts": parts, "removed_ms": removed,
-                        "source_start_ms": a, "source_end_ms": b,
-                    }}
+                    preset = body["preset"]
+                    if preset == "compare":
+                        from pausio.speech_trials import compare, voice_gaps
+                        a, b = clip["start_ms"], clip["end_ms"]
+                        try:
+                            gaps = voice_gaps(lib.original(session, sha), a, b)
+                        except ImportError as exc:
+                            raise LibraryError("Installa le dipendenze Pausio per WebRTC VAD.") from exc
+                        trials = compare(tape, clip, gaps)
+                        self.job = {**self.job, "done": 1, "pause_proposal": {
+                            "session": session, "variant": variant, "revision": tape.revision,
+                            "clip_id": clip["clip_id"], "source_start_ms": a, "source_end_ms": b,
+                            "engine": "webrtc-vad", "trials": trials, **trials[0]}}
+                    else:
+                        settings = {"preset": preset, **CUT_PRESETS[preset]}
+                        policy = policy_from_cut_settings(settings)
+                        a, b = clip["start_ms"], clip["end_ms"]
+                        if preset == "natural":
+                            record = lib.prepare_audio_qc(session, sha)
+                            qc = lib.audio_qc(session, sha, record["cache_key"])
+                            gaps = [Interval(r["start_ms"], r["end_ms"]) for r in qc["quiet_intervals"]]
+                        else:
+                            gaps = detect_silences(lib.original(session, sha), clip["source"]["duration_ms"],
+                                                    noise_db=settings["noise_db"], restricted_input=True,
+                                                    min_detection_ms=min(550, policy.min_silence_ms))
+                        silences = [Interval(max(a, g.start_ms)-a, min(b, g.end_ms)-a)
+                                    for g in gaps if max(a, g.start_ms) < min(b, g.end_ms)]
+                        # Protect complete caption spans including manually corrected cues.
+                        protected = [(c["start_ms"], c["end_ms"]) for src in tape.view.source_captions
+                                     if src["sha256"] == sha for c in src["cues"]]
+                        safe = [g for g in silences if not any(
+                            a+g.start_ms < end and start < a+g.end_ms for start, end in protected)]
+                        kept = propose_segments(b-a, safe, policy)
+                        parts = [{"clip_id": uuid.uuid4().hex, "start_ms": a+s.start_ms, "end_ms": a+s.end_ms}
+                                 for s in kept]
+                        removed = b-a-sum(s.duration_ms for s in kept)
+                        # Validate complete candidate without committing anything.
+                        blocked = False
+                        if removed:
+                            try:
+                                tape.append("clip.split", {"clip_id": clip["clip_id"], "parts": parts})
+                            except ProjectFormatError:
+                                blocked = True
+                        self.job = {**self.job, "done": 1, "pause_proposal": {
+                            "session": session, "variant": variant, "revision": tape.revision,
+                            "clip_id": clip["clip_id"], "parts": parts, "removed_ms": removed,
+                            "preset": preset, "blocked": blocked, "protected_count": len(silences)-len(safe),
+                            "source_start_ms": a, "source_end_ms": b,
+                        }}
                 else:
                     variant = body["variant"]
                     # Holds the library writer lease; another Studio/CLI may read,

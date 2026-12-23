@@ -145,3 +145,22 @@ contains a validated constant `video.transform.add`; otherwise it skips.
 No face images/identity leave the local tool. UI applies or MCP stages the same
 command. This is static reframing, not dynamic face tracking. Real chat client
 compatibility and actual smartphone footage quality remain separate tests.
+
+### Multi-take pause trials
+Timeline “Ritmo dei tagli” and optional MCP preset on
+pausio_analyze_montage_pauses share natural (default), balanced and dynamic.
+Each run returns one revision-bound proposal. blocked means the split failed
+timeline validation. protected_count counts quiet intervals excluded because
+they overlap existing source captions. This is energy detection, with no VAD
+or automatic protection from uncued speech. Compare before adding effects.
+
+### Compare voice gaps
+The multi-take selector defaults to Confronta con VAD. MCP requests preset
+compare explicitly for compatibility. One local WebRTC mode 1 pass over the
+selected clip feeds three policies. Inspect pause_proposal.trials, measured
+against zero removal, before applying one unblocked clip.split. The top-level
+parts mirror Natural for compatibility. Voice gaps must be bounded by speech.
+Caption overlaps veto entire gaps. Minimum retained margins are 200/150 ms.
+No raw audio is returned. Existing effects can block splitting. Run trials
+before adding graphics and verify output-time scene timing after any edit.
+This does not validate manual trim boundaries or run a second transcription.
