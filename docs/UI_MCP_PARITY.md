@@ -200,3 +200,37 @@ Without any timed evidence, the legacy acoustic-only clip proposal remains
 available and explicitly marked unavailable for speech protection. Require
 auditory review before an AI-selected trim. No changes to the v11 command
 schema; the final split is the identical existing typed `clip.split`.
+
+### Silero / Whisper disagreement review
+
+The existing seven-profile benchmark and per-clip Silero compare job expose
+`reconciliation` for each Silero threshold, without new tool arguments or a
+second audio inference pass. Studio expands the conflict rows under the
+benchmark or clip proposal; "Vai al contesto" seeks to an exact source time.
+MCP receives the same bounded summary under `benchmark.takes[].results[]`
+or `pause_proposal`. To listen, use the existing scoped
+`pausio_get_take_audio` with the provided `listen.start_ms` and
+`listen.duration_ms` (when at least 500 ms) and the take's asset ID/current
+revision. Audio consent and existing excerpt quotas still apply.
+
+Only raw VAD gaps intersecting the strict speech guard are investigated.
+The report includes the overlap duration, mean/peak Silero score (rounded
+percent, not calibrated confidence), longest contiguous <=15% score core,
+reason counts, and at most eight source-time details per profile. Candidate
+ranges are prioritized, followed by the longest conflicts; omitted details
+are counted. The experimental listening target requires a contiguous low
+score core, 200 ms leading and 150 ms trailing acoustic margins, a genuine
+ordered adjacent ASR word boundary, an interval of at least 100 ms and at
+most 160 ms / 25% intrusion into each adjacent word clock. Existing
+caption words, manual/unaligned cues and incomplete ASR phrases remain hard
+guards. Ambiguous overlapping word clocks cannot yield a target.
+
+`review_only:true` is intentional: `candidate` describes a potential
+boundary adjustment to listen to, not a split or a promise of silence.
+`review_ms` sums those candidate durations, not additional realizable
+savings. The standard guarded potential and revision-bound proposals are
+unchanged. AI Director can inspect a bounded sample and use existing typed
+draft edit tools if editorial evidence supports a change; never automatically
+translate a low score to a word trim. If a candidate touches a caption
+clock, the review report abstains rather than silently dropping a caption.
+No new consent, raw score trace, text, media or project schema.

@@ -66,10 +66,12 @@ class TrialTests(unittest.TestCase):
         from pausio.speech_trials import benchmark, MODES
         from pausio.word_alignment import speech_protection
         protection=speech_protection(5000,{"segments":[dict(start_ms=1000,end_ms=2200,text="Voce")]})
-        def detection(pcm,engine,levels):
+        def detection(pcm,engine,levels,**kwargs):
             for level in levels:
                 yield level,[Interval(1000,2200)]
-        with patch("pausio.speech_trials.decode",return_value=b""),patch("pausio.speech_trials.detections",side_effect=detection):
+        with (patch("pausio.speech_trials.decode",return_value=b""),
+              patch("pausio.speech_trials.silero_scores",return_value=[]),
+              patch("pausio.speech_trials.detections",side_effect=detection)):
             rows=benchmark(None,5000,protection)
         self.assertEqual(len(rows),sum(map(len,MODES.values())))
         for row in rows:

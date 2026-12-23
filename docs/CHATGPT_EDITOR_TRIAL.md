@@ -207,3 +207,11 @@ grant. Compare seven VAD settings with protected_potential_ms alongside the
 raw acoustic potential_ms. Check alignment mode, existing clip-boundary
 warnings and blocked before considering a revision-bound split. Review
 bounded audio around joins; use the same canonical command as Studio.
+
+When Silero disagrees with Whisper word clocks, inspect the reconciliation
+report separately from the protected pause proposal. Its score summaries
+and boundary candidates indicate where to listen, not where speech is
+proven absent. Prioritize a candidate or the longest conflict, request the
+bounded source audio window under the existing Director permission and
+validate the speech and captions before proposing any change. Never apply
+an uncertain range automatically.

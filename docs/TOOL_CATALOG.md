@@ -240,3 +240,10 @@ consented source-time segments, genuine optional `words` and alignment counts.
 `pausio_get_montage_job` includes the shared word/phrase protection summary,
 existing trim-boundary warnings, and raw vs ASR-guarded benchmark estimates.
 Never equate an ASR word clock or VAD gap to verified phoneme-level safety.
+
+For Silero profiles, `pausio_get_montage_job` now returns
+`reconciliation` with conflicts, score summaries, reason counts, bounded
+source-time `listen` windows and optional `candidate` boundary estimates.
+They are review-only. Use existing scoped audio observations to listen to
+a candidate. Do not treat `review_ms` as protected savings or automatically
+apply a cut; the guarded proposal is unchanged.

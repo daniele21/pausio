@@ -246,6 +246,53 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertEqual(obs[0],200)
         self.assertEqual(json.loads(obs[1])["segments"],remote["transcript"]["data"]["segments"])
 
+    def test_silero_disagreement_evidence_is_identical_in_ui_mcp(self):
+        from pausio.local_mcp import StudioClient, call_tool
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        asset=self.upload(self.a)
+        duration=self.state()["takes"][0]["metadata"]["duration_ms"]
+        words=[dict(start_ms=100,end_ms=1000,text="Prima"),
+               dict(start_ms=1000,end_ms=1900,text="Dopo.")]
+        transcript=dict(schema_version=1,source_duration_ms=duration,provider="pausio-local",
+                        backend="mlx-whisper",model="mlx-community/whisper-large-v3-turbo",
+                        language="it",text="Prima Dopo.",
+                        segments=[dict(start_ms=100,end_ms=1900,text="Prima Dopo.",words=words)],
+                        word_timestamps_available=True,warnings=[])
+        with (patch("pausio.media_library._check_local_runtime"),
+              patch("pausio.media_library._local_model_directory",return_value=self.root/"snapshot"),
+              patch("pausio.media_library.transcribe_video_local",return_value=transcript)):
+            with MediaLibrary(self.lib) as lib:
+                lib.prepare_transcript("shoot",asset)
+        project=self.command(self.state()["project"],"clip.add",
+                             {"asset_id":asset,"start_ms":0,"end_ms":duration})["project"]
+        client=StudioClient(self.server.server_port)
+        body=dict(session="shoot",assets=[asset],text=False,prepare=True,variant="angle-a",edit=True)
+        self.assertEqual(self.req("POST","/api/library/grant-session",body,
+                                  {"Origin":"http://"+self.host})[0],200)
+        scope=call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"]
+        args=dict(variant="angle-a",revision=project["revision"],clip_id=project["clips"][0]["clip_id"],
+                  preset="compare",engine="silero",level=50)
+        scores=[0.1 if 20<=i<43 else 0.9 for i in range(duration//32)]
+        with patch("pausio.speech_trials.silero_scores",return_value=scores):
+            self.post("job",dict(session="shoot",kind="pause-analysis",**args),202)
+            ui=self.wait_job()["job"]["pause_proposal"]
+            call_tool("pausio_analyze_montage_pauses",dict(scope=scope,**args),client)
+            self.wait_job()
+            remote=call_tool("pausio_get_montage_job",dict(scope=scope,variant="angle-a"),client)["job"]["pause_proposal"]
+            self.assertEqual(remote["reconciliation"],ui["reconciliation"])
+            self.assertEqual(remote["reconciliation"]["review_count"],1)
+            self.assertEqual(remote["reconciliation"]["review_ms"],320)
+            self.assertTrue(all(x["removed_ms"]==0 for x in remote["trials"]))
+            self.assertNotIn("Prima",json.dumps(remote))
+            self.assertEqual(self.state()["project"]["revision"],project["revision"])
+            call_tool("pausio_analyze_montage_pauses",dict(scope=scope,variant="angle-a",
+                      revision=project["revision"],assets=[asset]),client)
+            self.wait_job()
+            rows=call_tool("pausio_get_montage_job",dict(scope=scope,variant="angle-a"),client)["job"]["benchmark"]["takes"][0]["results"]
+            self.assertEqual(len(rows),7)
+            self.assertEqual(rows[5]["reconciliation"],remote["reconciliation"])
+
     def test_native_pause_review_and_caption_render(self):
         from pausio.media import ffmpeg_has_filter
         self.post("create",{"session":"shoot","title":"Shoot"})

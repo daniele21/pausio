@@ -787,10 +787,15 @@ class SessionStudio:
                                  "start_inside_protected_span": any(x < clip["start_ms"] < y for x,y in protection.intervals),
                                  "end_inside_protected_span": any(x < clip["end_ms"] < y for x,y in protection.intervals)}
                     if preset == "compare":
-                        from pausio.speech_trials import compare, voice_gaps
+                        from pausio.speech_trials import compare, voice_gaps, analyze_silero
                         a, b = clip["start_ms"], clip["end_ms"]
+                        review = None
                         try:
-                            gaps = voice_gaps(lib.original(session, sha), a, b, body["engine"], body["level"])
+                            if body["engine"] == "silero":
+                                gaps, review = analyze_silero(lib.original(session, sha),a,b,body["level"],
+                                                              protection,clip["source"]["duration_ms"])
+                            else:
+                                gaps = voice_gaps(lib.original(session, sha), a, b, body["engine"], body["level"])
                         except ImportError as exc:
                             raise LibraryError("Installa le dipendenze del motore VAD selezionato.") from exc
                         trials = compare(tape, clip, gaps, protection)
@@ -798,7 +803,8 @@ class SessionStudio:
                             "session": session, "variant": variant, "revision": tape.revision,
                             "clip_id": clip["clip_id"], "source_start_ms": a, "source_end_ms": b,
                             "engine": body["engine"]+"-vad", "level":body["level"], "gap_count":len(gaps),
-                            "alignment": alignment, "trials": trials, **trials[0]}}
+                            "alignment": alignment, "trials": trials, **trials[0],
+                            **({"reconciliation":review} if review is not None else {})}}
                     else:
                         settings = {"preset": preset, **CUT_PRESETS[preset]}
                         policy = policy_from_cut_settings(settings)

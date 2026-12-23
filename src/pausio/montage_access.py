@@ -253,6 +253,8 @@ class MontageAccess:
             if proposal and proposal["revision"] == tape.revision and proposal["variant"] == access.variant:
                 result["pause_proposal"] = {k: proposal[k] for k in (
                     "revision", "clip_id", "parts", "removed_ms", "source_start_ms", "source_end_ms", "preset", "blocked", "protected_count", "alignment")}
+                if "reconciliation" in proposal:
+                    result["pause_proposal"]["reconciliation"] = proposal["reconciliation"]
                 if "trials" in proposal:
                     result["pause_proposal"].update(engine=proposal["engine"], level=proposal["level"], gap_count=proposal["gap_count"], trials=proposal["trials"])
             face = job.get("face_proposal")
