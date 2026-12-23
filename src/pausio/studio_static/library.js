@@ -343,6 +343,20 @@
           button('Vai al punto',()=>{chooseTake(t,bestProxy(t),seg.start_ms);player.scrollIntoView({block:'center'});},busy||!t.present||seg.start_ms>=end));
         if(observation.kind==='transcript')row.append(button('+ Clip',()=>command('clip.add',{asset_id:t.asset_id,start_ms:seg.start_ms,end_ms:end}),busy||!data.project||!t.present||end-seg.start_ms<100));
         detail.append(row);
+        if(observation.kind==='transcript'&&seg.words?.length){
+          const words=element('details','library-word-timestamps');
+          words.append(element('summary','muted',seg.words.length+(seg.words.length===1?' parola':' parole')+' · timestamp sorgente'));
+          words.addEventListener('toggle',()=>{
+            if(!words.open||words.children.length>1)return;
+            for(const word of seg.words){
+              const value=element('div','library-observation-row'),a=word.start_ms,b=Math.min(word.end_ms,t.metadata.duration_ms);
+              value.append(element('span','library-chip',time(a)+' – '+time(b)),element('span','',word.text),
+                button('Vai alla parola',()=>{chooseTake(t,bestProxy(t),a);player.scrollIntoView({block:'center'});},busy||!t.present||a>=b));
+              words.append(value);
+            }
+          });
+          detail.append(words);
+        }
       }
       if(rows.length>observation.limit)detail.append(button('Mostra altri intervalli',()=>{observation.limit+=100;drawObservations();},busy));
       detail.append(button('Chiudi',()=>{observation=null;observationSequence++;drawObservations();}));

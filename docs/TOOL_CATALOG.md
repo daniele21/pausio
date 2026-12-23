@@ -233,3 +233,10 @@ natural, balanced e dynamic. Confronta le proposte sulla stessa revisione
 come descritto in CHATGPT_EDITOR_TRIAL.md. Non applicare proposte blocked.
 Use preset compare for WebRTC VAD and read pause_proposal.trials. Individual presets use energy detection.
 pausio_analyze_montage_pauses accepts assets for a seven-profile benchmark or clip_id with preset compare and engine/level for a protected proposal. See docs/UI_MCP_PARITY.md.
+
+
+`pausio_get_take_evidence` with `include_transcript:true` returns the existing
+consented source-time segments, genuine optional `words` and alignment counts.
+`pausio_get_montage_job` includes the shared word/phrase protection summary,
+existing trim-boundary warnings, and raw vs ASR-guarded benchmark estimates.
+Never equate an ASR word clock or VAD gap to verified phoneme-level safety.

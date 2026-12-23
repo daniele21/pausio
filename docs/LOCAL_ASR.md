@@ -30,3 +30,15 @@ pausio transcribe input.mp4 -o output.transcript.json --language auto \
 ## Not yet at parity with ClosedRoom
 
 Nemotron streaming, Silero VAD-guided chunking, diarization, resource-aware queuing, durable transcripts and detailed progress/cancellation are **not implemented** in this first standalone ASR. Tests mock inference; real Italian footage from an A56, accuracy, memory and audio sync need Mac validation. There is no automatic cloud fallback.
+
+
+## Multi-take word timestamps
+
+Local Whisper already requests real word-level alignment. Existing valid sidecars
+are reused, so an upgrade does not need to transcribe every take again. Studio
+allows inspection and seeking by word; scoped MCP evidence returns the same
+source-time clocks only with text consent. Both VAD and energy-based pause
+proposals subtract the union of cached ASR and authored cue speech intervals.
+An incomplete, out-of-order or unaligned phrase is protected as a whole; no
+uniformly interpolated words are created. The benchmark separates acoustic-only
+potential from ASR-guarded potential. See docs/UI_MCP_PARITY.md.

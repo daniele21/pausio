@@ -25,6 +25,7 @@ from pausio.library_sharing import PackSharing
 from pausio.domain import Interval
 from pausio.captions import CAPTION_STYLES, propose_captions
 from pausio.planner import CUT_PRESETS, policy_from_cut_settings, propose_segments
+from pausio.word_alignment import speech_protection
 from pausio.scene_templates import catalog as scene_template_catalog
 from pausio.visual_fx_auto import propose_montage_visual_fx
 from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_windows
@@ -404,6 +405,14 @@ class SessionStudio:
                 return lib.transcript(session, asset, cache_key)
             raise LibraryError("Tipo di osservazione sconosciuto.")
 
+    @staticmethod
+    def _cached_transcript(lib, session, asset, *, take=None):
+        """Use the first available cache in canonical key order (same as evidence)."""
+        if take is None:
+            take = next(t for t in lib.list_media(session) if t["asset_id"] == asset)
+        record = next((r for r in take["derived"] if r["kind"] == "transcript" and r["present"]), None)
+        return (record["cache_key"], lib.transcript(session, asset, record["cache_key"])) if record else (None, None)
+
     def evidence(self, body, *, _lib=None):
         self._keys(body, ("session", "assets", "include_transcripts"))
         session = body["session"]
@@ -422,14 +431,22 @@ class SessionStudio:
                 for kind in ("audio-qc", "transcript"):
                     if kind == "transcript" and not body["include_transcripts"]:
                         continue
+                    if kind == "transcript":
+                        key, obs = self._cached_transcript(lib, session, asset, take=take)
+                        if obs is not None:
+                            # Preserve genuine source word clocks under existing text
+                            # consent. No paths, model internals or media bytes.
+                            summary = speech_protection(evidence["duration_ms"], obs).summary
+                            evidence[kind] = {"cache_key": key, "data": {
+                                "model": obs["model"], "language": obs["language"],
+                                "segments": obs["segments"],
+                                "word_timestamps_available": obs["word_timestamps_available"],
+                                "alignment": summary}}
+                        continue
                     record = next((r for r in take["derived"] if r["kind"] == kind and r["present"]), None)
                     if record:
-                        # Verify hash of private sidecar before any handoff.
-                        obs = lib.audio_qc(session, asset, record["cache_key"]) if kind == "audio-qc" else lib.transcript(session, asset, record["cache_key"])
-                        if kind == "transcript":
-                            obs = {"model": obs["model"], "language": obs["language"],
-                                   "segments": [{k: seg[k] for k in ("start_ms", "end_ms", "text")} for seg in obs["segments"]]}
-                        evidence["audio_qc" if kind == "audio-qc" else kind] = {"cache_key": record["cache_key"], "data": obs}
+                        obs = lib.audio_qc(session, asset, record["cache_key"])
+                        evidence["audio_qc"] = {"cache_key": record["cache_key"], "data": obs}
                 total += len(json.dumps(evidence, ensure_ascii=False).encode())
                 if total > 3 * 1024 * 1024:
                     raise LibraryError("Dossier troppo grande; seleziona meno take o escludi le trascrizioni.")
@@ -748,8 +765,10 @@ class SessionStudio:
                     rows = []
                     for asset in body["assets"]:
                         source = self._source(lib,session,asset)
-                        rows.append(dict(asset_id=asset,results=benchmark(
-                            lib.original(session,asset),source["duration_ms"])))
+                        _, transcript = self._cached_transcript(lib, session, asset)
+                        protection = speech_protection(source["duration_ms"], transcript)
+                        rows.append(dict(asset_id=asset, alignment=protection.summary, results=benchmark(
+                            lib.original(session,asset),source["duration_ms"],protection)))
                         self.job = {**self.job,"done":len(rows)}
                     self.job = {**self.job,"benchmark":dict(session=session,variant=body["variant"],
                                                              revision=body["revision"],takes=rows)}
@@ -761,6 +780,12 @@ class SessionStudio:
                     clip = next(c for c in tape.view.clips if c["clip_id"] == body["clip_id"])
                     sha = clip["source"]["sha256"]
                     preset = body["preset"]
+                    from pausio.speech_trials import clip_protection
+                    _, transcript = self._cached_transcript(lib, session, sha)
+                    protection = clip_protection(tape, clip, transcript)
+                    alignment = {**protection.summary,
+                                 "start_inside_protected_span": any(x < clip["start_ms"] < y for x,y in protection.intervals),
+                                 "end_inside_protected_span": any(x < clip["end_ms"] < y for x,y in protection.intervals)}
                     if preset == "compare":
                         from pausio.speech_trials import compare, voice_gaps
                         a, b = clip["start_ms"], clip["end_ms"]
@@ -768,11 +793,12 @@ class SessionStudio:
                             gaps = voice_gaps(lib.original(session, sha), a, b, body["engine"], body["level"])
                         except ImportError as exc:
                             raise LibraryError("Installa le dipendenze del motore VAD selezionato.") from exc
-                        trials = compare(tape, clip, gaps)
+                        trials = compare(tape, clip, gaps, protection)
                         self.job = {**self.job, "done": 1, "pause_proposal": {
                             "session": session, "variant": variant, "revision": tape.revision,
                             "clip_id": clip["clip_id"], "source_start_ms": a, "source_end_ms": b,
-                            "engine": body["engine"]+"-vad", "level":body["level"], "gap_count":len(gaps), "trials": trials, **trials[0]}}
+                            "engine": body["engine"]+"-vad", "level":body["level"], "gap_count":len(gaps),
+                            "alignment": alignment, "trials": trials, **trials[0]}}
                     else:
                         settings = {"preset": preset, **CUT_PRESETS[preset]}
                         policy = policy_from_cut_settings(settings)
@@ -787,11 +813,12 @@ class SessionStudio:
                                                     min_detection_ms=min(550, policy.min_silence_ms))
                         silences = [Interval(max(a, g.start_ms)-a, min(b, g.end_ms)-a)
                                     for g in gaps if max(a, g.start_ms) < min(b, g.end_ms)]
-                        # Protect complete caption spans including manually corrected cues.
-                        protected = [(c["start_ms"], c["end_ms"]) for src in tape.view.source_captions
-                                     if src["sha256"] == sha for c in src["cues"]]
-                        safe = [g for g in silences if not any(
-                            a+g.start_ms < end and start < a+g.end_ms for start, end in protected)]
+                        # Word-level ASR and edited cue protection is shared
+                        # across VAD and energy-based proposals.
+                        safe, protected_count = protection.safe_gaps(silences, a, b)
+                        if protection.intervals:
+                            from pausio.speech_trials import trial_policy
+                            policy = trial_policy(preset)
                         kept = propose_segments(b-a, safe, policy)
                         parts = [{"clip_id": uuid.uuid4().hex, "start_ms": a+s.start_ms, "end_ms": a+s.end_ms}
                                  for s in kept]
@@ -806,7 +833,8 @@ class SessionStudio:
                         self.job = {**self.job, "done": 1, "pause_proposal": {
                             "session": session, "variant": variant, "revision": tape.revision,
                             "clip_id": clip["clip_id"], "parts": parts, "removed_ms": removed,
-                            "preset": preset, "blocked": blocked, "protected_count": len(silences)-len(safe),
+                            "preset": preset, "blocked": blocked, "protected_count": protected_count,
+                            "alignment": alignment,
                             "source_start_ms": a, "source_end_ms": b,
                         }}
                 else:

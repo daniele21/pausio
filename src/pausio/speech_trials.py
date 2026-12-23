@@ -7,6 +7,7 @@ from pausio.domain import Interval
 from pausio.media import require_binary
 from pausio.planner import CUT_PRESETS, policy_from_cut_settings, propose_segments
 from pausio.project_commands import ProjectFormatError
+from pausio.word_alignment import speech_protection
 
 
 def decode(path, start, end):
@@ -63,18 +64,23 @@ def voice_gaps(path, start, end, engine="webrtc", level=1):
     return next(detections(decode(path,start,end),engine,[level]))[1]
 
 
-def benchmark(path, duration):
+def benchmark(path, duration, protection=None):
     pcm = decode(path,0,duration)
     rows = []
     for engine, levels in MODES.items():
         for level, gaps in detections(pcm,engine,levels):
-            saved = {}
+            saved, protected = {}, {}
+            safe, count = protection.safe_gaps(gaps, end=duration) if protection else ([], 0)
             for preset in CUT_PRESETS:
                 kept = propose_segments(duration,gaps,trial_policy(preset))
                 saved[preset] = duration-sum(x.duration_ms for x in kept)
+                if protection and protection.intervals:
+                    guarded = propose_segments(duration, safe, trial_policy(preset))
+                    protected[preset] = duration-sum(x.duration_ms for x in guarded)
             rows.append(dict(engine=engine,level=level,gaps=len(gaps),
                              longest_ms=max((g.duration_ms for g in gaps),default=0),
-                             potential_ms=saved))
+                             potential_ms=saved,
+                             protected_potential_ms=protected or None, protected_count=count))
     return rows
 
 
@@ -85,12 +91,17 @@ def trial_policy(preset):
                    edge_tolerance_ms=0)
 
 
-def compare(tape, clip, gaps):
+def clip_protection(tape, clip, transcript=None):
+    cues = [c for src in tape.view.source_captions
+            if src["sha256"] == clip["source"]["sha256"] for c in src["cues"]]
+    return speech_protection(clip["source"].get("duration_ms", clip["end_ms"]),
+                             transcript, cues)
+
+
+def compare(tape, clip, gaps, protection=None):
     a, b = clip["start_ms"], clip["end_ms"]
-    protected = [(c["start_ms"], c["end_ms"]) for src in tape.view.source_captions
-                 if src["sha256"] == clip["source"]["sha256"] for c in src["cues"]]
-    safe = [g for g in gaps if not any(a+g.start_ms < y and x < a+g.end_ms
-                                      for x, y in protected)]
+    protection = protection or clip_protection(tape, clip)
+    safe, count = protection.safe_gaps(gaps, a, b)
     results = []
     for preset in CUT_PRESETS:
         policy = trial_policy(preset)
@@ -105,5 +116,5 @@ def compare(tape, clip, gaps):
             except ProjectFormatError:
                 blocked = True
         results.append(dict(preset=preset, parts=parts, removed_ms=removed,
-                            blocked=blocked, protected_count=len(gaps)-len(safe)))
+                            blocked=blocked, protected_count=count))
     return results
