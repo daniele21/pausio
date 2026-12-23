@@ -241,15 +241,20 @@ class MontageAccess:
             with studio.library() as lib:
                 tape = self.bound(access, studio, lib, args)
             job = studio.job
-            if studio.job_scope != access.scope or job["kind"] not in ("pause-analysis", "face-reframe", "preview", "review"):
+            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review"):
                 return {"job": None}
             result = {k: job[k] for k in ("kind", "status", "done", "total")}
+            report = job.get("benchmark")
+            if job.get("missing_vad"):
+                result["missing_vad"] = True
+            if report and report["revision"] == tape.revision and report["variant"] == access.variant:
+                result["benchmark"] = {"revision":tape.revision,"takes":report["takes"]}
             proposal = job.get("pause_proposal")
             if proposal and proposal["revision"] == tape.revision:
                 result["pause_proposal"] = {k: proposal[k] for k in (
                     "revision", "clip_id", "parts", "removed_ms", "source_start_ms", "source_end_ms", "preset", "blocked", "protected_count")}
                 if "trials" in proposal:
-                    result["pause_proposal"].update(engine=proposal["engine"], trials=proposal["trials"])
+                    result["pause_proposal"].update(engine=proposal["engine"], level=proposal["level"], gap_count=proposal["gap_count"], trials=proposal["trials"])
             face = job.get("face_proposal")
             if face and face["revision"] == tape.revision and face["variant"] == access.variant:
                 result["face_proposal"] = {k:v for k,v in face.items() if k not in {"session","variant"}}
@@ -342,9 +347,20 @@ class MontageAccess:
             studio._keys(args, ("scope","variant","revision","clip_id","start_ms","end_ms","zoom_pct"))
             request = {"kind":"face-reframe", **{k:args[k] for k in ("clip_id","start_ms","end_ms","zoom_pct")}}
         elif op == "pausio_analyze_montage_pauses":
-            args = {"preset": "natural", **args}
-            studio._keys(args, ("scope", "variant", "revision", "clip_id", "preset"))
-            request = {"kind": "pause-analysis", "clip_id": args["clip_id"], "preset": args["preset"]}
+            if "assets" in args:
+                studio._keys(args, ("scope","variant","revision","assets"))
+                if not isinstance(args["assets"],list) or not 1 <= len(args["assets"]) <= 32:
+                    raise LibraryError("Selezione VAD non valida.")
+                for asset in args["assets"]:
+                    access.check(asset)
+                request = {"kind":"vad-benchmark","assets":args["assets"]}
+            else:
+                args = {"preset": "natural", **args}
+                options = {k:args[k] for k in ("engine","level") if k in args}
+                if options and type(options.get("level")) is not int:
+                    raise LibraryError("Livello VAD non valido.")
+                studio._keys(args, ("scope", "variant", "revision", "clip_id", "preset", *options))
+                request = {"kind":"pause-analysis","clip_id":args["clip_id"],"preset":args["preset"],**options}
         elif op == "pausio_prepare_montage_preview":
             studio._keys(args, ("scope", "variant", "revision", "kind"))
             if args["kind"] not in ("preview", "review"):

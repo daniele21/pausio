@@ -29,7 +29,7 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
       choice.setAttribute('aria-pressed',String(i===selectedTrial));trials.append(choice);
     });
     const name={natural:'Naturale',balanced:'Bilanciato',dynamic:'Dinamico'}[p.preset]||'Naturale';
-    $('pause-summary').textContent=name+' · '+(p.removed_ms?`Proposta: ${p.parts.length} intervalli mantenuti · ${seconds(p.removed_ms)} s da rimuovere.`:'Nessuna pausa da rimuovere.')+(p.blocked?' Taglio incompatibile con la timeline attuale.':'')+(p.protected_count?' Intervalli protetti dai sottotitoli: '+p.protected_count:'');
+    $('pause-summary').textContent=(p.engine?p.engine+' '+p.level+' · '+p.gap_count+' pause · ':'')+name+' · '+(p.removed_ms?`Proposta: ${p.parts.length} intervalli mantenuti · ${seconds(p.removed_ms)} s da rimuovere.`:'Nessuna pausa da rimuovere.')+(p.blocked?' Taglio incompatibile con la timeline attuale.':'')+(p.protected_count?' Intervalli protetti dai sottotitoli: '+p.protected_count:'');
     $('pause-apply').hidden=!p.removed_ms||p.blocked;$('pause-apply').disabled=busy;$('pause-dismiss').disabled=busy;
     const ranges=$('pause-ranges');ranges.replaceChildren();
     const clip=project.clips.find(c=>c.clip_id===p.clip_id);
@@ -46,9 +46,34 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
       if(part.end_ms>cursor)cursor=part.end_ms;
     }
   }
+  function detection(){
+    if($('pause-preset').value!=='compare')return {};
+    const [engine,level]=$('vad-level').value.split(':');
+    return {engine,level:Number(level)};
+  }
+  $('vad-benchmark').addEventListener('click',()=>perform(()=>post('job',{
+    kind:'vad-benchmark',...scope(),revision:project.revision,
+    assets:takes.filter(t=>t.metadata.has_audio).map(t=>t.asset_id)
+  })));
+  function drawBenchmark(){
+    $('vad-benchmark').disabled=busy||!project||!takes.some(t=>t.metadata.has_audio);
+    const out=$('vad-results'),data=currentJob?.benchmark;
+    out.replaceChildren();
+    if(!data||data.session!==scope().session||data.variant!==scope().variant||data.revision!==project?.revision)return;
+    out.append(element('p','muted','Secondi potenziali per Naturale / Bilanciato / Dinamico, prima delle protezioni della timeline.'));
+    for(const row of data.takes){
+      const details=element('details','');
+      details.append(element('summary','',takes.find(t=>t.asset_id===row.asset_id)?.label||row.asset_id.slice(0,8)));
+      for(const r of row.results){
+        const times=['natural','balanced','dynamic'].map(k=>seconds(r.potential_ms[k])).join(' / ');
+        details.append(element('p','',r.engine+' '+r.level+(r.engine==='silero'?'%':'')+' · '+r.gaps+' pause · '+times+' s'));
+      }
+      out.append(details);
+    }
+  }
   function pauseButton(clip,locked){
-    const b=button('Analizza pause',()=>perform(()=>post('job',{kind:'pause-analysis',preset:$('pause-preset').value,...scope(),revision:project.revision,clip_id:clip.clip_id})),locked||!clip.source.has_audio||clip.source.duration_ms>1800000);
-    b.title='Analisi del volume: suggerisce tagli, senza modificare il montaggio';return b;
+    const b=button('Analizza pause',()=>perform(()=>post('job',{kind:'pause-analysis',...detection(),preset:$('pause-preset').value,...scope(),revision:project.revision,clip_id:clip.clip_id})),locked||!clip.source.has_audio||clip.source.duration_ms>1800000);
+    b.title='Analisi delle pause: suggerisce tagli, senza modificare il montaggio';return b;
   }
   $('montage-asr-language').addEventListener('change',()=>{selections.clear();drawCaptions();});
   $('montage-transcribe').addEventListener('click',()=>{
@@ -213,6 +238,6 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
     }
     if(!boundaries.length)trans.append(element('p','muted','Il dip richiede almeno 1,2 s su entrambe le clip adiacenti.'));
   }
-  function draw(p,t,j,locked){project=p;takes=t;currentJob=j;busy=locked;drawPause();drawCaptions();drawFx();}
+  function draw(p,t,j,locked){project=p;takes=t;currentJob=j;busy=locked;drawBenchmark();drawPause();drawCaptions();drawFx();}
   return {draw,pauseButton};
 }

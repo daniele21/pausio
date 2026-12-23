@@ -232,3 +232,4 @@ Per pausio_analyze_montage_pauses il parametro opzionale preset accetta
 natural, balanced e dynamic. Confronta le proposte sulla stessa revisione
 come descritto in CHATGPT_EDITOR_TRIAL.md. Non applicare proposte blocked.
 Use preset compare for WebRTC VAD and read pause_proposal.trials. Individual presets use energy detection.
+pausio_analyze_montage_pauses accepts assets for a seven-profile benchmark or clip_id with preset compare and engine/level for a protected proposal. See docs/UI_MCP_PARITY.md.
