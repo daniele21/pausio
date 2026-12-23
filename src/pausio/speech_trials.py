@@ -1,4 +1,4 @@
-"""Offline WebRTC voice trials. No media or transcript leaves this process."""
+"""Offline WebRTC and Silero voice trials; no audio or transcript leaves this process."""
 import subprocess
 import uuid
 from dataclasses import replace
@@ -8,6 +8,7 @@ from pausio.media import require_binary
 from pausio.planner import CUT_PRESETS, policy_from_cut_settings, propose_segments
 from pausio.project_commands import ProjectFormatError
 from pausio.word_alignment import speech_protection
+from pausio.word_reconciliation import reconcile, STEP_MS
 
 
 def decode(path, start, end):
@@ -36,7 +37,22 @@ def gaps_from_flags(flags, step):
     return gaps
 
 
-def detections(pcm, engine, levels):
+def silero_scores(pcm):
+    """One local inference pass, shared by every threshold and the review evidence."""
+    import struct
+    from silero_vad_lite import SileroVAD
+    model = SileroVAD(16000)
+    scores = []
+    for i in range(0, len(pcm)-1023, 1024):
+        samples = struct.unpack_from("<512h", pcm, i)
+        score = model.process(struct.pack("<512f", *(x/32768 for x in samples)))
+        if not 0 <= score <= 1:
+            raise ValueError("Invalid VAD output")
+        scores.append(score)
+    return scores
+
+
+def detections(pcm, engine, levels, *, scores=None):
     if engine not in MODES or any(type(v) is not int or v not in MODES[engine] for v in levels):
         raise ValueError("Invalid detection settings")
     if engine == "webrtc":
@@ -46,18 +62,17 @@ def detections(pcm, engine, levels):
             flags = (detector.is_speech(pcm[i:i+640], 16000) for i in range(0,len(pcm)-639,640))
             yield level, gaps_from_flags(flags, 20)
     else:
-        import struct
-        from silero_vad_lite import SileroVAD
-        model = SileroVAD(16000)
-        scores = []
-        for i in range(0, len(pcm)-1023, 1024):
-            samples = struct.unpack_from("<512h", pcm, i)
-            score = model.process(struct.pack("<512f", *(x/32768 for x in samples)))
-            if not 0 <= score <= 1:
-                raise ValueError("Invalid VAD output")
-            scores.append(score)
+        if scores is None:
+            scores = silero_scores(pcm)
         for level in levels:
-            yield level, gaps_from_flags((x >= level/100 for x in scores), 32)
+            yield level, gaps_from_flags((x >= level/100 for x in scores), STEP_MS)
+
+
+def analyze_silero(path, start, end, level, protection, source_duration):
+    pcm = decode(path,start,end)
+    scores = silero_scores(pcm)
+    gaps = next(detections(pcm,"silero",[level],scores=scores))[1]
+    return gaps, reconcile(gaps,scores,protection,start=start,end=end,source_duration=source_duration)
 
 
 def voice_gaps(path, start, end, engine="webrtc", level=1):
@@ -68,7 +83,8 @@ def benchmark(path, duration, protection=None):
     pcm = decode(path,0,duration)
     rows = []
     for engine, levels in MODES.items():
-        for level, gaps in detections(pcm,engine,levels):
+        scores = silero_scores(pcm) if engine == "silero" else None
+        for level, gaps in detections(pcm,engine,levels,scores=scores):
             saved, protected = {}, {}
             safe, count = protection.safe_gaps(gaps, end=duration) if protection else ([], 0)
             for preset in CUT_PRESETS:
@@ -77,10 +93,14 @@ def benchmark(path, duration, protection=None):
                 if protection and protection.intervals:
                     guarded = propose_segments(duration, safe, trial_policy(preset))
                     protected[preset] = duration-sum(x.duration_ms for x in guarded)
-            rows.append(dict(engine=engine,level=level,gaps=len(gaps),
-                             longest_ms=max((g.duration_ms for g in gaps),default=0),
-                             potential_ms=saved,
-                             protected_potential_ms=protected or None, protected_count=count))
+            row = dict(engine=engine,level=level,gaps=len(gaps),
+                       longest_ms=max((g.duration_ms for g in gaps),default=0),
+                       potential_ms=saved,protected_potential_ms=protected or None,
+                       protected_count=count)
+            if engine == "silero":
+                row["reconciliation"] = reconcile(gaps,scores,protection,start=0,end=duration,
+                                                   source_duration=duration)
+            rows.append(row)
     return rows
 
 

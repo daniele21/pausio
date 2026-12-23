@@ -329,3 +329,15 @@ The common multi-take journey has one primary card, one draft selector and one e
   approximate, and a VAD gap does not prove speech is absent. Listen before
   recommending or applying uncertain trims. No timed transcript means
   legacy acoustic-only proposals, explicitly labeled as unprotected.
+
+## Reconcile Silero scores with local ASR word clocks
+
+Retain the strict speech guard for standard proposals and expose discrepancies
+as separate listening evidence. Reuse the one Silero pass for threshold
+comparison and a fixed <=15% low-score core. Consider only adjacent, fully
+aligned words with original ordered timestamps, bounded boundary adjustment,
+acoustic margins, no existing caption or uncertain phrase overlap. A low
+score is not calibrated proof of silence; do not generate or apply a split
+from this experimental evidence. This avoids turning a model disagreement
+into disappearing words or captions. Both clients use the same bounded
+source-time report, and existing Director audio consent/quotas for listening.

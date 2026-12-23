@@ -21,6 +21,32 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
   $('pause-apply').addEventListener('click',()=>{const p=proposal();if(p?.removed_ms&&!p.blocked)command('clip.split',{clip_id:p.clip_id,parts:p.parts});});
   $('pause-dismiss').addEventListener('click',()=>{const p=proposal();if(p){dismissed=currentJob.pause_proposal.parts[0]?.clip_id||p.clip_id;drawPause();}});
   const alignmentLabel=a=>({word:'Parole allineate',mixed:'Parole + frasi protette',segment:'Protezione per frase',unavailable:'Nessuna trascrizione temporizzata'})[a?.mode]||'Protezione non disponibile';
+  const reviewReasons={
+    boundary_review:'Possibile margine tra parole da ascoltare',
+    no_low_score_core:'Silero non trova un intervallo a basso punteggio abbastanza lungo',
+    no_verified_boundary:'Nessun confine tra parole affidabile nella pausa',
+    ambiguous_word_clocks:'Timestamp delle parole sovrapposti',
+    insufficient_boundary_margin:'Margini insufficienti per il taglio',
+    caption_or_unaligned_guard:'Sottotitolo o frase non allineata protetta'
+  };
+  function drawReconciliation(out,r,asset) {
+    if(!r)return;
+    const details=element('details','library-word-reconciliation');
+    details.append(element('summary','',r.conflicts+(r.conflicts===1?' conflitto':' conflitti')+' ASR–Silero · '+r.review_count+' da valutare'));
+    if(!r.available){details.append(element('p','muted','Nessun allineamento temporale utilizzabile.'));out.append(details);return;}
+    details.append(element('p','muted','Ascolta il parlato intorno alla pausa. I margini candidati non modificano i timestamp né generano tagli automatici.'));
+    for(const x of r.details){
+      const row=element('div','library-observation-row');
+      row.append(element('span','library-chip',time(x.gap_start_ms)+' – '+time(x.gap_end_ms)),
+        element('span','',reviewReasons[x.reason]||'Da ascoltare'),
+        element('span','muted','Punteggio medio voce: '+(x.mean_score_pct??'–')+'% · nucleo quieto '+seconds(x.longest_low_score_ms)+' s'));
+      if(x.candidate)row.append(element('span','','Margine candidato '+time(x.candidate.start_ms)+' – '+time(x.candidate.end_ms)));
+      row.append(button('Vai al contesto',()=>play(asset,x.listen.start_ms),busy));
+      details.append(row);
+    }
+    if(r.details_omitted)details.append(element('p','muted','Altri '+r.details_omitted+' conflitti nel conteggio.'));
+    out.append(details);
+  }
   function drawPause() {
     const p=proposal(), area=$('pause-review');area.hidden=!p;
     if(!p)return;
@@ -33,7 +59,9 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
     $('pause-summary').textContent=(p.engine?p.engine+' '+p.level+' · '+p.gap_count+' pause · ':'')+name+' · '+(p.removed_ms?`Proposta: ${p.parts.length} intervalli mantenuti · ${seconds(p.removed_ms)} s da rimuovere.`:'Nessuna pausa da rimuovere.')+(p.blocked?' Taglio incompatibile con la timeline attuale.':'')+(p.protected_count?' Pause intersecate dalla protezione: '+p.protected_count+'.':'')+' '+alignmentLabel(p.alignment)+'.'+(p.alignment?.start_inside_protected_span||p.alignment?.end_inside_protected_span?' Attenzione: un bordo della clip cade nel parlato protetto.':'');
     $('pause-apply').hidden=!p.removed_ms||p.blocked;$('pause-apply').disabled=busy;$('pause-dismiss').disabled=busy;
     const ranges=$('pause-ranges');ranges.replaceChildren();
-    const clip=project.clips.find(c=>c.clip_id===p.clip_id);
+    const clip=project.clips.find(c=>c.clip_id===p.clip_id), review=$('pause-reconciliation');
+    review.replaceChildren();review.hidden=!p.reconciliation||!clip;
+    if(!review.hidden)drawReconciliation(review,p.reconciliation,clip.source.sha256);
     if(!clip||!p.removed_ms||!p.parts.length)return;
     let cursor=p.source_start_ms;
     for(const part of [...p.parts,{start_ms:p.source_end_ms,end_ms:p.source_end_ms}]){
@@ -70,6 +98,7 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
         const times=['natural','balanced','dynamic'].map(k=>seconds(r.potential_ms[k])).join(' / ');
         const guarded=r.protected_potential_ms?['natural','balanced','dynamic'].map(k=>seconds(r.protected_potential_ms[k])).join(' / ')+' s':'non disponibile';
         details.append(element('p','',r.engine+' '+r.level+(r.engine==='silero'?'%':'')+' · '+r.gaps+' pause · '+times+' s · protette: '+guarded));
+        drawReconciliation(details,r.reconciliation,row.asset_id);
       }
       out.append(details);
     }

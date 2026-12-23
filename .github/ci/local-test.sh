@@ -98,8 +98,22 @@ PYVAD
 python - "$tmp/voice.m4a" <<'PYENGINES'
 from pathlib import Path
 import sys
-from pausio.speech_trials import benchmark
+from pausio.speech_trials import benchmark, voice_gaps, analyze_silero
+from pausio.word_alignment import speech_protection
 rows = benchmark(Path(sys.argv[1]),30000)
 assert len(rows)==7 and all(r["longest_ms"]>900 for r in rows), rows
 print("Seven WebRTC and Silero settings verified",rows)
+# The recording is synthetic. Intentionally simulate overly extended word
+# clocks around a real acoustic gap to exercise disagreement diagnostics.
+path = Path(sys.argv[1])
+gap = max(voice_gaps(path,0,30000,"silero",50),key=lambda g:g.duration_ms)
+mid = (gap.start_ms+gap.end_ms)//2
+a,b = max(0,gap.start_ms-300),gap.end_ms+300
+guard = speech_protection(30000,{"segments":[{"start_ms":a,"end_ms":b,
+    "text":"Before After","words":[{"start_ms":a,"end_ms":mid,"text":"Before"},
+                                  {"start_ms":mid,"end_ms":b,"text":"After"}]}]})
+gaps, report = analyze_silero(path,0,30000,50,guard,30000)
+assert report["conflicts"] >= 1 and any(x["longest_low_score_ms"] > 450 for x in report["details"])
+assert report["review_count"] >= 1, report
+print("Native Silero word-boundary disagreement and listening targets verified.")
 PYENGINES

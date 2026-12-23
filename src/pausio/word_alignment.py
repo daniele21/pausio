@@ -51,6 +51,8 @@ def _merged(intervals):
 class SpeechProtection:
     intervals: tuple
     summary: dict
+    words: tuple = ()
+    hard_intervals: tuple = ()
 
     def safe_gaps(self, gaps, start=0, end=None):
         """Intersect acoustic gaps with unprotected source time, then shift
@@ -91,14 +93,16 @@ def speech_protection(duration, transcript=None, cues=()):
     Source clocks belong to the immutable take; corrected/retimed captions
     without real alignment remain fully protected, including any ASR words.
     """
-    intervals = []
+    intervals, aligned_words, hard = [], [], []
     stats = dict(asr_words=0, word_segments=0, segment_fallbacks=0,
                  caption_words=0, caption_fallbacks=0)
 
-    def protect(a, b):
+    def protect(a, b, *, hard_guard=False):
         a, b = max(0, a), min(duration, b)
         if a < b:
             intervals.append((a, b))
+            if hard_guard:
+                hard.append((a, b))
 
     def add(row, caption):
         words = complete_words(row, duration)
@@ -107,14 +111,16 @@ def speech_protection(duration, transcript=None, cues=()):
             if not caption:
                 stats["word_segments"] += 1
             for word in words:
-                protect(word["start_ms"], word["end_ms"])
+                protect(word["start_ms"], word["end_ms"], hard_guard=caption)
+                if not caption:
+                    aligned_words.append((word["start_ms"], word["end_ms"]))
         else:
             stats["caption_fallbacks" if caption else "segment_fallbacks"] += 1
-            protect(row["start_ms"], row["end_ms"])
+            protect(row["start_ms"], row["end_ms"], hard_guard=True)
             # Preserve even valid outlying clocks from a partially aligned
             # ASR segment; the phrase itself stays protected.
             for word in row.get("words", ()):
-                protect(word["start_ms"], word["end_ms"])
+                protect(word["start_ms"], word["end_ms"], hard_guard=True)
 
     for row in (transcript or {}).get("segments", ()):
         add(row, False)
@@ -124,4 +130,5 @@ def speech_protection(duration, transcript=None, cues=()):
     fallback = stats["segment_fallbacks"] + stats["caption_fallbacks"]
     mode = ("mixed" if aligned and fallback else "word" if aligned
             else "segment" if fallback else "unavailable")
-    return SpeechProtection(_merged(intervals), {"mode": mode, **stats})
+    return SpeechProtection(_merged(intervals), {"mode": mode, **stats},
+                            tuple(sorted(aligned_words)), _merged(hard))

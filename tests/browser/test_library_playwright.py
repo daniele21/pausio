@@ -78,7 +78,27 @@ class SessionWorkbenchAudit(unittest.TestCase):
                         page.locator("#vad-results summary").first.click()
                         self.assertIn("silero 65%",page.locator("#vad-results").inner_text())
                         page.locator("#vad-level").select_option("silero:50")
+                    # Exercise the actual Studio job and review UI on a bounded
+                    # deterministic score trace, even on CI without Silero.
                     page.locator("#pause-preset").select_option("compare")
+                    page.locator("#vad-level").select_option("silero:50")
+                    scores=[0.1 if 8<=i<25 else 0.9 for i in range(duration//32)]
+                    with patch("pausio.speech_trials.silero_scores",return_value=scores):
+                        page.get_by_role("button",name="Analizza pause").click()
+                        page.locator("#pause-reconciliation summary").wait_for(state="visible",timeout=60000)
+                        page.locator("#pause-reconciliation summary").click()
+                        self.assertIn("1 conflitto",page.locator("#pause-reconciliation").inner_text())
+                        self.assertIn("Nessun confine",page.locator("#pause-reconciliation").inner_text())
+                        self.assertTrue(page.locator("#pause-apply").is_hidden())
+                        for width,height in [(1440,900),(390,844),(320,700)]:
+                            page.set_viewport_size({"width":width,"height":height})
+                            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width+1)
+                            page.locator("#pause-reconciliation").screenshot(path=str(ARTIFACTS/f"reconciliation-{width}.png"))
+                        page.set_viewport_size({"width":1440,"height":900})
+                        page.get_by_role("button",name="Vai al contesto").click()
+                        wait_until(page,"() => document.querySelector('#take-player').currentTime<0.05")
+                    page.locator("#pause-dismiss").click()
+                    page.locator("#vad-level").select_option("webrtc:1")
                     page.get_by_role("button",name="Analizza pause").click()
                     page.locator("#pause-trials button").nth(2).click(timeout=60000)
                     self.assertIn("Dinamico",page.locator("#pause-summary").inner_text())

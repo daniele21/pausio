@@ -188,3 +188,14 @@ entry alone does not establish client support.
   from timestamp metadata: listen around joins before choosing uncertain cuts.
 - Preserve all v11 typed edit/replay semantics and text consent. Exercise real
   native ASR on synthetic speech in private Mac CI; user footage stays local.
+
+## Silero disagreement review
+
+- Report VAD/ASR disagreements with bounded source-time listening windows
+  and score summaries. Reuse the same inference pass for all thresholds.
+  Keep experimental word-boundary candidates separate from strict keep
+  proposals, never silently weaken speech or caption protection.
+- A low model score is not a calibrated probability of speech absence.
+  Listen before choosing a boundary adjustment. Preserve incomplete
+  alignment, existing caption words and manual cue spans. Use the existing
+  scoped audio observation and typed draft edit tools from both clients.
