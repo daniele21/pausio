@@ -20,13 +20,18 @@ class SessionAccess:
 
     def grant(self, studio, body):
         extended = isinstance(body, dict) and ("variant" in body or "edit" in body)
-        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit", *(k for k in ("composition", "asset_upload") if k in body)) if extended else
+        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit", *(k for k in ("composition", "asset_upload", "director") if k in body)) if extended else
                      ("session", "assets", "text", "prepare"))
         if extended and (type(body["edit"]) is not bool or not body["edit"]):
             raise LibraryError("Consenso di montaggio non valido.")
         if studio.closed or not isinstance(body["session"], str) or any(
                 type(body[k]) is not bool for k in ("text", "prepare")):
             raise LibraryError("Consenso non valido.")
+        director = body.get("director")
+        if "director" in body:
+            if (not extended or not body["text"] or not body["prepare"] or not isinstance(director, dict)
+                    or set(director) != {"frames", "audio"} or any(type(v) is not bool for v in director.values())):
+                raise LibraryError("Consenso AI Director non valido.")
         composition = body.get("composition", False)
         if type(composition) is not bool or (composition and not extended):
             raise LibraryError("Consenso asset non valido.")
@@ -38,12 +43,17 @@ class SessionAccess:
             studio._assets(lib, body["session"], body["assets"])
             if extended:
                 tape = studio._tape(lib, body["session"], body["variant"])
+                if director is not None and tape.view.approved:
+                    raise LibraryError("AI Director richiede una variante non confermata.")
                 selected = set(body["assets"])
                 if any(c["source"]["sha256"] not in selected for c in tape.view.clips) or any(
                         c["sha256"] not in selected for c in tape.view.source_captions):
                     raise LibraryError("Includi tutti i take del montaggio e dei sottotitoli.")
         self.montage.clear()
         self.edit = extended
+        self.director = director
+        self.director_reads = {"frames": 0, "audio": 0}
+        self.director_batches = 0
         self.variant = body.get("variant")
         self.composition = authorized
         self.asset_upload = upload
@@ -52,7 +62,7 @@ class SessionAccess:
         self.text = body["text"]
         self.prepare = body["prepare"]
         self.scope = uuid.uuid4().hex
-        self.until = time.monotonic() + 900
+        self.until = time.monotonic() + (3600 if director is not None else 900)
         self.reads.clear()
         self.starts.clear()
         self.stages.clear()
@@ -70,7 +80,9 @@ class SessionAccess:
             return self.revoke()
         return {"active": True, "session": self.session, "count": len(self.assets),
                 "text": self.text, "prepare": self.prepare, "seconds": int(self.until-now),
-                **({"edit": True, "variant": self.variant, "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {})}
+                **({"edit": True, "variant": self.variant, "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {}),
+                **({"director": dict(self.director), "director_batches": self.director_batches,
+                    "director_reads": dict(self.director_reads)} if self.director is not None else {})}
 
     @staticmethod
     def limit(queue, count):

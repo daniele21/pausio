@@ -9,7 +9,9 @@ A creator converses directly with **ChatGPT or Claude Chat using their existing 
 
 The chat platform's support for raw video, attachments, custom connectors, tool writes, generated images and feedback into the chat **must be tested on the actual subscription and client**. Never assert blanket native MP4 or remote-MCP support. If video analysis is unavailable in a chosen chat client, Pausio supplies *data* (storyboard/contact sheets with timestamps, optionally short clips, transcript, technical measurements). It does not semantically interpret frames on behalf of the model. This is a capability-aware fallback, not silent degradation.
 
-Future agent loop: OBSERVE -> PROPOSE -> VALIDATE -> APPLY -> RENDER PREVIEW -> INSPECT -> REVISE -> HUMAN APPROVAL -> EXPORT. Approval is explicit. The user can open the same project in Studio and undo/modify every edit. AI output is untrusted input, not executable code.
+Updated v11 authority contract: [AI Director](AI_DIRECTOR.md) permits a single explicit scoped working grant for direct reversible edits and iterative observations; proposal-only mode is retained. Final approval/export stays human-only.
+
+Agent loop: OBSERVE -> PROPOSE -> VALIDATE -> APPLY -> RENDER PREVIEW -> INSPECT -> REVISE -> HUMAN APPROVAL -> EXPORT. Approval is explicit. The user can open the same project in Studio and undo/modify every edit. AI output is untrusted input, not executable code.
 
 No cloud inference calls, no autonomous uploads, no mandatory paid services, no embedding raw/private video in the public repository, no arbitrary shell-execution tool, no unattended public posting, and no guarantee of unattended operation in chat clients that do not permit persistent tool execution.
 

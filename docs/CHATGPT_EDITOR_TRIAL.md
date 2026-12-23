@@ -175,3 +175,7 @@ Il mixer supporta bus distinti, trim e dissolvenze audio. Il B-roll è muto
 per preservare il parlato. `pausio_analyze_montage_face` propone crop statici
 locali opzionali, non tracking dinamico. Il creatore
 applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.
+
+## AI Director (v11, single initial authorization)
+
+In Montaggio select a draft variant, choose the source/preview modalities and asset permissions needed, then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Refresh the actual connector after installing a version with the 43-tool catalog.

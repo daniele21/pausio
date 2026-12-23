@@ -219,3 +219,11 @@ workflow, explicit human-only actions, and unsupported features are in
 [UI_MCP_PARITY.md](UI_MCP_PARITY.md). The single-source commands above
 continue to address v10. Always discover actual client tools and current
 variant grant; do not assume all catalog entries are present in a live tunnel.
+
+### AI Director (v11) — three additional MCP tools
+
+- `pausio_apply_montage_edits({scope,variant,revision,commands})`: apply 1–24 validated draft edits atomically, 60 batches per explicit Director grant; no final approval/export. Same commands as staged proposals.
+- `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`: approved modality, verified authorized source hash, bounded source-time JPEG.
+- `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`: approved modality, verified authorized source hash, 500–6000 ms mono WAV.
+
+The full server advertises 43 tools; actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).

@@ -321,3 +321,13 @@ silent MP4/MOV B-roll, and graphic overlays. Bounded agent asset import
 requires a separate grant; the local picker handles larger files. Optional
 `pip install '.[face]'` enables stable-face crop proposals; no dynamic tracking.
 The live connector still needs a catalog refresh and real-client QA.
+
+### AI Director (v11)
+
+Open Montaggio, select an unapproved variant and choose observation/asset
+permissions, then click **Avvia AI Director** once. For up to 60 minutes the
+connected AI can inspect authorized media, apply reversible typed draft edits,
+render and inspect previews, and iterate without accepting each batch.
+Revoke at any time; final approval/export remain human-only. Proposal-only mode
+remains available. See [the Director workflow](docs/AI_DIRECTOR.md) and
+[UI/MCP parity](docs/UI_MCP_PARITY.md).

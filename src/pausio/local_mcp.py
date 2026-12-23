@@ -78,7 +78,7 @@ class StudioClient:
         req = urllib.request.Request(self._base + path, data=data, headers=headers, method=method)
         try:
             timeout = 35 if path == "/api/library/session-tools" and payload and payload.get("operation") in (
-                "pausio_get_montage_frame","pausio_get_montage_audio") else 15
+                "pausio_get_montage_frame","pausio_get_montage_audio","pausio_get_take_frame","pausio_get_take_audio") else 15
             with self._opener.open(req, timeout=timeout) as resp:
                 raw = resp.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:
@@ -365,10 +365,10 @@ def response_for(message: Any, studio: StudioClient) -> dict | None:
             if name == "pausio_read_shared_sample":
                 output = mcp_image_result(result) if args["kind"]=="frames" else mcp_audio_result(result)
                 return {"jsonrpc":"2.0","id":ident,"result":output}
-            if name in ("pausio_get_visual_context", "pausio_get_montage_frame"):
+            if name in ("pausio_get_visual_context", "pausio_get_montage_frame", "pausio_get_take_frame"):
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_image_result(result)}
-            if name in ("pausio_get_audio_context", "pausio_get_montage_audio"):
+            if name in ("pausio_get_audio_context", "pausio_get_montage_audio", "pausio_get_take_audio"):
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_audio_result(result)}
             return {"jsonrpc": "2.0", "id": ident, "result": {

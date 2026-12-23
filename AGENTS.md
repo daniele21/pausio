@@ -13,7 +13,7 @@ Pausio is a local-first, reviewable editor for natural talking-head videos. Read
 - **UI tests must exercise real behavior:** import, analyze, edit KEEP spans, approve explicitly, render and download—never decorative mock controls. For UI changes, run `tests/browser/` via Playwright; review generated screenshots and 320px/390px layout measurements, not merely Python unit tests.
 - **Undo/Redo are typed history operations with an exported active cursor and monotonic revision**; a new edit after Undo must truncate the redo tail, with v1 import compatibility. Tests must cover crash-safe disk writes and session recovery.
 - **Every output-affecting UI edit MUST be a typed, deterministic, importable/exportable command** in `project_commands.py`, with stable IDs, integer millisecond units, strict schema validation and replay tests. The UI cannot own an untracked authoritative timeline; unknown command versions must fail closed. Read `docs/PROJECT_FORMAT.md`.
-- **Models propose, humans approve, deterministic rendering executes.** Do not automatically render proposed edits without a user-controlled review step.
+- **Models direct, deterministic rendering executes, humans approve final output.** In proposal-only mode require human acceptance of each staged batch. In explicitly granted AI Director mode allow reversible, validated draft editing and review previews without per-batch approval; never automate final approval or export. See [AI Director](docs/AI_DIRECTOR.md).
 - Input media is immutable. Do not overwrite raw files; require explicit overwrite for outputs.
 - Keep `src/pausio/domain.py` and `src/pausio/planner.py` independent of FFmpeg, ML frameworks, and UI.
 - All edit-plan times are integer **milliseconds**. Intervals are half-open [start_ms, end_ms), sorted, non-overlapping, and validated. Preserve the versioned schema or write an explicit migration and tests.
@@ -119,10 +119,14 @@ rendering, commands, observations, assets or preparation jobs.
   any remaining gaps, never claim an untested chat integration is operational.
 - All authoring operations must share a deterministic application service.
   Agent proposals are revision- and variant-bound, validated atomically, clearly
-  reviewed in Studio and never implicitly applied or finally approved.
+  reviewed in Studio in proposal-only mode. An explicit, volatile AI Director
+  grant authorizes direct atomic draft edits, never final approval/export.
 - Agent access is granted per selected take/variant, with explicit text,
-  preparation and editing scopes. Independently opt into sharing preview
-  frames/audio for the exact rendered revision; never share full source media.
+  preparation and editing scopes. In AI Director the single initial Studio
+  grant includes independently selected source/preview frame/audio permissions
+  across draft revisions, bounded by quotas, exact source and current preview
+  revision checks, expiry and revocation. Proposal mode retains per-revision
+  preview consent. Never share full source media.
 - An explicit agent edit allowlist and test must classify every v11 command.
   Do not auto-expose future commands or permit the agent to grant itself
   authorization, final approval, arbitrary paths or network access.

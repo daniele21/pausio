@@ -527,6 +527,85 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertIsNone(self.state()["agent_proposal"])
         with self.assertRaises(MCPToolError): call("get_montage")
 
+    def test_ai_director_single_grant_iterative_edit_and_observe(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool, response_for
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        self.post("variant", {"session":"shoot","variant":"angle-b"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        client=StudioClient(self.server.server_port)
+        origin={"Origin":"http://"+self.host}
+        body=dict(session="shoot",assets=[a],text=True,prepare=True,variant="angle-a",edit=True)
+        def grant(**kw):
+            self.assertEqual(self.req("POST","/api/library/grant-session",{**body,**kw},origin)[0],200)
+            return call_tool("pausio_list_sessions",{},client)["sessions"][0]
+        g=grant(); args=dict(scope=g["scope"],variant="angle-a")
+        def call(name, **kw): return call_tool("pausio_"+name,{**args,**kw},client)
+        def edit(revision, commands): return call("apply_montage_edits",revision=revision,commands=commands)
+        add={"type":"clip.add","payload":{"asset_id":a,"clip_id":"1"*32,"start_ms":0,"end_ms":1500}}
+        gain={"type":"clip.audio.gain","payload":{"clip_id":"1"*32,"gain_db":-3}}
+        with self.assertRaises(MCPToolError): edit(0,[add])
+        with self.assertRaises(MCPToolError): call("get_take_frame",revision=0,asset_id=a,at_ms=100)
+        self.assertNotEqual(self.req("POST","/api/library/grant-session",{**body,"director":{"frames":True,"audio":True}})[0],200)
+        for bad in [None,True,{"frames":True},{"frames":1,"audio":True}]:
+            self.assertNotEqual(self.req("POST","/api/library/grant-session",{**body,"director":bad},origin)[0],200)
+        g=grant(director={"frames":True,"audio":False}); args["scope"]=g["scope"]
+        self.assertGreater(g["seconds"],3500)
+        with self.assertRaises(MCPToolError): call("get_take_audio",revision=0,asset_id=a,start_ms=0,duration_ms=500)
+        with self.assertRaises(MCPToolError): call("get_take_frame",revision=0,asset_id=b,at_ms=100)
+        with self.assertRaises(MCPToolError): call("get_take_frame",revision=0,asset_id=a,at_ms=100,variant="angle-b")
+        self.assertNotEqual(self.req("POST","/api/library/share-montage-preview",dict(session="shoot",variant="angle-a",revision=0,frames=True,audio=True),origin)[0],200)
+        # One initial grant for both independent modalities. Sample actual source
+        # before any clip exists, and both actual rendered revisions without regrant.
+        g=grant(director={"frames":True,"audio":True}); args["scope"]=g["scope"]
+        def sample(name, revision, kind, **kw):
+            result=response_for({"id":1,"method":"tools/call","params":{"name":"pausio_"+name,"arguments":{**args,"revision":revision,**kw}}},client)["result"]
+            self.assertFalse(result["isError"],result.get("content",[])[:1]);self.assertEqual(result["content"][-1]["type"],kind)
+            self.assertNotIn("data_base64",result["structuredContent"]);self.assertNotIn("frames",result["structuredContent"])
+            return result["structuredContent"]
+        self.assertEqual(sample("get_take_frame",0,"image",asset_id=a,at_ms=100)["timebase"],"source")
+        self.assertEqual(sample("get_take_audio",0,"audio",asset_id=a,start_ms=0,duration_ms=500)["timebase"],"source")
+        for invalid in [[add,{"type":"timeline.approve","payload":{}}],[add,{**gain,"payload":{"clip_id":"1"*32,"gain_db":900}}], [{**add,"payload":{**add["payload"],"asset_id":b}}]]:
+            with self.assertRaises(MCPToolError): edit(0,invalid)
+            self.assertEqual(call("get_montage")["revision"],0)
+            self.assertIsNone(self.state()["agent_proposal"])
+        self.assertEqual(edit(0,[add,gain])["revision"],2)
+        self.assertEqual(self.state()["project"]["clips"][0]["gain_db"],-3)
+        self.assertFalse(call("get_montage")["approved"])
+        with self.assertRaises(MCPToolError): edit(0,[gain])
+        with self.assertRaises(MCPToolError): call("prepare_montage_preview",revision=2,kind="export")
+        for rev in (2,3):
+            call("prepare_montage_preview",revision=rev,kind="preview")
+            self.assertTrue(self.wait_job()["project"]["preview_ready"])
+            self.assertEqual(sample("get_montage_frame",rev,"image",at_ms=100)["timebase"],"edited_output")
+            self.assertEqual(sample("get_montage_audio",rev,"audio",start_ms=0,duration_ms=500)["timebase"],"edited_output")
+            self.assertTrue(call("get_montage")["preview_audio"])
+            if rev==2:
+                self.assertEqual(edit(2,[{"type":"history.undo","payload":{}}])["revision"],3)
+                self.assertFalse(call("get_montage")["preview_ready"])
+                with self.assertRaises(MCPToolError): call("get_montage_frame",revision=2,at_ms=100)
+                with self.assertRaises(MCPToolError): call("get_montage_frame",revision=3,at_ms=100)
+        self.assertEqual(call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"],g["scope"])
+        self.assertEqual(self.state()["project"]["sharing"],{"frames":True,"audio":True})
+        # Finite budget, expiry, explicit revocation and human-only final approval.
+        access=self.server.library_studio.access
+        access.director_reads["frames"]=120
+        with self.assertRaises(MCPToolError): call("get_take_frame",revision=3,asset_id=a,at_ms=100)
+        access.director_batches=60
+        with self.assertRaises(MCPToolError): edit(3,[gain])
+        self.command(self.state()["project"],"timeline.approve",{})
+        self.assertEqual(call_tool("pausio_list_sessions",{},client)["sessions"],[])
+        with self.assertRaises(MCPToolError): edit(4,[gain])
+        self.assertNotEqual(self.req("POST","/api/library/grant-session",{**body,"director":{"frames":True,"audio":True}},origin)[0],200)
+        self.command(self.state()["project"],"history.undo",{})
+        g=grant(director={"frames":False,"audio":False});args["scope"]=g["scope"]
+        with self.assertRaises(MCPToolError): call("get_take_frame",revision=5,asset_id=a,at_ms=100)
+        access.until=time.monotonic()-1
+        with self.assertRaises(MCPToolError): call("get_montage")
+        g=grant(director={"frames":False,"audio":False});args["scope"]=g["scope"]
+        self.assertEqual(self.req("POST","/api/library/revoke-session",{},origin)[0],200)
+        with self.assertRaises(MCPToolError): call("get_montage")
+
     def test_scoped_session_preparation(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
         from pausio.service_discovery import publish

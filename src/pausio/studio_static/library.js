@@ -175,7 +175,7 @@
     $('access-grant').textContent='Autorizza per 15 minuti · '+selectedEvidence.size+' take';
     $('access-revoke').disabled=!a?.active;
     $('access-status').textContent=a?.active ?
-      [a.session,a.count+' take','misure audio',a.text?'testo':'',a.prepare?'preparazione locale':'',a.edit?'proposte '+a.variant:'',
+      [a.session,a.count+' take','misure audio',a.text?'testo':'',a.prepare?'preparazione locale':'',a.edit?(a.director?'AI Director ':'proposte ')+a.variant:'',
        Math.ceil(a.seconds/60)+' min residui'].filter(Boolean).join(' · ') : 'Accesso disattivato';
   }
   // One explicit, informed user action for the common workflow. The existing
@@ -213,20 +213,31 @@
     await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,composition:$('composition-consent').checked,asset_upload:$('asset-upload-consent').checked});
     $('composition-consent').checked=$('asset-upload-consent').checked=false;
   },'Assistente autorizzato a proporre modifiche.'));
+  $('director-grant').addEventListener('click',()=>perform(async()=>{
+    const assets=readyAssets();
+    if(!variant||!assets.length||assets.length>32||data.project?.approved)throw new Error('Seleziona un montaggio non confermato e fino a 32 take.');
+    await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,
+      composition:$('composition-consent').checked,asset_upload:$('asset-upload-consent').checked,
+      director:{frames:$('director-frames').checked,audio:$('director-audio').checked}});
+    $('composition-consent').checked=$('asset-upload-consent').checked=$('director-frames').checked=$('director-audio').checked=false;
+  },'AI Director attivo: le modifiche sono annullabili, l’export resta manuale.'));
   $('montage-agent-revoke').addEventListener('click',()=>perform(()=>post('revoke-session',{}),'Accesso revocato.'));
   $('composition-consent').addEventListener('change',()=>{if(!$('composition-consent').checked)$('asset-upload-consent').checked=false;});
   $('asset-upload-consent').addEventListener('change',()=>{if($('asset-upload-consent').checked)$('composition-consent').checked=true;});
   let compositionConsentScope = null;
   function drawAgentProposal(){
     const consentScope=session+":"+variant;
-    if(compositionConsentScope!==consentScope){$('composition-consent').checked=$('asset-upload-consent').checked=false;compositionConsentScope=consentScope;}
+    if(compositionConsentScope!==consentScope){$('composition-consent').checked=$('asset-upload-consent').checked=$('director-frames').checked=$('director-audio').checked=false;compositionConsentScope=consentScope;}
     $('composition-consent').disabled=$('asset-upload-consent').disabled=locked()||!data.project;
     const a=data.mcp_access, p=data.agent_proposal, active=a?.active&&a.edit&&a.session===session&&a.variant===variant;
     $('montage-agent-grant').disabled=locked()||!data.project||!readyAssets().length||readyAssets().length>32;
+    $('director-grant').disabled=$('montage-agent-grant').disabled||!!data.project?.approved;
+    $('director-frames').disabled=$('director-audio').disabled=$('director-grant').disabled;
+    $('director-grant').textContent=active&&a.director?'Rinnova AI Director':'Avvia AI Director';
     $('montage-agent-grant').textContent=active?'Rinnova accesso AI':'Autorizza proposte AI';
     $('montage-agent-revoke').hidden=!active;
-    $('montage-agent-status').textContent=active?'Accesso attivo · '+ Math.ceil(a.seconds/60)+' min · solo proposte':'Accesso montaggio non attivo';
-    $('montage-share-preview').hidden=!active||!data.project?.preview_ready;
+    $('montage-agent-status').textContent=active?'Accesso attivo · '+ Math.ceil(a.seconds/60)+' min · '+(a.director?'AI Director · '+a.director_batches+' batch · '+(a.director.frames?'fotogrammi consentiti':'fotogrammi no')+' · '+(a.director.audio?'audio consentito':'audio no'):'solo proposte'):'Accesso montaggio non attivo';
+    $('montage-share-preview').hidden=!active||!!a.director||!data.project?.preview_ready;
     $('montage-share-frames').checked=!!data.project?.sharing?.frames;
     $('montage-share-audio').checked=!!data.project?.sharing?.audio;
     $('montage-share-frames').disabled=$('montage-share-audio').disabled=locked();
