@@ -18,7 +18,7 @@
 </header>
 <main class="library-main">
   <div class="library-heading">
-    <div><h1>I tuoi video</h1><p class="muted">Importa, confronta le registrazioni e crea il montaggio.</p></div>
+    <h1>I tuoi video</h1>
     <span class="private-indicator"><span class="private-dot"></span> Elaborazione locale</span>
   </div>
   <div class="library-session-bar library-panel">
@@ -30,16 +30,29 @@
   <div id="session-content" hidden>
     <section class="library-panel library-assistant" aria-labelledby="assistant-title">
       <div class="library-assistant-copy">
-        <h2 id="assistant-title">Analizza con ChatGPT</h2>
+        <h2 id="assistant-title">Monta con AI</h2>
         <p id="assistant-summary" class="library-assistant-count"></p>
-        <p id="assistant-description" class="muted">Autorizza per 15 minuti i client MCP collegati a leggere trascrizioni e misure audio e a preparare i video sul Mac. Gli originali non vengono inviati. Fotogrammi e voce richiedono un consenso separato.</p>
+        <p id="assistant-description" class="muted"></p>
         <p id="assistant-status" role="status" class="library-assistant-status"></p>
       </div>
       <div class="library-assistant-actions">
-        <button id="access-all" class="button button-primary" aria-describedby="assistant-description">Autorizza analisi</button>
+        <label for="variant-picker">Montaggio</label><select id="variant-picker"></select>
+        <button id="director-grant" class="button button-primary" aria-describedby="assistant-description">Avvia AI Director</button>
         <button id="access-revoke" class="button button-outline" hidden>Revoca accesso</button>
       </div>
-      <div id="assistant-next" class="library-assistant-next" hidden><strong>Continua in ChatGPT</strong><p>Chiedi di analizzare i video della sessione. Quando gli estratti saranno pronti, potrai rivederli e scegliere se condividerli qui.</p></div>
+      <details id="director-consent" class="library-options library-assistant-settings">
+        <summary>Personalizza accesso e montaggi</summary>
+        <div class="library-director-permissions">
+          <label class="library-check"><input id="director-frames" type="checkbox" checked> Fotogrammi dei take e delle anteprime (max 120)</label>
+          <label class="library-check"><input id="director-audio" type="checkbox" checked> Estratti di voce e audio (max 40)</label>
+          <label class="library-check"><input id="composition-consent" type="checkbox" checked> Asset già importati (ID, ruolo e metadati)</label>
+          <label class="library-check"><input id="asset-upload-consent" type="checkbox"> Import di nuovi asset AI (max 512 KiB)</label>
+        </div>
+        <p class="muted">L’avvio usa le opzioni selezionate. Per condividere meno dati, deseleziona le relative voci prima di avviare.</p>
+        <div class="library-inline"><button id="access-all" class="button button-outline">Solo analisi</button><button id="montage-agent-grant" class="button button-outline">Solo proposte AI</button></div>
+        <form id="create-variant" class="library-inline"><label for="variant-name">Nome nuovo montaggio</label><input id="variant-name" required maxlength="60" pattern="[a-z0-9][a-z0-9_-]*" placeholder="es. versione-b"><button class="button button-outline">Crea</button></form>
+      </details>
+      <div id="assistant-next" class="library-assistant-next" hidden><strong>Continua in ChatGPT</strong><p id="assistant-next-copy"></p></div>
     </section>
         <div id="evidence-pack-review" class="library-panel library-pack-review" hidden>
           <div class="library-section-head"><h2>Rivedi e condividi gli estratti</h2><span id="evidence-pack-size" class="library-chip"></span></div>
@@ -92,24 +105,10 @@
         </div>
       </section>
       <section class="library-panel library-project" id="montage-controls" aria-labelledby="variant-title" hidden>
-        <h2 id="variant-title">Montaggi</h2><p class="muted">Una variante per ogni angolazione editoriale.</p>
-        <label for="variant-picker">Variante attiva</label><select id="variant-picker"></select>
-        <form id="create-variant" class="library-stack"><label for="variant-name">Nuova variante (ID)</label><input id="variant-name" required maxlength="60" pattern="[a-z0-9][a-z0-9_-]*" placeholder="angle-a"><button class="button button-outline">+ Crea variante</button></form>
-        <div class="library-divider"></div>
+        <h2 id="variant-title">Montaggio</h2>
         <div id="project-actions" hidden>
           <p id="project-summary" class="library-project-summary"></p>
-          <section class="library-tool-panel" aria-labelledby="montage-agent-title">
-            <h3 id="montage-agent-title">Montaggio con l'assistente AI</h3>
-            <p class="muted">Scegli AI Director per lavorare su questa variante non confermata: una sola autorizzazione di 60 minuti per analisi, modifiche annullabili e anteprime. Puoi revocarla in qualsiasi momento. La conferma finale termina l'accesso; l'export resta tuo. In alternativa, autorizza solo proposte per 15 minuti.</p>
-            <div class="library-inline"><label class="library-check"><input id="composition-consent" type="checkbox"> Consenti all’AI di usare gli asset già importati (solo ID, ruolo e metadati)</label><label class="library-check"><input id="asset-upload-consent" type="checkbox"> Consenti anche nuovi asset AI (max 512 KiB; nessun inserimento automatico)</label>
-            <fieldset id="director-consent" class="library-options"><legend>AI Director · osservazioni facoltative</legend>
-              <label class="library-check"><input id="director-frames" type="checkbox"> Consenti campioni di fotogrammi dei take e delle anteprime (max 120)</label>
-              <label class="library-check"><input id="director-audio" type="checkbox"> Consenti brevi estratti audio dei take e delle anteprime (max 40)</label>
-              <p class="muted">I campioni selezionati saranno inviati al client MCP collegato, anche dopo una modifica. Nessun video intero viene inviato.</p>
-              <button id="director-grant" class="button button-primary">Avvia AI Director</button>
-            </fieldset>
-        <button id="montage-agent-grant" class="button button-outline">Autorizza proposte AI</button><button id="montage-agent-revoke" class="button button-outline" hidden>Revoca accesso</button></div>
-            <p id="montage-agent-status" role="status"></p>
+          <section class="library-tool-panel" id="legacy-review-panel" hidden aria-label="Revisione proposte AI">
             <div id="montage-share-preview" hidden>
               <p class="muted">Solo per l'anteprima attuale: scegli se inviare brevi campioni al client MCP collegato. Un nuovo montaggio richiede un nuovo consenso.</p>
               <label class="library-check"><input id="montage-share-frames" type="checkbox"> Condividi fotogrammi dell'anteprima</label>
@@ -122,18 +121,21 @@
               <div class="library-inline"><button id="agent-proposal-apply" class="button button-primary">Applica proposta</button><button id="agent-proposal-discard" class="button button-outline">Scarta</button></div>
             </div>
           </section>
-          <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta da ChatGPT</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
           <div class="library-inline"><button id="undo" class="button button-outline">↶ Annulla</button><button id="redo" class="button button-outline">↷ Ripeti</button></div>
           <button id="preview" class="button button-outline">Genera anteprima</button>
-          <button id="review" class="button button-outline">Genera copia leggera con audio</button>
-          <a id="review-download" class="button button-outline" hidden download="pausio-review.mp4">Scarica revisione 360×640</a>
           <button id="approve" class="button button-outline">Conferma montaggio</button>
           <button id="export" class="button button-primary">Esporta MP4</button>
           <a id="download" class="button button-primary" hidden download>Scarica MP4</a>
-          <a id="project-download" class="button button-outline" download>Esporta progetto v11</a>
-          <label for="project-upload" class="button button-outline library-upload-label">Importa progetto v11</label><input id="project-upload" class="library-file-input" type="file" accept=".json">
+          <details id="project-file-options" class="library-options">
+            <summary>Progetto e revisione</summary>
+            <button id="review" class="button button-outline">Genera copia leggera con audio</button>
+            <a id="review-download" class="button button-outline" hidden download="pausio-review.mp4">Scarica revisione 360×640</a>
+            <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta da ChatGPT</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
+            <a id="project-download" class="button button-outline" download>Esporta progetto v11</a>
+            <label for="project-upload" class="button button-outline library-upload-label">Importa progetto v11</label><input id="project-upload" class="library-file-input" type="file" accept=".json">
+          </details>
         </div>
-        <p class="muted library-limit">Tagli, sottotitoli, video FX, mastering, sovrapposizioni e audio nella stessa timeline multi-take.</p>
+        <p id="manual-montage-empty" class="muted">Avvia AI Director o crea un montaggio dalle opzioni.</p>
       </section>
     </div>
     <details id="library-advanced" class="library-panel library-observations"><summary>Strumenti avanzati di analisi</summary><section aria-labelledby="observations-title">

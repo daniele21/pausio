@@ -18,7 +18,8 @@ Creators want to finish a trustworthy talking-head video, not learn FFmpeg or ne
 7. Test with a first-time creator without CLI knowledge. Measure task completion and editing clarity, not merely visual appeal.
 
 ## Before shipping
-- The primary next action is always visible.
+- The primary next action is always visible. In multi-take Studio prioritize the single AI Director card; hide optional and legacy controls behind progressive disclosure, make blank-draft creation part of the explicit start action, and show exact permissions before consent. Never duplicate primary controls.
+- On updates distinguish the static page and the running Python process. Detect mismatches before mutations and provide a clear restart instruction.
 - No fake disabled controls that imply functionality; explain missing ClosedRoom or incompatible codecs.
 - Empty states invite an action; failures are actionable; successful exports provide a direct download.
 - No dark patterns or hidden automated deletion.

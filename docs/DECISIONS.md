@@ -310,3 +310,7 @@ no global Homebrew installation. Actual connector exposure is a separate gate.
 ## AI Director: one scoped working grant
 
 Adopt the explicit time-limited director mode defined in [AI_DIRECTOR.md](AI_DIRECTOR.md). It authorizes reversible draft operations and selected bounded observations upfront, rather than asking for each edit or preview. Proposal-only mode and human final approval/export remain available and unchanged. One deterministic reducer, revision checks, atomic writes and source/asset allowlists govern both modes. No private media or permissions are persisted in the portable project.
+
+## Studio: Director-first progressive disclosure
+
+The common multi-take journey has one primary card, one draft selector and one explicitly scoped start action. An explicit new-draft choice creates a unique variant without replacing existing work. The standard consent summary exposes the exact selected modalities and permits narrowing before approval; uploads stay off by default. Legacy and technical controls remain functional under collapsed settings. Negotiate the running backend UI compatibility via state so a mixed-version install fails closed with a restart instruction. See [AI_DIRECTOR.md](AI_DIRECTOR.md).

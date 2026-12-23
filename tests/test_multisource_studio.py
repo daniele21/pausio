@@ -539,6 +539,7 @@ class MultiSourceHTTP(unittest.TestCase):
         def grant(**kw):
             self.assertEqual(self.req("POST","/api/library/grant-session",{**body,**kw},origin)[0],200)
             return call_tool("pausio_list_sessions",{},client)["sessions"][0]
+        self.assertEqual(self.state()["director_ui_version"],1)
         g=grant(); args=dict(scope=g["scope"],variant="angle-a")
         def call(name, **kw): return call_tool("pausio_"+name,{**args,**kw},client)
         def edit(revision, commands): return call("apply_montage_edits",revision=revision,commands=commands)

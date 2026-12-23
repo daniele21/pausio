@@ -91,12 +91,13 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.get_by_label("Riser (dB)",exact=True).fill("-5")
                     page.get_by_role("button",name="Salva mixer").click()
                     wait_until(page,"() => !document.querySelector('#montage-agent-grant').disabled")
+                    page.locator("#director-consent > summary").click()
                     page.locator("#asset-upload-consent").check()
                     # A real client stages edits; the project changes only after the actual UI button.
                     from pausio.local_mcp import StudioClient, call_tool
                     client=StudioClient(server.server_port)
                     page.locator("#montage-agent-grant").click()
-                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('Accesso attivo')")
+                    wait_until(page,"() => document.querySelector('#assistant-status').textContent.includes('Solo proposte attivo')")
                     grant=call_tool("pausio_list_sessions",{},client)["sessions"][0]
                     params={"scope":grant["scope"],"variant":"angle-a"}
                     state=call_tool("pausio_get_montage",params,client)
@@ -150,10 +151,10 @@ class SessionWorkbenchAudit(unittest.TestCase):
                         page.screenshot(path=str(ARTIFACTS/f"multi-parity-{width}.png"))
                     # One Director click with selected modalities, followed by direct
                     # edit and observation without a second UI approval.
-                    page.locator("#director-frames").check()
-                    page.locator("#director-audio").check()
+                    self.assertTrue(page.locator("#director-frames").is_checked())
+                    self.assertTrue(page.locator("#director-audio").is_checked())
                     page.locator("#director-grant").click()
-                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('AI Director')")
+                    wait_until(page,"() => document.querySelector('#assistant-status').textContent.includes('AI Director attivo')")
                     director=call_tool("pausio_list_sessions",{},client)["sessions"][0]
                     self.assertEqual(director["director"],{"frames":True,"audio":True})
                     dp={"scope":director["scope"],"variant":"angle-a"}
@@ -161,18 +162,18 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     change={"type":"clip.audio.gain","payload":{"clip_id":before["clips"][0]["clip_id"],"gain_db":-4}}
                     done=call_tool("pausio_apply_montage_edits",{**dp,"revision":before["revision"],"commands":[change]},client)
                     self.assertTrue(done["applied"])
-                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('1 batch')")
+                    wait_until(page,"() => document.querySelector('#assistant-status').textContent.includes('1 batch')")
                     self.assertTrue(page.locator("#agent-proposal").is_hidden())
                     self.assertTrue(page.locator("#montage-share-preview").is_hidden())
                     self.assertTrue(page.locator("#export").is_disabled())
                     self.assertEqual(call_tool("pausio_get_montage",dp,client)["clips"][0]["gain_db"],-4)
                     for width,height in [(1440,900),(390,844),(320,700)]:
                         page.set_viewport_size({"width":width,"height":height})
-                        page.locator("#director-consent").scroll_into_view_if_needed()
+                        page.locator("#director-grant").scroll_into_view_if_needed()
                         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width+1)
                         page.screenshot(path=str(ARTIFACTS/f"director-{width}.png"))
-                    page.locator("#montage-agent-revoke").click()
-                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('non attivo')")
+                    page.locator("#access-revoke").click()
+                    wait_until(page,"() => document.querySelector('#assistant-status').textContent.includes('Pronto')")
                     self.assertEqual(call_tool("pausio_list_sessions",{},client)["sessions"],[])
                     self.assertEqual(errors,[])
                     browser.close()
@@ -200,7 +201,9 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     wait_until(page, "() => !document.querySelector('#take-upload').disabled && !document.querySelector('#session-content').hidden")
                     page.locator('#take-upload').set_input_files(inputs);wait_until(page, "() => document.querySelectorAll('.library-take').length===2 && !document.querySelector('#take-upload').disabled",timeout=30000)
                     # The common journey is one explicit action, without opening advanced controls.
-                    self.assertTrue(page.locator('#access-all').is_visible())
+                    self.assertTrue(page.locator('#director-grant').is_visible())
+                    self.assertFalse(page.locator('#access-all').is_visible())
+                    self.assertFalse(page.locator('#director-consent').evaluate('el => el.open'))
                     self.assertFalse(page.locator('#library-advanced').evaluate('el => el.open'))
                     self.assertFalse(page.locator('#montage-controls').is_visible())
                     self.assertFalse(page.locator('#proxy-profile').is_visible())
@@ -210,9 +213,54 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     for w,h in [(1440,900),(1024,768),(390,844),(320,700)]:
                         page.set_viewport_size({'width':w,'height':h})
                         self.assertLessEqual(page.evaluate('document.documentElement.scrollWidth'),w+1)
-                        self.assertLessEqual(page.locator('#access-all').bounding_box()['y'],h)
+                        cta=page.locator('#director-grant').bounding_box()
+                        self.assertLessEqual(cta['y']+cta['height'],h)
                         page.screenshot(path=str(ARTIFACTS/f'library-simple-{w}.png'),full_page=False)
                     page.set_viewport_size({'width':1440,'height':900})
+                    # A stale Python Studio can serve the new static UI after git pull.
+                    # Remove the negotiated state field (as in an older server) and
+                    # verify that no invalid grant is attempted and the remedy is clear.
+                    def old_state(route):
+                        response=route.fetch()
+                        body=response.json();body.pop('director_ui_version',None)
+                        route.fulfill(response=response,json=body)
+                    page.route('**/api/library/state*',old_state)
+                    page.reload()
+                    wait_until(page,"() => document.querySelector('#assistant-status').textContent.includes('Studio non aggiornato')")
+                    self.assertTrue(page.locator('#director-grant').is_disabled())
+                    self.assertEqual(call_tool('pausio_list_sessions', {}, client)['sessions'], [])
+                    page.unroute('**/api/library/state*',old_state)
+                    page.reload()
+                    wait_until(page,"() => !document.querySelector('#director-grant').disabled")
+                    # Starting with no variant creates exactly one draft and grants
+                    # all clearly disclosed default modalities, without opening settings.
+                    page.locator('#director-grant').click()
+                    wait_until(page,"() => document.querySelector('#assistant-status').textContent.includes('AI Director attivo')")
+                    director=call_tool('pausio_list_sessions',{},client)['sessions'][0]
+                    self.assertEqual(director['variant'],'montaggio')
+                    self.assertEqual(director['director'],{'frames':True,'audio':True})
+                    self.assertFalse(director['asset_upload'])
+                    self.assertEqual(page.locator('#variant-picker').input_value(),'montaggio')
+                    self.assertFalse(page.locator('#director-consent').evaluate('el => el.open'))
+                    page.locator('#access-revoke').click()
+                    wait_until(page,"() => document.querySelector('#assistant-next').hidden")
+                    page.locator('#variant-picker').select_option('')
+                    page.locator('#director-consent > summary').click()
+                    page.locator('#director-audio').uncheck()
+                    self.assertNotIn('estratti audio',page.locator('#assistant-description').inner_text())
+                    page.locator('#director-grant').click()
+                    wait_until(page,"() => document.querySelector('#assistant-status').textContent.includes('AI Director attivo')")
+                    restricted=call_tool('pausio_list_sessions',{},client)['sessions'][0]
+                    self.assertEqual(restricted['variant'],'montaggio-2')
+                    self.assertFalse(restricted['director']['audio'])
+                    self.assertFalse(page.locator('#director-audio').is_checked())
+                    page.reload()
+                    wait_until(page,"() => document.querySelector('#assistant-status').textContent.includes('AI Director attivo')")
+                    self.assertFalse(page.locator('#director-audio').is_checked())
+                    page.locator('#access-revoke').click()
+                    wait_until(page,"() => document.querySelector('#assistant-next').hidden")
+                    page.locator('#variant-picker').select_option('')
+                    page.locator('#director-consent > summary').click()
                     self.assertIn('2 video',page.locator('#access-all').inner_text())
                     page.locator('#access-all').click()
                     wait_until(page,"() => !document.querySelector('#assistant-next').hidden")
@@ -259,6 +307,7 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     evidence_file=root/'evidence.json';downloaded.value.save_as(evidence_file)
                     evidence=json.loads(evidence_file.read_text());self.assertEqual(len(evidence['takes']),2);self.assertFalse(evidence['transcripts_included'])
                     page.locator('#mode-edit').click()
+                    if not page.locator('#director-consent').evaluate('el => el.open'):page.locator('#director-consent > summary').click()
                     page.locator('#variant-name').fill('angle-a');page.locator('#create-variant button').click();wait_until(page, "() => !document.querySelector('#project-actions').hidden && !document.querySelector('#variant-name').disabled")
                     take=page.locator('.library-take').nth(0);take.get_by_role('button',name='Guarda take-1.mp4').click()
                     wait_until(page, "() => document.querySelector('#take-player').readyState>=1",timeout=20000)
@@ -288,6 +337,7 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.locator('#preview').click();wait_until(page, "() => !document.querySelector('#rendered-preview').hidden && document.querySelector('#assembly-player').readyState>=1",timeout=60000)
                     self.assertIn('Loudness AAC decodificato',page.locator('#master-reports').inner_text())
                     self.assertIn('Anteprima · misurata',page.locator('#master-reports').inner_text())
+                    page.locator('#project-file-options > summary').click()
                     page.locator('#review').click()
                     page.locator('#review-download').wait_for(state='visible',timeout=60000)
                     with page.expect_download() as downloaded:page.locator('#review-download').click()
@@ -302,11 +352,13 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     final=root/'export.mp4';downloaded.value.save_as(final);self.assertEqual((probe(final).width,probe(final).height),(1080,1920))
                     # Confirm persisted history after full page reload and independent B.
                     page.reload();wait_until(page, "() => document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#download').hidden")
+                    if not page.locator('#director-consent').evaluate('el => el.open'):page.locator('#director-consent > summary').click()
                     page.locator('#variant-name').fill('angle-b');page.locator('#create-variant button').click();wait_until(page, "() => document.querySelector('#variant-picker').value==='angle-b' && document.querySelectorAll('.library-clip').length===0")
                     if not page.locator('#master-options').evaluate('el => el.open'):page.locator('#master-options > summary').click()
                     self.assertFalse(page.locator('#master-enabled').is_checked())
                     proposal={'format':'pausio.montage-proposal','schema_version':1,'session':evidence['session'],'variant':'angle-b','expected_revision':0,'clips':[{'asset_id':t['asset_id'],'start_ms':200,'end_ms':800} for t in evidence['takes']]}
                     proposal_file=root/'proposal.json';proposal_file.write_text(json.dumps(proposal))
+                    if not page.locator('#project-file-options').evaluate('el => el.open'):page.locator('#project-file-options > summary').click()
                     page.locator('#proposal-upload').set_input_files(str(proposal_file))
                     page.locator('#proposal-review').wait_for(state='visible')
                     self.assertEqual(page.locator('.library-clip').count(),0)
