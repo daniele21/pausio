@@ -306,3 +306,7 @@ job proposes a stable static crop or abstains, not dynamic tracking, and emits
 the existing transform event. Native CI includes optional face dependency
 inside the isolated environment and checks a real abstention on synthetic media;
 no global Homebrew installation. Actual connector exposure is a separate gate.
+
+## AI Director: one scoped working grant
+
+Adopt the explicit time-limited director mode defined in [AI_DIRECTOR.md](AI_DIRECTOR.md). It authorizes reversible draft operations and selected bounded observations upfront, rather than asking for each edit or preview. Proposal-only mode and human final approval/export remain available and unchanged. One deterministic reducer, revision checks, atomic writes and source/asset allowlists govern both modes. No private media or permissions are persisted in the portable project.

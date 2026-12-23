@@ -181,6 +181,8 @@ class LocalMCPProtocolTests(unittest.TestCase):
         self.assertIn("video.overlay.add", inventory["multi_take"]["commands"])
         self.assertIn("pausio_import_montage_asset", inventory["multi_take"]["tools"])
         self.assertIn("pausio_analyze_montage_face", inventory["multi_take"]["tools"])
+        for tool in ("pausio_apply_montage_edits", "pausio_get_take_frame", "pausio_get_take_audio"):
+            self.assertIn(tool, inventory["multi_take"]["tools"])
         self.assertNotIn("timeline.approve", inventory["multi_take"]["commands"])
         self.assertIn("dynamic face tracking", inventory["multi_take"]["not_supported"])
         self.assertEqual(self.studio.requests, [])

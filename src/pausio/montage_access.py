@@ -1,4 +1,4 @@
-"""Scoped multi-take draft proposals. No agent can commit or approve them.
+"""Scoped multi-take draft proposals and explicitly granted director edits.
 
 Called under the SessionStudio RLock, with the same candidate builder as UI.
 Only one volatile proposal survives per grant. SQLite makes approval atomic.
@@ -39,7 +39,8 @@ MONTAGE_EDIT_TYPES = frozenset({
 MAX_BATCH_EDITS = 24
 MAX_BATCH_BYTES = 192 * 1024
 MONTAGE_OPERATIONS = frozenset({
-    "pausio_get_montage", "pausio_stage_montage_edits", "pausio_get_montage_job",
+    "pausio_get_montage", "pausio_stage_montage_edits", "pausio_apply_montage_edits", "pausio_get_montage_job",
+    "pausio_get_take_frame", "pausio_get_take_audio",
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
 })
@@ -87,6 +88,8 @@ class MontageAccess:
 
     def share(self, access, studio, body):
         studio._keys(body, ("session", "variant", "revision", "frames", "audio"))
+        if access.director is not None:
+            raise LibraryError("Modifica il consenso iniziale AI Director in Studio.")
         if any(type(body[k]) is not bool for k in ("frames","audio")) or body["session"] != access.session:
             raise LibraryError("Consenso non valido.")
         with studio.library() as lib:
@@ -98,32 +101,53 @@ class MontageAccess:
                           "frames":body["frames"],"audio":body["audio"]}
         return {"frames":body["frames"],"audio":body["audio"],"revision":tape.revision}
 
-    def share_state(self, tape):
+    def share_state(self, tape, access=None):
+        if access is not None and access.director is not None:
+            return dict(access.director) if not tape.view.approved else {"frames":False,"audio":False}
         grant=self.sharing
         if not grant or grant["fingerprint"]!=fingerprint(tape):
             return {"frames":False,"audio":False}
         return {k:grant[k] for k in ("frames","audio")}
 
     def observe(self, access, studio, op, args):
-        frame=op=="pausio_get_montage_frame"
-        studio._keys(args, ("scope","variant","revision","at_ms") if frame else
-                     ("scope","variant","revision","start_ms","duration_ms"))
+        source = op in ("pausio_get_take_frame", "pausio_get_take_audio")
+        frame = op in ("pausio_get_montage_frame", "pausio_get_take_frame")
+        keys = ("scope", "variant", "revision", "at_ms") if frame else ("scope", "variant", "revision", "start_ms", "duration_ms")
+        studio._keys(args, (*keys, "asset_id") if source else keys)
         with studio.mutation(),studio.library() as lib,lib._write():
             tape=self.bound(access,studio,lib,args)
             self.revision(tape,args)
-            if not self.share_state(tape)["frames" if frame else "audio"]:
-                raise LibraryError("Consenti separatamente la condivisione dell'anteprima attuale in Studio.")
-            if not studio._ready(lib,access.session,access.variant,tape,"preview"):
-                raise LibraryError("Anteprima non disponibile.")
-            path=studio._artifact(lib,access.session,access.variant,tape,"preview")
-            total=sum(c["end_ms"]-c["start_ms"] for c in tape.view.clips)
+            modality = "frames" if frame else "audio"
+            if source and access.director is None:
+                raise LibraryError("Campioni sorgente diretti riservati ad AI Director.")
+            if not self.share_state(tape, access)[modality]:
+                raise LibraryError("Consenti la condivisione di questa modalità in Studio.")
+            if source:
+                asset = args["asset_id"]
+                access.check(asset)
+                meta = studio._source(lib, access.session, asset)
+                total = meta["duration_ms"]
+                if not frame and not meta["has_audio"]:
+                    raise LibraryError("Take senza traccia audio.")
+            else:
+                if not studio._ready(lib,access.session,access.variant,tape,"preview"):
+                    raise LibraryError("Anteprima non disponibile.")
+                path=studio._artifact(lib,access.session,access.variant,tape,"preview")
+                total=sum(c["end_ms"]-c["start_ms"] for c in tape.view.clips)
             start=args["at_ms"] if frame else args["start_ms"]
             length=0 if frame else args["duration_ms"]
             if (type(start) is not int or type(length) is not int or not 0<=start<total
                     or (not frame and (not 500<=length<=6000 or start+length>total))):
                 raise LibraryError("Intervallo di anteprima non valido.")
             access.limit(self.frame_reads if frame else self.audio_reads,12 if frame else 4)
-            base={"timebase":"edited_output","project_revision":tape.revision,"variant":access.variant}
+            if access.director is not None:
+                if access.director_reads[modality] >= (120 if frame else 40):
+                    raise LibraryError("Budget campioni AI Director esaurito.")
+                access.director_reads[modality] += 1
+            base={"timebase":"source" if source else "edited_output","project_revision":tape.revision,"variant":access.variant}
+            if source:
+                path = lib.original(access.session, asset)
+                base["asset_id"] = asset
             if frame:
                 raw=frame_jpeg(path,start,library_input=True)
                 if not access.summary().get("active"): raise LibraryError("Consenso scaduto.")
@@ -168,7 +192,9 @@ class MontageAccess:
                         "composition_assets": [{k:v for k,v in row.items() if k != "label"} for row in composition_assets.catalog(lib, access.session) if row["sha256"] in access.composition],
                         "pending_proposal": bool(self.pending),
                         "preview_ready": studio._ready(lib,access.session,access.variant,tape,"preview"),
-                        "sharing": self.share_state(tape),
+                        "sharing": self.share_state(tape, access),
+                        "director": access.director,
+                        "preview_audio": studio._audio_report(lib,access.session,access.variant,tape,"preview"),
                         "allowed_commands": sorted(MONTAGE_EDIT_TYPES), "asset_upload": access.asset_upload}
         if op == "pausio_import_montage_asset":
             studio._keys(args, ("scope", "variant", "revision", "role", "filename", "origin", "data_base64"))
@@ -201,7 +227,7 @@ class MontageAccess:
                 access.composition = access.composition | {row["sha256"]}
                 return {"asset": {k:v for k,v in row.items() if k not in {"label", "session_id", "suffix"}},
                         "revision": tape.revision, "placed": False}
-        if op in ("pausio_get_montage_frame","pausio_get_montage_audio"):
+        if op in ("pausio_get_montage_frame","pausio_get_montage_audio", "pausio_get_take_frame", "pausio_get_take_audio"):
             return self.observe(access,studio,op,args)
         if op == "pausio_suggest_montage_visual_fx":
             studio._keys(args, ("scope", "variant", "revision", "preset"))
@@ -226,7 +252,12 @@ class MontageAccess:
             if face and face["revision"] == tape.revision and face["variant"] == access.variant:
                 result["face_proposal"] = {k:v for k,v in face.items() if k not in {"session","variant"}}
             return {"job": result}
-        if op == "pausio_stage_montage_edits":
+        if op in ("pausio_stage_montage_edits", "pausio_apply_montage_edits"):
+            direct = op == "pausio_apply_montage_edits"
+            if direct and access.director is None:
+                raise LibraryError("Autorizza AI Director in Studio per applicare direttamente le modifiche.")
+            if direct and access.director_batches >= 60:
+                raise LibraryError("Budget modifiche AI Director esaurito.")
             studio._keys(args, ("scope", "variant", "revision", "commands"))
             commands = args["commands"]
             if (not isinstance(commands, list) or not 1 <= len(commands) <= MAX_BATCH_EDITS
@@ -236,6 +267,8 @@ class MontageAccess:
             with studio.mutation(), studio.library() as lib, lib._write():
                 base = self.bound(access, studio, lib, args)
                 self.revision(base, args)
+                if direct and base.view.approved:
+                    raise LibraryError("Il montaggio confermato non può essere modificato da AI Director.")
                 if self.pending:
                     if self.pending["base"] == fingerprint(base):
                         raise LibraryError("Accetta o scarta la proposta precedente in Studio.")
@@ -284,6 +317,15 @@ class MontageAccess:
                     self.check_tape(access, candidate)
                     if candidate.view.approved:
                         raise LibraryError("L'agente non può ripristinare una conferma finale.")
+                if not access.summary().get("active"):
+                    raise LibraryError("Consenso scaduto.")
+                if direct:
+                    studio._check_sources(lib, access.session, candidate)
+                    studio._save(lib, access.session, access.variant, candidate)
+                    access.director_batches += 1
+                    self.sharing = None
+                    return {"applied": True, "revision": candidate.revision, "commands": len(commands),
+                            "duration_ms": describe(candidate)["duration_ms"]}
                 self.pending = {
                     "id": uuid.uuid4().hex, "session": access.session, "variant": access.variant,
                     "revision": base.revision, "base": fingerprint(base), "candidate": candidate,

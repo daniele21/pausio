@@ -182,3 +182,8 @@
 #composition-upload, #composition-controls, #composition-controls > form { min-width:0; max-width:100%; }
 #composition-controls h3, #composition-options label { overflow-wrap:anywhere; }
 #composition-controls .library-master-form button { white-space:normal; overflow-wrap:anywhere; }
+
+#director-consent { min-width:0; width:100%; box-sizing:border-box; border:1px solid var(--border); border-radius:8px; padding:10px; }
+#director-consent legend { font-weight:600; white-space:normal; }
+#director-consent .library-check { display:flex; margin:6px 0; align-items:flex-start; }
+#director-grant { width:100%; }

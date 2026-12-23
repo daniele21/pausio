@@ -20,9 +20,10 @@ effects and validation, not that remote clients can bypass user consent.
 | Voice mastering / clip gain | Audio panel | `pausio_stage_montage_edits` | Same typed v11 audio events, existing real loudness reports |
 | Undo / redo | UI | Stage history operation | Same history cursor; agent may not restore final approval |
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
-| Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` | Real JPEG/WAV from exact current preview; independent per-revision consent |
-| Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Independent evidence-pack review/consent; motion clips local/file handoff |
-| Apply staged agent edits, final approval/export | Human Studio UI | Human-only | Explicit acceptance, preview review, final confirmation; export stays local |
+| Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
+| Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Director: direct source frame/audio tools; legacy: evidence-pack review/consent; motion clips local/file handoff |
+| Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
+| Final approval/export | Human Studio UI | Human-only | Explicit final confirmation revokes Director; export stays local |
 | JSON project import/export | UI | Agent reads scoped projection and submits typed edits | File-level transfer remains human-controlled |
 | Music/riser/SFX buses, fades, source trims, PIP images, source graphics, silent B-roll video | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Separate asset consent; shared renderer |
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
@@ -34,7 +35,16 @@ The original v10 Studio at / retains legacy MCP operations documented in
 differ; do not conflate `pausio_get_project` / `pausio_apply_command` with
 the scoped v11 tools. This is **not complete v10 → v11 feature parity**: remaining gaps below.
 
-## Multi-take AI workflow and exact contract
+## AI Director workflow (single initial authorization)
+
+Select an unapproved variant in Studio, choose frame/audio and optional asset permissions, and click **Avvia AI Director** once. The active grant lasts at most 60 minutes and is revocable. Read the timeline and take evidence, observe authorized source samples, develop a creative plan, apply typed atomic draft batches, render and inspect the exact current preview repeatedly, and revise without new clicks. Final confirmation/export remain human-only. See [AI Director](AI_DIRECTOR.md) for all bounds and exceptions.
+
+- Direct draft apply: `pausio_apply_montage_edits({scope,variant,revision,commands})`; same 1–24 command validation and reducer as stage, max 60 batches/grant. Illegal commands, stale revisions and unauthorized assets fail atomically.
+- Source observation: `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`, `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`; source time and verified hash, real bounded JPEG/WAV. Source and preview share rate limits and grant totals.
+- Preview observation: existing montage frame/audio tools reuse the selected Director modality permissions across draft revisions, not a stale artifact.
+- Proposal-only mode below remains supported, without any implicit upgrade.
+
+## Multi-take proposal-only workflow and exact contract
 
 1. In Montaggio, select a session/variant and click **Autorizza proposte AI**.
    This grants all currently available takes (up to 32), text and preparation

@@ -17,8 +17,10 @@ MCP trust boundary, network abuse and media skills as applicable.
    Implement edits as versioned data, not JS-only effects, renderer parameters
    accepted directly from an agent, or separate AI-only state.
 3. Expose read/observe, propose, validate/apply and preview feedback as distinct
-   operations. Agents can stage reviewed batches; human acceptance is a UI action.
-   Approval/export, media sharing and uploads are separate trust decisions.
+   operations. Agents can stage reviewed batches or directly apply reversible batches only
+   under an explicit AI Director grant. Director media/asset permissions are
+   independent choices on one initial form; preview feedback must still be
+   bound to the exact current revision. Final approval/export stays human-only.
 4. Update the explicit command allowlist and capability matrix. Never derive
    agent permissions automatically from every new reducer command. A new
    output-affecting command must be either agent-proposable or documented as a

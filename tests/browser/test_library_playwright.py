@@ -148,6 +148,32 @@ class SessionWorkbenchAudit(unittest.TestCase):
                         page.screenshot(path=str(ARTIFACTS/f"composition-parity-{width}.png"))
                         page.locator("#montage-fx").scroll_into_view_if_needed()
                         page.screenshot(path=str(ARTIFACTS/f"multi-parity-{width}.png"))
+                    # One Director click with selected modalities, followed by direct
+                    # edit and observation without a second UI approval.
+                    page.locator("#director-frames").check()
+                    page.locator("#director-audio").check()
+                    page.locator("#director-grant").click()
+                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('AI Director')")
+                    director=call_tool("pausio_list_sessions",{},client)["sessions"][0]
+                    self.assertEqual(director["director"],{"frames":True,"audio":True})
+                    dp={"scope":director["scope"],"variant":"angle-a"}
+                    before=call_tool("pausio_get_montage",dp,client)
+                    change={"type":"clip.audio.gain","payload":{"clip_id":before["clips"][0]["clip_id"],"gain_db":-4}}
+                    done=call_tool("pausio_apply_montage_edits",{**dp,"revision":before["revision"],"commands":[change]},client)
+                    self.assertTrue(done["applied"])
+                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('1 batch')")
+                    self.assertTrue(page.locator("#agent-proposal").is_hidden())
+                    self.assertTrue(page.locator("#montage-share-preview").is_hidden())
+                    self.assertTrue(page.locator("#export").is_disabled())
+                    self.assertEqual(call_tool("pausio_get_montage",dp,client)["clips"][0]["gain_db"],-4)
+                    for width,height in [(1440,900),(390,844),(320,700)]:
+                        page.set_viewport_size({"width":width,"height":height})
+                        page.locator("#director-consent").scroll_into_view_if_needed()
+                        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width+1)
+                        page.screenshot(path=str(ARTIFACTS/f"director-{width}.png"))
+                    page.locator("#montage-agent-revoke").click()
+                    wait_until(page,"() => document.querySelector('#montage-agent-status').textContent.includes('non attivo')")
+                    self.assertEqual(call_tool("pausio_list_sessions",{},client)["sessions"],[])
                     self.assertEqual(errors,[])
                     browser.close()
             finally:

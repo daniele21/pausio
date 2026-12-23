@@ -211,3 +211,11 @@ mixer, image PIP and reusable local asset placements, legacy source graphics,
 followed by real Mac + connected MCP client validation. Each feature must land
 with UI, MCP, canonical events, actual render tests and permission controls in
 one slice rather than deferring one interface.
+
+## AI Director
+
+Implemented on the Director branch: one scoped, revocable 60-minute grant for
+analysis, validated atomic draft edits and iterative source/preview feedback.
+Final approval/export remains human-only. See [AI_DIRECTOR.md](AI_DIRECTOR.md).
+Native Mac runner, hosted CI and real connector smoke tests are distinct gates;
+no claim of deployment or artistic quality is inferred from synthetic tests.
