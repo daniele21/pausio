@@ -334,3 +334,10 @@ Revoke at any time; final approval/export remain human-only. Proposal-only mode
 remains available. See [the Director workflow](docs/AI_DIRECTOR.md) and
 [UI/MCP parity](docs/UI_MCP_PARITY.md).
 Multi-take voice trials use webrtcvad-wheels locally. Update the editable install and restart Studio and the MCP bridge to load the new preset. See docs/UI_MCP_PARITY.md.
+
+### Offline Silero trials
+Install the optional ONNX model and runtime with
+`python -m pip install -e '.[asr,face,silero]'` on supported CPython 3.11–3.13
+Mac environments. Restart Studio and the MCP bridge. The pinned silero-vad-lite
+wheel includes the model, with no inference-time downloads. WebRTC remains
+available without this extra. See docs/UI_MCP_PARITY.md for settings.

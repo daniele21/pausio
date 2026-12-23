@@ -53,7 +53,7 @@ PY2
 export PATH="$ffmpeg_dir:$PATH"
 ffmpeg -version | sed -n '1p'
 ffprobe -version | sed -n '1p'
-python -m pip install --no-cache-dir -e '.[asr,face]' 'playwright>=1.55,<2'
+python -m pip install --no-cache-dir -e '.[asr,face,silero]' 'playwright>=1.55,<2'
 python -m playwright install chromium
 python scripts/check_security_workflows.py
 python scripts/validate_skills.py
@@ -88,3 +88,11 @@ gaps = voice_gaps(Path(sys.argv[1]), 0, 30000)
 assert any(g.duration_ms > 900 for g in gaps), "Expected internal voice gap"
 print("Offline WebRTC detected a pause between two synthesized utterances.")
 PYVAD
+python - "$tmp/voice.m4a" <<'PYENGINES'
+from pathlib import Path
+import sys
+from pausio.speech_trials import benchmark
+rows = benchmark(Path(sys.argv[1]),30000)
+assert len(rows)==7 and all(r["longest_ms"]>900 for r in rows), rows
+print("Seven WebRTC and Silero settings verified",rows)
+PYENGINES

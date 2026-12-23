@@ -578,6 +578,16 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertEqual(call("get_montage")["revision"],0)
             self.assertIsNone(self.state()["agent_proposal"])
         self.assertEqual(edit(0,[add,gain])["revision"],2)
+        import importlib.util
+        with self.assertRaises(MCPToolError):
+            call("analyze_montage_pauses",revision=2,assets=[b])
+        with self.assertRaises(MCPToolError):
+            call("analyze_montage_pauses",revision=2,clip_id="1"*32,preset="compare",engine="silero",level=True)
+        if importlib.util.find_spec("silero_vad_lite"):
+            call("analyze_montage_pauses",revision=2,assets=[a])
+            self.wait_job()
+            report=call("get_montage_job")["job"]["benchmark"]
+            self.assertEqual(len(report["takes"][0]["results"]),7)
         call("analyze_montage_pauses",revision=2,clip_id="1"*32,preset="compare")
         self.wait_job()
         trial=call("get_montage_job")["job"]["pause_proposal"]

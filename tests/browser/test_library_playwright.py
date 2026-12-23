@@ -55,6 +55,13 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     browser=pw.chromium.launch(**options); page=browser.new_page(viewport={"width":1440,"height":900})
                     errors=[];page.on("pageerror",lambda e: errors.append(str(e)))
                     page.goto(f"http://127.0.0.1:{server.server_port}/library?session=shoot&variant=angle-a")
+                    import importlib.util
+                    page.locator("#vad-options summary").first.click()
+                    if importlib.util.find_spec("silero_vad_lite"):
+                        page.locator("#vad-benchmark").click()
+                        page.locator("#vad-results summary").first.click()
+                        self.assertIn("silero 65%",page.locator("#vad-results").inner_text())
+                        page.locator("#vad-level").select_option("silero:50")
                     page.locator("#pause-preset").select_option("compare")
                     page.get_by_role("button",name="Analizza pause").click()
                     page.locator("#pause-trials button").nth(2).click(timeout=60000)

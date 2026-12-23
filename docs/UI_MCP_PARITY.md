@@ -164,3 +164,14 @@ Caption overlaps veto entire gaps. Minimum retained margins are 200/150 ms.
 No raw audio is returned. Existing effects can block splitting. Run trials
 before adding graphics and verify output-time scene timing after any edit.
 This does not validate manual trim boundaries or run a second transcription.
+
+### Detector configuration and source comparison
+In Montaggio expand Rilevamento voce e confronto. Run the seven-profile
+benchmark on audio originals (1–32 sources, 10 minutes total). Via MCP use
+pausio_analyze_montage_pauses with scope, variant, revision and assets only.
+Poll pausio_get_montage_job for benchmark.takes. Results are hypothetical
+before caption and effect protection. No timeline change or remote audio.
+For a timeline clip use clip_id, preset compare and engine plus integer level.
+WebRTC accepts modes 0–3, Silero thresholds 35/50/65 percent. Default stays
+WebRTC 1. Both report internal gaps of at least 350 ms. Higher settings can
+reject quiet speech. Never infer accuracy from potential savings alone.

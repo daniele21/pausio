@@ -234,6 +234,17 @@
       <p class="muted">L'ordine delle clip definisce il video finale. Ogni intervallo è riferito al suo take originale.</p>
       <div id="timeline-track" class="library-track" aria-label="Durata e ordine delle clip"></div>
       <label>Ritmo dei tagli <select id="pause-preset"><option value="compare">Confronta con VAD</option><option value="natural">Naturale</option><option value="balanced">Bilanciato</option><option value="dynamic">Dinamico</option></select></label>
+      <details id="vad-options">
+        <summary>Rilevamento voce e confronto</summary>
+        <label>Motore e soglia per le clip <select id="vad-level">
+          <option value="webrtc:1">WebRTC 1 (standard)</option>
+          <option value="webrtc:0">WebRTC 0</option><option value="webrtc:2">WebRTC 2</option><option value="webrtc:3">WebRTC 3</option>
+          <option value="silero:35">Silero 35%</option><option value="silero:50">Silero 50%</option><option value="silero:65">Silero 65%</option>
+        </select></label>
+        <p class="muted">Usa Confronta con VAD per le clip. Valori più alti escludono più suoni e possono perdere parole deboli. Silero richiede il pacchetto opzionale.</p>
+        <button id="vad-benchmark" class="button button-outline">Confronta i 7 profili sugli originali</button>
+        <div id="vad-results" aria-live="polite"></div>
+      </details>
       <div id="timeline-clips" class="library-clip-list"></div>
       <section id="pause-review" class="library-edit-panel" aria-live="polite" hidden>
         <h3>Proposta di taglio</h3>

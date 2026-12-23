@@ -199,3 +199,4 @@ headline text. Separate technical checks from audience retention metrics.
 For noisy multi-take footage first request preset compare and inspect all
 three WebRTC trials in one job. Use the pausio-ai-director skill for the
 render and observation loop and pausio-visual-qa for the final review.
+Compare original assets first using the benchmark contract in docs/UI_MCP_PARITY.md. Recheck candidate gaps on the timeline before any split.

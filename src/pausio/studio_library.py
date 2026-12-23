@@ -596,9 +596,29 @@ class SessionStudio:
                     not 500 <= b-a <= 60000 or not 105 <= z <= 130):
                     raise LibraryError("Intervallo reframing non valido (500 ms–60 s; zoom 105–130%).")
                 total = 1
+            elif kind == "vad-benchmark":
+                self._keys(body, ("kind","session","variant","revision","assets"))
+                tape = self._tape(lib,body["session"],body["variant"])
+                assets = body["assets"]
+                if (type(body["revision"]) is not int or body["revision"] != tape.revision
+                        or not isinstance(assets,list) or not 1 <= len(assets) <= 32
+                        or not all(isinstance(a,str) for a in assets) or len(set(assets)) != len(assets)):
+                    raise LibraryError("Selezione VAD non valida.")
+                sources = [self._source(lib,body["session"],a) for a in assets]
+                if not all(s["has_audio"] for s in sources) or sum(s["duration_ms"] for s in sources)>600000:
+                    raise LibraryError("Confronta take con audio fino a 10 minuti complessivi.")
+                total = len(assets)
             elif kind == "pause-analysis":
+                from pausio.speech_trials import MODES
+                if "engine" in body or "level" in body:
+                    engine = body.get("engine")
+                    level = body.get("level")
+                    if (body.get("preset") != "compare" or not isinstance(engine,str)
+                            or type(level) is not int or level not in MODES.get(engine,())):
+                        raise LibraryError("Controlla motore e sensibilità VAD.")
+                body = {"engine":"webrtc","level":1,**body}
                 body = {"preset": "natural", **body}
-                self._keys(body, ("kind", "session", "variant", "revision", "clip_id", "preset"))
+                self._keys(body, ("kind", "session", "variant", "revision", "clip_id", "preset", "engine", "level"))
                 if not isinstance(body["preset"], str) or body["preset"] not in (*CUT_PRESETS, "compare"):
                     raise LibraryError("Preset pause non valido.")
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -723,6 +743,16 @@ class SessionStudio:
                         else:
                             proposal["command"]={"type":"video.transform.add","payload":{"effect":effect}}
                     self.job = {**self.job,"done":1,"face_proposal":proposal}
+                elif kind == "vad-benchmark":
+                    from pausio.speech_trials import benchmark
+                    rows = []
+                    for asset in body["assets"]:
+                        source = self._source(lib,session,asset)
+                        rows.append(dict(asset_id=asset,results=benchmark(
+                            lib.original(session,asset),source["duration_ms"])))
+                        self.job = {**self.job,"done":len(rows)}
+                    self.job = {**self.job,"benchmark":dict(session=session,variant=body["variant"],
+                                                             revision=body["revision"],takes=rows)}
                 elif kind == "pause-analysis":
                     variant = body["variant"]
                     tape = self._tape(lib, session, variant)
@@ -735,14 +765,14 @@ class SessionStudio:
                         from pausio.speech_trials import compare, voice_gaps
                         a, b = clip["start_ms"], clip["end_ms"]
                         try:
-                            gaps = voice_gaps(lib.original(session, sha), a, b)
+                            gaps = voice_gaps(lib.original(session, sha), a, b, body["engine"], body["level"])
                         except ImportError as exc:
-                            raise LibraryError("Installa le dipendenze Pausio per WebRTC VAD.") from exc
+                            raise LibraryError("Installa le dipendenze del motore VAD selezionato.") from exc
                         trials = compare(tape, clip, gaps)
                         self.job = {**self.job, "done": 1, "pause_proposal": {
                             "session": session, "variant": variant, "revision": tape.revision,
                             "clip_id": clip["clip_id"], "source_start_ms": a, "source_end_ms": b,
-                            "engine": "webrtc-vad", "trials": trials, **trials[0]}}
+                            "engine": body["engine"]+"-vad", "level":body["level"], "gap_count":len(gaps), "trials": trials, **trials[0]}}
                     else:
                         settings = {"preset": preset, **CUT_PRESETS[preset]}
                         policy = policy_from_cut_settings(settings)
@@ -853,6 +883,8 @@ class SessionStudio:
                                 old.unlink(missing_ok=True)
                     self.job = {**self.job, "done": 1}
             self.job = {**self.job, "status": "done"}
+        except ImportError:
+            self.job = {**self.job,"status":"error","error":"Installa Pausio con extra silero.","missing_vad":True}
         except Exception as exc:
             self.job = {**self.job, "status": "error", "error": str(exc)[:180] if isinstance(exc, (LibraryError, ProjectFormatError))
                         else "Elaborazione non riuscita; originali e montaggio restano salvati."}
