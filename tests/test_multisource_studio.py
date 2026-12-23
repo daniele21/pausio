@@ -188,6 +188,64 @@ class MultiSourceHTTP(unittest.TestCase):
             if job['status']!='running':self.assertEqual(job['status'],'done',job);return state
             time.sleep(.15)
         self.fail('job did not finish')
+    def test_word_alignment_ui_mcp_parity_and_text_consent(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        from pausio.domain import Interval
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        asset=self.upload(self.a)
+        duration=self.state()["takes"][0]["metadata"]["duration_ms"]
+        words=[{"start_ms":100,"end_ms":350,"text":"Prima"},
+               {"start_ms":1500,"end_ms":1800,"text":"Dopo."}]
+        transcript={"schema_version":1,"source_duration_ms":duration,"provider":"pausio-local",
+                    "backend":"mlx-whisper","model":"mlx-community/whisper-large-v3-turbo",
+                    "language":"it","text":"Prima Dopo.",
+                    "segments":[{"start_ms":100,"end_ms":1800,"text":"Prima Dopo.","words":words}],
+                    "word_timestamps_available":True,"warnings":[]}
+        with (patch("pausio.media_library._check_local_runtime"),
+              patch("pausio.media_library._local_model_directory",return_value=self.root/"snapshot"),
+              patch("pausio.media_library.transcribe_video_local",return_value=transcript)):
+            with MediaLibrary(self.lib) as lib:
+                record=lib.prepare_transcript("shoot",asset)
+        project=self.command(self.state()["project"],"clip.add",
+                             {"asset_id":asset,"start_ms":0,"end_ms":duration})["project"]
+        clip_id=project["clips"][0]["clip_id"]
+        args=dict(variant="angle-a",revision=project["revision"],clip_id=clip_id,preset="compare")
+        client=StudioClient(self.server.server_port)
+        def grant(text):
+            body=dict(session="shoot",assets=[asset],text=text,prepare=True,variant="angle-a",edit=True)
+            self.assertEqual(self.req("POST","/api/library/grant-session",body,
+                                      {"Origin":"http://"+self.host})[0],200)
+            return call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"]
+        scope=grant(False)
+        evidence=dict(scope=scope,asset_id=asset,include_transcript=True)
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_take_evidence",evidence,client)
+        self.assertIsNone(call_tool("pausio_get_take_evidence",{**evidence,"include_transcript":False},client)["transcript"])
+        # The protection runs locally even without permission to observe text.
+        with patch("pausio.speech_trials.voice_gaps",return_value=[Interval(250,1650)]):
+            self.post("job",dict(session="shoot",kind="pause-analysis",**args),202)
+            ui=self.wait_job()["job"]["pause_proposal"]
+            call_tool("pausio_analyze_montage_pauses",dict(scope=scope,**args),client)
+            self.wait_job()
+            remote=call_tool("pausio_get_montage_job",dict(scope=scope,variant="angle-a"),client)["job"]["pause_proposal"]
+        self.assertEqual(remote["alignment"],ui["alignment"])
+        self.assertEqual(remote["alignment"]["asr_words"],2)
+        self.assertNotIn("Prima",json.dumps(remote))
+        self.assertEqual(remote["trials"][2]["removed_ms"],ui["trials"][2]["removed_ms"])
+        self.assertGreater(remote["trials"][2]["removed_ms"],0)
+        self.assertEqual([(x["start_ms"],x["end_ms"]) for x in remote["trials"][2]["parts"]],
+                         [(x["start_ms"],x["end_ms"]) for x in ui["trials"][2]["parts"]])
+        self.assertEqual(self.state()["project"]["revision"],project["revision"])
+        scope=grant(True)
+        remote=call_tool("pausio_get_take_evidence",dict(scope=scope,asset_id=asset,include_transcript=True),client)
+        self.assertEqual(remote["transcript"]["data"]["segments"][0]["words"],words)
+        self.assertEqual(remote["transcript"]["data"]["alignment"]["mode"],"word")
+        obs=self.req("GET","/api/library/observation?"+urlencode({"session":"shoot","asset":asset,
+                            "kind":"transcript","cache_key":record["cache_key"]}))
+        self.assertEqual(obs[0],200)
+        self.assertEqual(json.loads(obs[1])["segments"],remote["transcript"]["data"]["segments"])
+
     def test_native_pause_review_and_caption_render(self):
         from pausio.media import ffmpeg_has_filter
         self.post("create",{"session":"shoot","title":"Shoot"})

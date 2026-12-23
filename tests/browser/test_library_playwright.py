@@ -41,8 +41,11 @@ class SessionWorkbenchAudit(unittest.TestCase):
                 "payload":{"asset_id":asset,"start_ms":0,"end_ms":duration}})
             transcript={"schema_version":1,"source_duration_ms":duration,"provider":"pausio-local",
                 "backend":"mlx-whisper","model":"/private/snapshot","language":"it","text":"Prima Dopo",
-                "segments":[{"start_ms":100,"end_ms":800,"text":"Prima"},{"start_ms":3400,"end_ms":4200,"text":"Dopo"}],
-                "word_timestamps_available":False,"warnings":[],"source":"/private/take.mp4"}
+                "segments":[{"start_ms":100,"end_ms":800,"text":"Prima",
+                             "words":[{"start_ms":100,"end_ms":800,"text":"Prima"}]},
+                            {"start_ms":3400,"end_ms":4200,"text":"Dopo",
+                             "words":[{"start_ms":3400,"end_ms":4200,"text":"Dopo"}]}],
+                "word_timestamps_available":True,"warnings":[],"source":"/private/take.mp4"}
             with (patch("pausio.media_library._check_local_runtime"),
                   patch("pausio.media_library._local_model_directory",return_value=root/"snapshot"),
                   patch("pausio.media_library.transcribe_video_local",return_value=transcript)):
@@ -55,6 +58,19 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     browser=pw.chromium.launch(**options); page=browser.new_page(viewport={"width":1440,"height":900})
                     errors=[];page.on("pageerror",lambda e: errors.append(str(e)))
                     page.goto(f"http://127.0.0.1:{server.server_port}/library?session=shoot&variant=angle-a")
+                    page.locator("#library-advanced > summary").click()
+                    page.get_by_role("button",name="Testo · it · 2 segmenti").click()
+                    page.locator(".library-word-timestamps summary").first.click()
+                    page.get_by_role("button",name="Vai alla parola").first.wait_for(state="visible")
+                    self.assertIn("0:00.100 – 0:00.800",page.locator(".library-word-timestamps").first.inner_text())
+                    for width,height in [(1440,900),(390,844),(320,700)]:
+                        page.set_viewport_size({"width":width,"height":height})
+                        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width+1)
+                        page.locator("#observation-detail").screenshot(path=str(ARTIFACTS/f"word-timing-{width}.png"))
+                    page.set_viewport_size({"width":1440,"height":900})
+                    page.get_by_role("button",name="Vai alla parola").first.click()
+                    wait_until(page,"() => Math.abs(document.querySelector('#take-player').currentTime-0.1)<0.05")
+                    page.locator("#library-advanced > summary").click()
                     import importlib.util
                     page.locator("#vad-options summary").first.click()
                     if importlib.util.find_spec("silero_vad_lite"):
@@ -66,6 +82,7 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.get_by_role("button",name="Analizza pause").click()
                     page.locator("#pause-trials button").nth(2).click(timeout=60000)
                     self.assertIn("Dinamico",page.locator("#pause-summary").inner_text())
+                    self.assertIn("Parole allineate",page.locator("#pause-summary").inner_text())
                     page.locator("#pause-dismiss").click()
                     page.locator("#pause-preset").select_option("balanced")
                     page.get_by_role("button",name="Analizza pause").click()

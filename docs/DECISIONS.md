@@ -314,3 +314,18 @@ Adopt the explicit time-limited director mode defined in [AI_DIRECTOR.md](AI_DIR
 ## Studio: Director-first progressive disclosure
 
 The common multi-take journey has one primary card, one draft selector and one explicitly scoped start action. An explicit new-draft choice creates a unique variant without replacing existing work. The standard consent summary exposes the exact selected modalities and permits narrowing before approval; uploads stay off by default. Legacy and technical controls remain functional under collapsed settings. Negotiate the running backend UI compatibility via state so a mixed-version install fails closed with a restart instruction. See [AI_DIRECTOR.md](AI_DIRECTOR.md).
+
+
+## Word-aware pause protection on existing ASR cache
+- Reuse the local hash-verified Whisper sidecar and preserve actual source
+  millisecond word clocks in authorized evidence. No new model or schema.
+- Coverage is complete only when nonempty ordered word clocks cover the
+  normalized phrase text and fall within its source bounds. Otherwise protect
+  the whole phrase including outlying reported words; preserve manual cues.
+- Subtract protected source spans before applying the existing pause policy;
+  report acoustic and ASR-guarded full-source potential separately, and flag
+  existing clip boundaries intersecting protected speech.
+- Final edits stay revision-bound clip.split commands. Real ASR clocks are
+  approximate, and a VAD gap does not prove speech is absent. Listen before
+  recommending or applying uncertain trims. No timed transcript means
+  legacy acoustic-only proposals, explicitly labeled as unprotected.

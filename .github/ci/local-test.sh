@@ -72,7 +72,14 @@ from pausio.local_asr import transcribe_video_local
 result = transcribe_video_local(Path(sys.argv[1]), language="en", allow_model_download=False)
 assert result["backend"] == "mlx-whisper" and result["text"].strip()
 assert result["segments"] and result["word_timestamps_available"], "Real ASR word timing required"
-print("Native offline ASR and word timings verified on synthetic media.")
+from pausio.word_alignment import speech_protection
+from pausio.domain import Interval
+guard = speech_protection(result["source_duration_ms"], result)
+assert guard.summary["asr_words"] > 0, "Native ASR requires complete real word alignment"
+safe, count = guard.safe_gaps([Interval(0,result["source_duration_ms"])])
+assert count == 1 and all(not (a < gap.end_ms and gap.start_ms < b)
+                          for a,b in guard.intervals for gap in safe)
+print("Native offline ASR, word timing and speech protection verified on synthetic media.")
 from pausio.face_reframe import propose_face_anchor
 face = propose_face_anchor(Path(sys.argv[1]), start_ms=0, end_ms=1000, zoom_pct=115, library_input=True)
 assert face["status"] == "skip", "Synthetic black video has no face"

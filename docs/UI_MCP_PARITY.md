@@ -10,7 +10,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Capability | Studio /library | Local MCP | Shared service / status |
 |---|---|---|---|
 | Source import, session/variant creation, cache deletion | UI | Human-only | Private media ingestion and destructive management; no arbitrary agent paths |
-| Take analysis / proxies / transcript cache | Prepare controls, language/quality | `pausio_prepare_takes`, `pausio_prepare_take_proxies`, `pausio_prepare_take_transcripts`, `pausio_get_take_evidence` | SessionStudio.start_job; offline, scoped; transcript read separately consented |
+| Take analysis / proxies / transcript cache | Prepare controls, language/quality | `pausio_prepare_takes`, `pausio_prepare_take_proxies`, `pausio_prepare_take_transcripts`, `pausio_get_take_evidence` | SessionStudio.start_job; offline, scoped; transcript read separately consented; real word clocks in both clients |
 | Timeline/add/replace/trim/reorder/split/remove | Timeline, proposal import, pause review | `pausio_get_montage`, `pausio_stage_montage_edits` | SessionStudio.edit_tape → ProjectTape v11 |
 | AI Natural pause analysis | Analyze pause button | `pausio_analyze_montage_pauses`, `pausio_get_montage_job` | Same revision-bound audio-QC job and clip.split proposal; quiet interval, not semantic speech detection |
 | Caption generation, correction, timing, style | Caption panel | `pausio_stage_montage_edits` | Source SHA cues, cached transcript selection; text permission |
@@ -150,9 +150,10 @@ compatibility and actual smartphone footage quality remain separate tests.
 Timeline “Ritmo dei tagli” and optional MCP preset on
 pausio_analyze_montage_pauses share natural (default), balanced and dynamic.
 Each run returns one revision-bound proposal. blocked means the split failed
-timeline validation. protected_count counts quiet intervals excluded because
-they overlap existing source captions. This is energy detection, with no VAD
-or automatic protection from uncued speech. Compare before adding effects.
+timeline validation. protected_count counts raw quiet intervals intersected by
+local ASR/caption protection. Individual presets retain energy detection;
+Compare uses VAD. Both use the same validated source-time protection. Compare
+before adding effects.
 
 ### Compare voice gaps
 The multi-take selector defaults to Confronta con VAD. MCP requests preset
@@ -160,18 +161,42 @@ compare explicitly for compatibility. One local WebRTC mode 1 pass over the
 selected clip feeds three policies. Inspect pause_proposal.trials, measured
 against zero removal, before applying one unblocked clip.split. The top-level
 parts mirror Natural for compatibility. Voice gaps must be bounded by speech.
-Caption overlaps veto entire gaps. Minimum retained margins are 200/150 ms.
+Complete, ordered real word alignments protect each word. Incomplete or unaligned phrases and manually corrected/retimed cues protect their entire spans. Subtract the union of protected spans from acoustic gaps before planning. Minimum retained margins are 200/150 ms for VAD and speech-guarded energy proposals.
 No raw audio is returned. Existing effects can block splitting. Run trials
 before adding graphics and verify output-time scene timing after any edit.
-This does not validate manual trim boundaries or run a second transcription.
+The job flags existing clip boundaries inside known protected spans; this is a warning, not automatic trim repair or phoneme-level verification.
 
 ### Detector configuration and source comparison
 In Montaggio expand Rilevamento voce e confronto. Run the seven-profile
 benchmark on audio originals (1–32 sources, 10 minutes total). Via MCP use
 pausio_analyze_montage_pauses with scope, variant, revision and assets only.
-Poll pausio_get_montage_job for benchmark.takes. Results are hypothetical
-before caption and effect protection. No timeline change or remote audio.
+Poll pausio_get_montage_job for benchmark.takes. Per take, alignment reports
+word/segment coverage. potential_ms is acoustic-only; protected_potential_ms
+is estimated after the cached ASR guard (null when no usable timed transcript
+exists). It does not include variant-specific caption or effect constraints.
+Per-clip trials include the existing caption guard. No timeline change or
+remote audio.
 For a timeline clip use clip_id, preset compare and engine plus integer level.
 WebRTC accepts modes 0–3, Silero thresholds 35/50/65 percent. Default stays
 WebRTC 1. Both report internal gaps of at least 350 ms. Higher settings can
 reject quiet speech. Never infer accuracy from potential savings alone.
+
+
+### Word timing and speech protection
+Studio > Strumenti avanzati di analisi > Testo displays source millisecond
+timestamps; expand a phrase to inspect and seek to each real word. The same
+private, source-hash-verified cache is returned by
+`pausio_get_take_evidence({scope,asset_id,include_transcript:true})`.
+The existing text grant is required, and the 3 MiB evidence bound still applies.
+No extra consent or new tool is necessary. `segments[].words[]` contains
+`start_ms,end_ms,text` when emitted by ASR; `word_timestamps_available`
+only indicates that some word clocks exist. `alignment` records complete
+ordered text coverage (word, mixed, segment or unavailable), not confidence.
+Source benchmark and clip protection reuse the first available verified cache
+in canonical key order, as does the evidence tool; the caption generator
+continues to accept an explicit cache key. Unknown/corrupt alignment fails
+conservatively to the whole timed phrase; no manufactured word times.
+Without any timed evidence, the legacy acoustic-only clip proposal remains
+available and explicitly marked unavailable for speech protection. Require
+auditory review before an AI-selected trim. No changes to the v11 command
+schema; the final split is the identical existing typed `clip.split`.

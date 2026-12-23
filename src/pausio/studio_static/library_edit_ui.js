@@ -20,6 +20,7 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
   }
   $('pause-apply').addEventListener('click',()=>{const p=proposal();if(p?.removed_ms&&!p.blocked)command('clip.split',{clip_id:p.clip_id,parts:p.parts});});
   $('pause-dismiss').addEventListener('click',()=>{const p=proposal();if(p){dismissed=currentJob.pause_proposal.parts[0]?.clip_id||p.clip_id;drawPause();}});
+  const alignmentLabel=a=>({word:'Parole allineate',mixed:'Parole + frasi protette',segment:'Protezione per frase',unavailable:'Nessuna trascrizione temporizzata'})[a?.mode]||'Protezione non disponibile';
   function drawPause() {
     const p=proposal(), area=$('pause-review');area.hidden=!p;
     if(!p)return;
@@ -29,7 +30,7 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
       choice.setAttribute('aria-pressed',String(i===selectedTrial));trials.append(choice);
     });
     const name={natural:'Naturale',balanced:'Bilanciato',dynamic:'Dinamico'}[p.preset]||'Naturale';
-    $('pause-summary').textContent=(p.engine?p.engine+' '+p.level+' · '+p.gap_count+' pause · ':'')+name+' · '+(p.removed_ms?`Proposta: ${p.parts.length} intervalli mantenuti · ${seconds(p.removed_ms)} s da rimuovere.`:'Nessuna pausa da rimuovere.')+(p.blocked?' Taglio incompatibile con la timeline attuale.':'')+(p.protected_count?' Intervalli protetti dai sottotitoli: '+p.protected_count:'');
+    $('pause-summary').textContent=(p.engine?p.engine+' '+p.level+' · '+p.gap_count+' pause · ':'')+name+' · '+(p.removed_ms?`Proposta: ${p.parts.length} intervalli mantenuti · ${seconds(p.removed_ms)} s da rimuovere.`:'Nessuna pausa da rimuovere.')+(p.blocked?' Taglio incompatibile con la timeline attuale.':'')+(p.protected_count?' Pause intersecate dalla protezione: '+p.protected_count+'.':'')+' '+alignmentLabel(p.alignment)+'.'+(p.alignment?.start_inside_protected_span||p.alignment?.end_inside_protected_span?' Attenzione: un bordo della clip cade nel parlato protetto.':'');
     $('pause-apply').hidden=!p.removed_ms||p.blocked;$('pause-apply').disabled=busy;$('pause-dismiss').disabled=busy;
     const ranges=$('pause-ranges');ranges.replaceChildren();
     const clip=project.clips.find(c=>c.clip_id===p.clip_id);
@@ -60,13 +61,15 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
     const out=$('vad-results'),data=currentJob?.benchmark;
     out.replaceChildren();
     if(!data||data.session!==scope().session||data.variant!==scope().variant||data.revision!==project?.revision)return;
-    out.append(element('p','muted','Secondi potenziali per Naturale / Bilanciato / Dinamico, prima delle protezioni della timeline.'));
+    out.append(element('p','muted','Secondi potenziali per Naturale / Bilanciato / Dinamico: rilevazione acustica e stima protetta dalla trascrizione. Gli effetti della timeline possono ancora impedire il taglio.'));
     for(const row of data.takes){
       const details=element('details','');
       details.append(element('summary','',takes.find(t=>t.asset_id===row.asset_id)?.label||row.asset_id.slice(0,8)));
+      details.append(element('p','muted',alignmentLabel(row.alignment)));
       for(const r of row.results){
         const times=['natural','balanced','dynamic'].map(k=>seconds(r.potential_ms[k])).join(' / ');
-        details.append(element('p','',r.engine+' '+r.level+(r.engine==='silero'?'%':'')+' · '+r.gaps+' pause · '+times+' s'));
+        const guarded=r.protected_potential_ms?['natural','balanced','dynamic'].map(k=>seconds(r.protected_potential_ms[k])).join(' / ')+' s':'non disponibile';
+        details.append(element('p','',r.engine+' '+r.level+(r.engine==='silero'?'%':'')+' · '+r.gaps+' pause · '+times+' s · protette: '+guarded));
       }
       out.append(details);
     }

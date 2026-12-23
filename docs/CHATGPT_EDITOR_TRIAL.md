@@ -200,3 +200,10 @@ For noisy multi-take footage first request preset compare and inspect all
 three WebRTC trials in one job. Use the pausio-ai-director skill for the
 render and observation loop and pausio-visual-qa for the final review.
 Compare original assets first using the benchmark contract in docs/UI_MCP_PARITY.md. Recheck candidate gaps on the timeline before any split.
+
+
+Read cached real word clocks using the existing scoped get_take_evidence text
+grant. Compare seven VAD settings with protected_potential_ms alongside the
+raw acoustic potential_ms. Check alignment mode, existing clip-boundary
+warnings and blocked before considering a revision-bound split. Review
+bounded audio around joins; use the same canonical command as Studio.

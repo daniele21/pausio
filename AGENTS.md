@@ -174,3 +174,17 @@ entry alone does not establish client support.
 
 - In multi-take Studio use one primary Director card and one variant selector. Prefer a new-draft choice on the primary action instead of requiring a named variant beforehand. Show exact consent scope in plain language before activation; keep granular, legacy and technical controls discoverable in collapsed settings. New advanced tools must not add another primary panel.
 - Negotiate frontend/backend compatibility from the running service, not static assets or MCP bridge catalog. Mixed-version requests fail closed with an actionable restart instruction. Test first-run and upgrade paths, responsive primary CTA visibility, and preservation of legacy/manual functionality.
+
+
+## Word-aware speech edits
+
+- Use the existing source-hash-bound MLX Whisper transcript cache, including
+  real word timestamps, for both UI and authorized MCP observations and pause
+  proposals. Keep alignment evidence separate from caption rendering.
+- Protect complete real aligned words, conservatively protect entire partial
+  or unaligned phrases and manual cues, and retain acoustic padding. Report
+  ASR-guarded savings separately from raw VAD potential, including missing
+  alignment and existing clip-boundary warnings. Never infer phoneme safety
+  from timestamp metadata: listen around joins before choosing uncertain cuts.
+- Preserve all v11 typed edit/replay semantics and text consent. Exercise real
+  native ASR on synthetic speech in private Mac CI; user footage stays local.

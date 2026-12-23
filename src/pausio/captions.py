@@ -10,6 +10,7 @@ import re
 from typing import Any
 
 from pausio.domain import Interval
+from pausio.word_alignment import complete_words
 
 CAPTION_STYLES = ("social", "minimal", "boxed", "kinetic", "word_focus")
 # Explicit allowlist is shared by the Studio UI and ASS renderer. Model/ASR
@@ -117,8 +118,8 @@ def propose_captions(
         end = min(end, source_duration_ms)
         if end <= start:
             continue
-        words = segment.get("words")
-        if isinstance(words, list) and words:
+        words = complete_words(segment, source_duration_ms)
+        if words:
             chunk: list[dict] = []
 
             def flush() -> None:

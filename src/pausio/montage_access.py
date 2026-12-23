@@ -250,9 +250,9 @@ class MontageAccess:
             if report and report["revision"] == tape.revision and report["variant"] == access.variant:
                 result["benchmark"] = {"revision":tape.revision,"takes":report["takes"]}
             proposal = job.get("pause_proposal")
-            if proposal and proposal["revision"] == tape.revision:
+            if proposal and proposal["revision"] == tape.revision and proposal["variant"] == access.variant:
                 result["pause_proposal"] = {k: proposal[k] for k in (
-                    "revision", "clip_id", "parts", "removed_ms", "source_start_ms", "source_end_ms", "preset", "blocked", "protected_count")}
+                    "revision", "clip_id", "parts", "removed_ms", "source_start_ms", "source_end_ms", "preset", "blocked", "protected_count", "alignment")}
                 if "trials" in proposal:
                     result["pause_proposal"].update(engine=proposal["engine"], level=proposal["level"], gap_count=proposal["gap_count"], trials=proposal["trials"])
             face = job.get("face_proposal")
