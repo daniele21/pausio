@@ -354,7 +354,8 @@ class CapabilityDiscovery(unittest.TestCase):
         # Tool-backed flags must agree with the declared catalog.
         names = set(report["tool_names"])
         for flag, tool in (("dry_run_validation", "pausio_validate_montage_edits"),
-                           ("publication_readiness", "pausio_get_montage_readiness")):
+                           ("publication_readiness", "pausio_get_montage_readiness"),
+                           ("draft_comparison", "pausio_compare_montage_drafts")):
             self.assertEqual(report["feature_flags"][flag]["available"], tool in names, flag)
         self.assertFalse(report["feature_flags"]["final_approval_export"]["available"])
         for forbidden in ("/Users/", "granted\"", "session_id", "transcript\":"):

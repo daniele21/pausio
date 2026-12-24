@@ -134,6 +134,26 @@ adding a separate tool for each effect.
    D1–D3. Bind baseline and candidate to immutable revisions within authorized
    scope. Compare duration, join risk, captions, loudness and matched frames.
    Disallow cross-variant access outside the grant. Keep original history intact.
+   *Status (D4): server + Studio backend implemented, local tests only, Studio
+   UI pending.* No snapshot store was needed: `pausio_compare_montage_drafts`
+   and `POST /api/library/montage-compare` (shared `montage_compare.compare`,
+   identical JSON, tested over real HTTP/MCP) compare two positions of the
+   variant's existing undo/redo history, replayed read-only and referenced as
+   `{history_index, digest}` (hash chain over the command prefix, so a
+   reference is immutable or rejected as stale). `pausio_get_montage` lists
+   the last 40 positions as `draft_history`. Scope is the single granted
+   variant; other variants and drafts using takes outside the grant are
+   rejected. It reports per side duration, clips, joins (word cuts with text
+   consent), caption cue counts/overlaps/issue counts and D3 issue counts, plus
+   deltas, and up to 6 matched source instants to fetch with the existing
+   frame tools. Loudness is reported only from the existing measured sidecar
+   of a render whose digest equals an exactly reconstructed draft (current
+   tape or the position's tip-time document); otherwise `unknown`. Never text,
+   pixels, renders or history/proposal changes; 12/min. Not done: Studio UI,
+   comparing a pending proposal, cross-variant comparison (grants are
+   single-variant), drafts lost to redo-tail truncation, and historical
+   loudness once Studio has replaced that render (one per kind is kept).
+   Contract: UI_MCP_PARITY.md § Compare drafts.
 
 ## Phase 1 · P0 publication-ready baseline
 

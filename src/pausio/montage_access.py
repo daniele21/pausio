@@ -22,6 +22,7 @@ from .mcp_audio_observation import _levels
 from .project_commands import multi_output_clips, multi_output_captions
 from .montage_readiness import for_mcp as readiness_for_mcp
 from . import montage_batch
+from . import montage_compare
 from .montage_batch import MAX_BATCH_EDITS, MAX_BATCH_BYTES
 
 # The only deliberately human-only canonical operation is final approval.
@@ -48,7 +49,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_get_take_frame", "pausio_get_take_audio",
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
-    "pausio_get_montage_readiness",
+    "pausio_get_montage_readiness", "pausio_compare_montage_drafts",
 })
 
 
@@ -89,6 +90,7 @@ class MontageAccess:
         self.audio_reads = deque()
         self.readiness_reads = deque()
         self.validations = deque()
+        self.comparisons = deque()
 
     def clear(self):
         self.pending = None
@@ -203,7 +205,8 @@ class MontageAccess:
                         "sharing": self.share_state(tape, access),
                         "director": access.director,
                         "preview_audio": studio._audio_report(lib,access.session,access.variant,tape,"preview"),
-                        "allowed_commands": sorted(MONTAGE_EDIT_TYPES), "asset_upload": access.asset_upload}
+                        "allowed_commands": sorted(MONTAGE_EDIT_TYPES), "asset_upload": access.asset_upload,
+                        "draft_history": montage_compare.history_points(tape)}
         if op == "pausio_import_montage_asset":
             studio._keys(args, ("scope", "variant", "revision", "role", "filename", "origin", "data_base64"))
             if not access.asset_upload:
@@ -237,6 +240,8 @@ class MontageAccess:
                         "revision": tape.revision, "placed": False}
         if op == "pausio_get_montage_readiness":
             return readiness_for_mcp(self, access, studio, args)
+        if op == "pausio_compare_montage_drafts":
+            return montage_compare.for_mcp(self, access, studio, args)
         if op in ("pausio_get_montage_frame","pausio_get_montage_audio", "pausio_get_take_frame", "pausio_get_take_audio"):
             return self.observe(access,studio,op,args)
         if op == "pausio_suggest_montage_visual_fx":

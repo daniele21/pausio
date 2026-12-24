@@ -231,7 +231,11 @@ variant grant; do not assume all catalog entries are present in a live tunnel.
 
 - `pausio_get_montage_readiness({scope,variant,revision})`: read-only, revision-bound readiness report (issue codes, severity, edited-output ranges, measured values, evidence, suggested fixes and optional candidate command types to stage yourself). Loudness/true peak only from a current preview report; stale/absent renders, black frames and listening stay `unknown`. Never returns text; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#publication-readiness-d3).
 
-The full server advertises 45 tools (D2 added `pausio_validate_montage_edits`, D3 `pausio_get_montage_readiness`); actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
+### Draft comparison (D4)
+
+- `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})`: read-only comparison of two positions of the authorized variant's existing undo/redo history, referenced as `{history_index, digest}` from `pausio_get_montage` `draft_history` (null = position before active / active). Stale or unknown digests, other variants and drafts using takes outside the grant are rejected. Per side: duration, clips, joins, caption counts, D3 issue counts, loudness only from an existing measured render of that exact draft; deltas and up to 6 matched source instants to fetch with existing frame tools. No text, pixels, snapshots or history changes; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#compare-drafts-d4).
+
+The full server advertises 46 tools (D2 added `pausio_validate_montage_edits`, D3 `pausio_get_montage_readiness`, D4 `pausio_compare_montage_drafts`); actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
 
 Per pausio_analyze_montage_pauses il parametro opzionale preset accetta
 natural, balanced e dynamic. Confronta le proposte sulla stessa revisione

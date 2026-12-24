@@ -359,8 +359,16 @@ class DirectorProductionContract(unittest.TestCase):
         from pausio.montage_access import MONTAGE_OPERATIONS, MONTAGE_EDIT_TYPES, MAX_BATCH_EDITS
         schemas = {t["name"]: t["inputSchema"] for t in TOOLS}
         self.assertEqual(len(schemas), len(TOOLS))
-        # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness.
-        self.assertEqual(len(TOOLS), 45)
+        # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness,
+        # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history).
+        self.assertEqual(len(TOOLS), 46)
+        compare = schemas["pausio_compare_montage_drafts"]
+        self.assertSetEqual(set(compare["required"]), {"scope", "variant", "revision"})
+        self.assertSetEqual(set(compare["properties"]), {"scope", "variant", "revision", "baseline", "candidate"})
+        self.assertFalse(compare["additionalProperties"])
+        self.assertEqual(compare["properties"]["baseline"]["type"], ["object", "null"])
+        self.assertNotIn("anyOf", json.dumps(compare))
+        self.assertTrue(next(t for t in TOOLS if t["name"] == "pausio_compare_montage_drafts")["annotations"]["readOnlyHint"])
         readiness = schemas["pausio_get_montage_readiness"]
         self.assertSetEqual(set(readiness["required"]), {"scope", "variant", "revision"})
         self.assertFalse(readiness["additionalProperties"])

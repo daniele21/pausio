@@ -31,6 +31,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
 | Discover command payloads (D1) | Not yet: Studio advanced controls still hard-code their forms (deferred gap) | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
 | Publication readiness (D3) | **Backend only:** `POST /api/library/montage-readiness {session,variant,revision}` (no UI panel yet — gap) | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
+| Compare drafts (D4) | **Backend only:** `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}` (no UI yet — gap) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
 The original v10 Studio at / retains legacy MCP operations documented in
@@ -339,3 +340,76 @@ overlaps across clips are impossible by construction.
 **Gap:** Studio has the endpoint but no readiness panel yet; linking each
 issue to the timeline (seek to `output_range.start_ms`) is a follow-up UI
 ticket in a focused `studio_static` module with Playwright coverage.
+
+## Compare drafts (D4)
+
+`pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})`
+and `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}`
+call the same `montage_compare.compare` service and return identical JSON for
+the same text consent (Studio is the local creator and always uses text-aware
+word checks; neither returns text). Decision record: DECISIONS.md "D4".
+
+**Drafts are history positions, not snapshots.** A draft is position `k` of
+the variant's existing command history (`0` = empty, `cursor` = active, `>
+cursor` = redo tail), replayed read-only. A reference is
+`{history_index, digest}`; `digest` is a SHA-256 chain over the media header
+and `commands[:k]` (event IDs are unique), so it resolves to exactly the same
+state or is rejected (`nonexistent`/`stale`, e.g. after a new edit truncated
+the redo tail). `pausio_get_montage` returns `draft_history {cursor, length,
+omitted_older, points[≤40] {history_index, digest, position:
+past|active|redo_tail, command_type}}` and every comparison echoes it.
+`baseline: null` (or omitted) means `cursor-1`; `candidate: null` means the
+active position. Nothing is written: no snapshot, cursor, revision, redo tail,
+render, proposal or Director budget changes. `revision` must equal the current
+project revision (like every other montage tool).
+
+**Scope.** MCP uses the `pausio_get_montage` grant checks for the variant
+(other variants are rejected; grants are single-variant, so cross-variant
+comparison is not possible). Each side must also pass the take allowlist: a
+historical draft using a take outside the current grant is rejected.
+Composition-layer changes whose asset is not consented are omitted
+(`layers_omitted_unauthorized`). 12/min per grant on top of 60 reads/min.
+
+**Response.** `schema_version`, `variant`, `revision`, `timebase:"edited_output"`,
+`identical`, `baseline` / `candidate` sides, `deltas`, `matched_frames`,
+`history`, `text_included:false`, `read_only:true`, `persisted:false`. Each side:
+`history_index`, `digest`, `position`, `command_type`, `revision` (current
+revision for the active side, null otherwise: history does not record past
+revision tokens), `duration_ms`, `clip_count`, `approved`, `joins {count,
+inside_words (null without text consent), word_check, caption_cut_at_join,
+clip_very_short}`, `captions {cue_count, cue_overlaps, scene_template_overlaps,
+issues{caption_* counts}}`, `readiness {summary, status, issue_codes{code:count},
+issues_omitted}` (D3 `assess` run on that draft), `render {status:
+current|matched_digest|stale|absent|unknown, kind, matched_revision}` and
+`loudness {status: measured|unknown, reason, measured_on, integrated_lufs,
+true_peak_dbtp, loudness_range_lu, master_target_status}`. Deltas (candidate −
+baseline): `duration_ms`; `clips {added, removed, changed, moved}` by stable
+clip ID; `changed_ranges` (D2 `changed_ranges`); `joins {count, added, removed,
+added_output_ms, new_boundaries_inside_words}` (D2 `word_intersections`
+without the word text; `unknown` without text consent); `captions {cue_count,
+cue_overlaps, cues_added, cues_removed}` (IDs only); `issues {code: delta}`;
+`loudness {status, integrated_lu, true_peak_db}` only when both sides are
+measured.
+
+**Loudness evidence.** Renders are content-addressed by the full tape document
+(including the monotonic revision and redo tail) and Studio keeps only the
+latest render per kind and variant. A side is `measured` only from the
+existing D3-validated sidecar of a render whose digest equals an exactly
+reconstructed document: the current tape, or the position's tip-time document
+`{commands[:k], cursor k, revision r}` for r in the last 4096 revisions. To
+compare two measured drafts, render the baseline as `review` and the candidate
+as `preview` (or vice versa); `measured_on` says which. Everything else is
+`unknown`; the tool never renders.
+
+**Matched frames.** Up to 6 `matches {asset_id, source_ms,
+baseline_output_ms, candidate_output_ms, baseline_clip_id, candidate_clip_id}`
+where both drafts show the same source instant, plus `shared_source_ms`. No
+pixels: fetch with `pausio_get_take_frame` at `source_ms` (Director + frames
+consent) or `pausio_get_montage_frame` at the output time for the side that is
+the current revision with a current preview (`fetch.edited_output`).
+
+**Gaps:** no Studio UI (endpoint only; a focused `studio_static` module with
+Playwright coverage is a follow-up). No comparison against a pending staged
+proposal, across variants, or with drafts lost when Undo + new edit truncated
+the redo tail. Historical loudness exists only while that exact render is the
+latest of its kind. Black frames and listening remain unmeasured.
