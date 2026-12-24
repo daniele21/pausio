@@ -1,7 +1,7 @@
 # Social post-production roadmap
 
-Planning review 2026-12-24 against main `db3a012` (#107) and the open
-caption/range-preview PRs #108 and #109 at the heads recorded below.
+Planning review 2026-12-24 against main `b9f0017` (#112), including
+merged wave 1 (#111). Earlier exact-head evidence remains below.
 This is the canonical cross-format delivery backlog, not a feature announcement.
 Consult [UI/MCP parity](UI_MCP_PARITY.md), [tool catalog](TOOL_CATALOG.md),
 [Director](AI_DIRECTOR.md) and [components](SOCIAL_COMPOSITION_COMPONENTS.md)
@@ -39,17 +39,18 @@ not proof that a private production is ready to publish.
 | --- | --- | --- |
 | [#95](https://github.com/daniele21/pausio/pull/95)–[#97](https://github.com/daniele21/pausio/pull/97) | Main: v11 multi-take timeline, composition, one reversible Director grant and simplified primary Studio UX | Continue real-client and manual export tests; no approval per edit in Director mode |
 | [#98](https://github.com/daniele21/pausio/pull/98)–[#101](https://github.com/daniele21/pausio/pull/101) | Main: configurable WebRTC/Silero analysis, seven-profile source comparison, real word clocks, protected pause cuts and disagreement review | Speech listen checks, measured quality on multiple formats; do not replace the VAD stack |
-| [#102](https://github.com/daniele21/pausio/pull/102)–[#105](https://github.com/daniele21/pausio/pull/105) | Main: roadmap, reference metadata catalogue, D1 discovery, D2 dry run and D3 readiness UI, D4 comparison backend | Reference observations, visual QC, D4 UI; no claim that installed client schema always matches |
+| [#102](https://github.com/daniele21/pausio/pull/102)–[#105](https://github.com/daniele21/pausio/pull/105) | Main: roadmap, reference metadata catalogue, D1 discovery, D2 dry run and D3 readiness UI, D4 comparison backend | Reference observations and real-client/phone QA; D4 UI and visual QC shipped in #111; no claim that every client schema always matches |
 | [#106](https://github.com/daniele21/pausio/pull/106) | Main: bounded per-digest measured audio history, retained independently of the replaced preview | Historical pixels/audio are not retained by the numeric ledger; comparison needs exact report, otherwise unknown |
 | [#107](https://github.com/daniele21/pausio/pull/107) | Main: cut-local caption timing coverage and repeated-join multiplicity | Coverage is not phoneme safety or ASR-independent proof; incomplete coverage is partial, not a mandatory structural rejection |
-| [#108](https://github.com/daniele21/pausio/pull/108) / [#64](https://github.com/daniele21/pausio/issues/64) | Main: opt-in timing-preserving correction, one key-term emphasis style, static/kinetic ASS, Studio controls, D1 descriptor (41 edit types) | Combined integration gate, real client and phone QA, full preview/export equivalence, grouping/layout/brand controls, legacy v10 emphasis UI gap |
-| [#109](https://github.com/daniele21/pausio/pull/109) / [#65](https://github.com/daniele21/pausio/issues/65) | Main: 0.5–8 s cached range preview, same compiler, shared Studio/MCP, current range observations; 46 tools unchanged | Combined integration gate, effect shortcut, processed-audio plan cache, VFR/29.97/denoise/video B-roll parity, dynamic loudnorm caveat, job recovery/cancel |
-| SP-01 (wave 1) | Integration PR: per-edge speech integrity in D2/D3/D4 (`clipped`/`tight`/`ok`/`unknown`, 60 ms padding, evidence lanes caption/ASR/quiet interval), duplicate source spans, repeated joins, per-take word-timing coverage under text grant | Listening of tight/unknown edges, padding calibration on real footage, audio A/B (denoise/EQ/de-ess) not implemented |
-| SP-02 (wave 1) | Integration PR: `caption.split`/`caption.merge` (verified clocks only), deterministic grouping proposal in readiness, readability codes (lines, word width, dwell, speed; `caption_limits` per read), Studio split/merge + auto grouping | Width is estimated (libass-calibrated in layout); phone QA, preview/export frame equivalence, v10 legacy gap documented |
-| SP-03 (wave 1) | Integration PR: versioned style profiles `clean_tech`/`editorial_explainer`/`dynamic_social` via `style.profile.apply` (resolved tokens persisted, overrides bounded, contrast checks), D2 `style_changes`, Studio "Stile" | Subjective review of the three hypotheses on two real videos, font-weight rendering on the creator's Mac, readiness not yet profile-aware |
-| SP-04 (wave 1) | Integration PR: template audit (cards off the face, SP-03 backdrop bug fixed via opt-in `graphics_mapping:2`), read-only scene recipes (4 layouts × hook/keyword/lower_third/takeaway/evidence/stat/comparison) expanding to existing commands, libass-calibrated text fit, safe area/caption clearance, Studio "Ricette scena" | Face clearance unknown (no face data), single-line recipe cards, classic templates not restyled, real-footage review |
-| SP-05 (wave 1) | Integration PR: measured black/freeze/silence sidecar on the current full preview, layout preflight (overlap/occlusion/safe area), contact sheet via `get_montage_frame`, go-to-issue/caption/effect range shortcuts, loudnorm approximation flag; measured 5 s range 2.9 s cold / 0.06 s cached vs 6.1 s full (synthetic 60 s, this Mac) | Thresholds and safe-area profile untuned on real footage/apps, phone pixel review, A/V sync listening |
-| SP-06 (wave 1) | Integration PR: Studio "Confronta bozze" (history selections, deltas, evidence status, "Torna a questa bozza" via undo/redo batch), private experiment log + `pausio_record_montage_experiment` (47 tools), Director loop guard rails; durable refs ADR (not implemented) | Real ChatGPT/Claude loop, server-enforced experiment caps, durable A/B refs |
+| [#108](https://github.com/daniele21/pausio/pull/108) / [#64](https://github.com/daniele21/pausio/issues/64) | Main: opt-in timing-preserving correction, one key-term emphasis style, static/kinetic ASS, Studio controls, D1 descriptor (41 edit types) | Phone QA, full preview/export equivalence on real footage, legacy v10 emphasis UI gap; grouping/layout/brand foundations shipped in #111 |
+| [#109](https://github.com/daniele21/pausio/pull/109) / [#65](https://github.com/daniele21/pausio/issues/65) | Main: 0.5–8 s cached range preview, same compiler, shared Studio/MCP, current range observations; 46 tools unchanged | Processed-audio plan cache, VFR/29.97/denoise/video B-roll parity, job recovery/cancel; shortcuts and dynamic loudnorm caveat shipped in #111 |
+| SP-01 (wave 1) | Main (#111): per-edge speech integrity in D2/D3/D4 (`clipped`/`tight`/`ok`/`unknown`, 60 ms padding, evidence lanes caption/ASR/quiet interval), duplicate source spans, repeated joins, per-take word-timing coverage under text grant | Listening of tight/unknown edges, padding calibration on real footage, audio A/B (denoise/EQ/de-ess) not implemented |
+| SP-02 (wave 1) | Main (#111): `caption.split`/`caption.merge` (verified clocks only), deterministic grouping proposal in readiness, readability codes (lines, word width, dwell, speed; `caption_limits` per read), Studio split/merge + auto grouping | Width is estimated (libass-calibrated in layout); phone QA, preview/export frame equivalence, v10 legacy gap documented |
+| SP-03 (wave 1) | Main (#111): versioned style profiles `clean_tech`/`editorial_explainer`/`dynamic_social` via `style.profile.apply` (resolved tokens persisted, overrides bounded, contrast checks), D2 `style_changes`, Studio "Stile" | Subjective review of the three hypotheses on two real videos, font-weight rendering on the creator's Mac, readiness not yet profile-aware |
+| SP-04 (wave 1) | Main (#111): template audit (cards off the face, SP-03 backdrop bug fixed via opt-in `graphics_mapping:2`), read-only scene recipes (4 layouts × hook/keyword/lower_third/takeaway/evidence/stat/comparison) expanding to existing commands, libass-calibrated text fit, safe area/caption clearance, Studio "Ricette scena" | Face clearance unknown (no face data), single-line recipe cards, classic templates not restyled, real-footage review |
+| SP-05 (wave 1) | Main (#111): measured black/freeze/silence sidecar on the current full preview, layout preflight (overlap/occlusion/safe area), contact sheet via `get_montage_frame`, go-to-issue/caption/effect range shortcuts, loudnorm approximation flag; measured 5 s range 2.9 s cold / 0.06 s cached vs 6.1 s full (synthetic 60 s, this Mac) | Thresholds and safe-area profile untuned on real footage/apps, phone pixel review, A/V sync listening |
+| SP-06 (wave 1) | Main (#111): Studio "Confronta bozze" (history selections, deltas, evidence status, "Torna a questa bozza" via undo/redo batch), private experiment log + `pausio_record_montage_experiment` (47 tools), Director loop guard rails; durable refs ADR (not implemented) | Real ChatGPT/Claude loop, server-enforced experiment caps, durable A/B refs |
+| [#112](https://github.com/daniele21/pausio/pull/112) | Main: experiment log filtered to current take/composition grant; text evidence redacted without text consent; legacy entries without asset footprint hidden from agents, retained for local Studio | Durable A/B previews and explicit retention contract remain open; no grant widening |
 
 Native gate evidence (PR-head status recorded in PR discussion; central run
 jobs for #107–#109 checked as completed/success on 2026-12-24). These are
@@ -67,6 +68,8 @@ independent heads, not a test of their eventual combined merge.
 integrated on one branch; its combined evidence (unit, Chrome browser, isolated
 Studio+MCP E2E, exact-head native run) is recorded in its PR. Re-query PRs before implementation:
 do not restart work already in flight or close #64/#65 on partial acceptance.
+
+Wave 1 exact integrated-head native gates: [#111 head 2c39e89](https://github.com/daniele21/local-runner-infra/actions/runs/51605510789) success (hosted Python 3.11/3.12/3.13 and Playwright pass; integrated branch reported 488 unit, 47 browser, 58 Studio/MCP E2E); [#112 head 6240852](https://github.com/daniele21/local-runner-infra/actions/runs/51608820607) success (490 unit, 1 skipped and compare UI Playwright reported; hosted checks pass). These are tested PR heads, not a fresh run of the squash merge. Connected MCP discovery on main reported 47 tools, 44 typed commands; actual full and range preview, style profile, emphasis/grouping, compare and experiment-log calls exercised on an authorized private pilot. Do not equate this with a finished publishing pilot or Claude compatibility.
 
 ## Phase 0 · Reference Lab and baseline (P0, parallel with stabilization)
 
@@ -131,10 +134,11 @@ does not grant rights to sample videos, fonts, images or music.
 
 ## MCP inventory and Director contracts
 
-At reviewed main the server declares 46 tools (43 before D2/D3/D4) and 40
-v11 edit types; #108 adds one edit type, not a tool, and #109 extends existing
-preview/observation arguments. The prior 46-tool connected-client verification
-does not establish that either new PR's argument schema is usable after deployment.
+At reviewed main (#112) the server declares 47 tools and 44 v11 edit types.
+The connected MCP client has exercised discovery and draft editing, including
+#108 emphasis, #109 range preview and #111 profiles, grouping, comparison and
+experiment logging. Recheck after upgrades; a matching count does not prove
+every argument schema or another client is usable.
 Track three independent results: server declaration, client schema visibility,
 and end-to-end execution. Compare against `src/pausio/mcp_tool_catalog.py`
 and `src/pausio/montage_access.py`. Do not hard-code the numbers into agents.
@@ -196,11 +200,11 @@ Every slice includes shared UI/MCP execution, synthetic regression, native gate
 when applicable and actual review evidence. Work in dependency order; reference
 observations and independent renderer/UI improvements may proceed concurrently.
 
-### SP-00 · Integrate and verify the current PRs (in flight)
+### SP-00 · Integrated wave 1 and ongoing client verification (main)
 
-- Complete #108 and #109 integration without duplicating implementation; rebase
-  the second on the accepted first, reconcile ADR, tool catalog, 41 descriptors
-  across six pages, schemas and UI matrix. Keep backwards-compatible defaults.
+- #108 and #109 are integrated, with #111 wave 1 and #112 scope fix. Do not
+  reimplement them. Reconcile future ADR, tool catalog, 44 descriptors, schemas
+  and UI matrix together. Keep backwards-compatible defaults.
 - Run hosted regression, native exact-head Mac CI and real ChatGPT tunnel
   discovery; test page refresh/reconnect, pause benchmark and range arguments,
   corrected word timing and emphasis using validate/apply/get/read/undo.
@@ -267,7 +271,7 @@ observations and independent renderer/UI improvements may proceed concurrently.
   representative cue states, real phone/A56 QA; no word lost or focus pulse
   outside vetted timing. Review at actual phone size including platform chrome.
 
-### SP-03 · Reusable brand/style profile (planned; depends on RL-01/02)
+### SP-03 · Reusable brand/style profile (main foundation; RL-01/02 and quality open)
 
 - Define a portable, versioned profile of palette, primary/secondary type,
   font weights, caption treatment, margins/safe-area profile, graphic anchors,
@@ -402,6 +406,46 @@ observations and independent renderer/UI improvements may proceed concurrently.
   creator can reject, revise or leave unpublished. Do not report audience
   success without actual platform analytics.
 
+## Wave 2 · P0 visual quality, then P1 composition breadth
+
+Wave 1 made the edit loop operational, not automatically good-looking. Actual
+render sampling on a private pilot found two generic failure classes to
+reproduce with synthetic fixtures: a scene's internal text overlaps captions
+while bounding-box readiness reports no overlap, and a higher caption band can
+cover the chin/mouth on tight portraits even when safe-area checks pass. A
+full-screen card or oversized floating card can be redundant or obscure the
+speaker. Keep the current pipeline and solve these before increasing effects.
+Do not publish private pilot frames, text, timing, identities or measurements.
+
+| Slice | Priority / dependency | Shared Studio and MCP path | Acceptance / release gate |
+| --- | --- | --- | --- |
+| VQ-01 · Caption Design V2 | P0; SP-02/03 | Existing style.profile.apply, caption.configure, caption.split/merge, caption.emphasis.set; Director tests typography and semantic highlight, Studio style picker and advanced controls. Add only missing typed fields if an actual trial requires them. | Compare 60–72 px and 600–700 weight, one/two semantic lines at a stable anchor; static selective emphasis, verified word-focus only where useful. Preserve all spoken text and clocks; no guessed timing, two-line overflow judged on real font pixels, no flicker or low contrast. Test Italian/English terms, fallback fonts, actual phone size. |
+| VQ-02 · Platform safe areas + smart placement | P0; VQ-01; SP-04/05 | Shared versioned safe-area presets selected in existing review/style panel; expose via capability discovery and readiness (read-only evaluation override first, persistent changes only by typed event). Director reads actual bounds/unknowns and validates bounded move or reframe; no automatic identity/tracking. | Compare profile-specific top/bottom/side/interaction bands, full multiline box not baseline only; portrait head-and-chin and wide talking-head synthetic fixtures, no eyes/mouth occlusion. If platform band and face conflict, recommend reframing, short cue or per-platform draft; do not silently obscure either. Phone review for each target, unknown evidence remains unknown. |
+| VQ-03 · Pixel/geometry cross-check | P0; VQ-02; SP-05 | Extend same ASS/FFmpeg compiler's scene sub-element geometry and revision/digest-bound readiness; surface current-render issue ranges and existing range/contact-sheet tools, shared Studio/MCP. Compare measured pixel/visible glyph extent to asserted geometry; no OCR/cloud inference implied. | Failing synthetic regression: caption over internal scene footer while outer checks pass; face/scene/layout conflict when available; distinguish actual measured pixels, conservative estimates and missing evidence. Regression across entry/mid/exit, range/full, font fallbacks, intentional fullscreen, safe crop, and stale render. D3 cannot claim a green visual pass from geometry alone. |
+| GS-01 · Graphic Design System primitives | P0 thin slice; VQ-02/03, SP-04 | Original versioned bounded composition (start with 2–3-node process and before/after comparison); typed text/icon/shape slots, token spacing, explicit rects and layer order, capped fade/reveal/hold/exit. Extend shared scene registry/recipe validation, canonical v11 reducer, ASS/FFmpeg compiler, Studio simple recipe controls and MCP descriptors together. Do not accept arbitrary HTML/SVG/ASS or raw filter expressions. | Each primitive communicates a concept not just a repeated caption; genuine render at entry/mid/exit, no clipping/overlap, readable 9:16 typography, speaker/audio preserved, deterministic preview/export/replay/undo. Synthetic process and comparison fixtures plus two private formats. Cap layers, dimensions, animation count and duration. |
+| GS-02 · Evidence, data and B-roll | P1; GS-01 and SP-04 | Extend existing source/evidence/stat/comparison recipes with explicit verified value/unit/source/date; use only consented local assets and declared provenance. Screenshot vs illustrative graphic clearly distinguished, short cutaway or inset where useful. | Two original examples with legitimate evidence and fallback without asset; no fake screenshot, invented fact/metric, or implicit external access. Complete parity plus range/export. |
+| GS-03 · Motion and brand variation | P1; GS-01 and RL-01/02 | Reuse style tokens and existing motion commands, add bounded entrance/reveal only after baseline passes. Director chooses by editorial beat; no mandatory effect interval. | A/B against static/no-graphic baseline, reject distracting/repetitive effects. Test two formats and real phone with consistent identity. |
+| RL-01/02 + SP-07 · Reference and publication gate | P0 parallel; depends on VQ/GS slices | Actual lawful reference observation and original design hypotheses, then two private pilot drafts with measured output, sampled frames, audio listening and explicit final Studio review. | Views are metadata not retention; keep playback/listening separate. Require second format, human acceptance and no known critical cut, unreadable caption or visual conflict. No auto-export. |
+
+Platform guidance is a starting point, not universal pixel truth. The [Meta
+Reels video ad guide](https://www.facebook.com/business/ads-guide/update/video/instagram-reels/outcome-engagement)
+recommends keeping important elements out of the top 14%, bottom 35% and side
+6% for that ad placement; this is not a guarantee for organic Reels.
+[TikTok's in-feed specifications](https://ads.tiktok.com/resources/help/article/tiktok-auction-in-feed-ads?lang=en)
+provide format-dependent safe-zone downloads and warn that device previews vary.
+[YouTube Shorts visual guides](https://support.google.com/youtube/answer/16215842?hl=en)
+show potential interface overlays. Date/version each measured target and treat
+LinkedIn and other surfaces separately; do not invent official margins. Test
+device chrome, captions enabled/disabled, UI states and aspect ratios. No single
+vertical position is optimal when the portrait and UI conflict.
+
+For every slice keep the one initial Director grant and bounded, reversible
+experiments. Reuse 47 tools where possible, add no standalone tool just for a new
+template. Version/validate new payloads, update the UI/MCP matrix, catalog,
+schemas, skills and tests. Run hosted and owner-reviewed exact-head native Mac
+gates for implementation changes; no private footage in CI or Git. Do not
+change existing defaults until a second format passes.
+
 ## Phase 2 · P1: creative breadth and faster production
 
 Only after a baseline slice is reliable; continue with independent, small
@@ -448,12 +492,12 @@ descriptors, not speculative payloads.
 
 ## Delivery sequence and definition of done
 
-1. **Now**: SP-00 (existing PRs), RL-01 sample observations; SP-01 regression
-   and listening design. No duplicate caption/range implementation.
-2. **Next**: close SP-02/#64 and SP-05/#65 remaining quality gates, then
-   implement style profile SP-03 plus first reusable graphics SP-04 in
-   bounded slices. Run UI/MCP parity continuously. SP-06 comparison UI can
-   proceed independently once integrated D4/preview contracts are stable.
+1. **Now**: wave 1 is merged. Test VQ-01 using current commands, continue RL-01
+   and SP-01 listening design. Issue #64 is closed; #65 and quality gates remain.
+2. **Next**: VQ-02 and VQ-03, then GS-01 as the first modular graphics slice;
+   GS-02/03 follow on evidence. Do not rebuild existing styles, range preview,
+   grouping or comparison UI. Run UI/MCP parity continuously; retain the
+   existing measured draft ledger and scoped experiment log.
 3. **First publishable baseline**: SP-01–SP-06 demonstrated, SP-07 completed
    with two private formats; creator reviews and explicitly approves. Ship
    only completed features, keep remaining experimental controls labeled.
