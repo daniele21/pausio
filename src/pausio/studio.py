@@ -78,6 +78,8 @@ ASSETS = {
     "/library_compare_ui.css": ("library_compare_ui.css", "text/css; charset=utf-8"),
     "/library_style_ui.js": ("library_style_ui.js", "text/javascript; charset=utf-8"),
     "/library_style_ui.css": ("library_style_ui.css", "text/css; charset=utf-8"),
+    "/library_contact_ui.js": ("library_contact_ui.js", "text/javascript; charset=utf-8"),
+    "/library_contact_ui.css": ("library_contact_ui.css", "text/css; charset=utf-8"),
     "/library_audio_ui.js": ("library_audio_ui.js", "text/javascript; charset=utf-8"),
     "/library_command_editor_ui.js": ("library_command_editor_ui.js", "text/javascript; charset=utf-8"),
     "/library_command_editor_ui.css": ("library_command_editor_ui.css", "text/css; charset=utf-8"),
@@ -1406,6 +1408,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = montage_experiments.for_studio(service, self._read_json())
             elif action == "montage-experiments":
                 result = montage_experiments.list_for_studio(service, self._read_json())
+            elif action == "montage-contact-sheet":
+                from pausio import montage_contact
+                result = montage_contact.for_studio(service, self._read_json())
             elif action in ("command-dry-run", "command-descriptors"):
                 from pausio import studio_command_editor as editor
                 result = (editor.dry_run if action == "command-dry-run" else editor.descriptors)(service, self._read_json())

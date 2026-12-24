@@ -244,6 +244,21 @@ def prepare_master(ffmpeg, segments, inputs, manual_gains, config, *, effects=()
     return tuple(gains), denoise, normalizer, report
 
 
+def loudnorm_mode(report: dict | None) -> str:
+    """Predicted FFmpeg loudnorm mode of a two-pass plan (documented rule):
+    linear only if the source LRA fits the target LRA and the linear gain keeps
+    the true peak under the internal ceiling; otherwise FFmpeg falls back to
+    dynamic normalization, which a short range cannot reproduce exactly."""
+    if not isinstance(report, dict) or report.get("method") != "two-pass-loudnorm":
+        return "not_applicable"
+    stats, target = report.get("pre_master") or {}, report.get("effective_target_lufs")
+    level, peak, spread = (stats.get(k) for k in ("integrated_lufs", "true_peak_dbtp", "loudness_range_lu"))
+    ceiling = report["settings"]["true_peak_tenths"] / 10 - HEADROOM_DB
+    if None in (level, peak, spread, target):
+        return "unknown"
+    return "linear" if spread <= LRA_TARGET and peak + (target - level) <= ceiling else "dynamic_fallback"
+
+
 def measure_render(path: Path, has_audio: bool, report: dict, ffmpeg=None) -> dict:
     """Measure decoded AAC, not predicted/filter-only levels."""
     if not has_audio:

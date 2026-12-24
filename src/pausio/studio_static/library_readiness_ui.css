@@ -27,3 +27,5 @@ button.library-readiness-issue:focus-visible { outline:2px solid var(--focus); o
 .library-readiness-label { font-weight:650; flex:1 1 140px; min-width:0; }
 .library-readiness-measured { font-size:12px; font-variant-numeric:tabular-nums; }
 .library-track button.is-readiness-target { border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--accent); color:var(--ink); }
+.library-readiness-range { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; font-size:12px; }
+.library-readiness-range .button { min-height:32px; padding:4px 10px; flex:0 0 auto; }

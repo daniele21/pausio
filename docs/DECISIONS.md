@@ -627,3 +627,46 @@ audio targets are stored tokens and hints only until SP-04 recipes consume
 them; nothing is applied implicitly (no auto loudness change, no density
 enforcement). Preview is the existing D2 dry run, extended with a text-free
 `style_changes` diff; no new MCP tool, one capability flag (`style_profiles`).
+
+## SP-05 visual QC: measure on the render, preflight the layout, sample a sheet
+
+**Context.** D3 readiness reported black frames as always unknown and had no
+layout check; reviewers had to scrub the whole preview. SP-05 asks for
+measured technical QC and a fast visual pass without a second renderer.
+
+**Decision.**
+- *Measure where the pixels are.* Black/frozen frames and long silences are
+  measured with FFmpeg `blackdetect`/`freezedetect`/`silencedetect` in one
+  decode pass of the just-encoded full preview/review, inside the render job,
+  and stored as a small sidecar keyed by tape digest and bound to the encoded
+  file signature and the threshold profile. Readiness only reads it for the
+  exact current render, so a readiness call never decodes and a stale render
+  can never feed it. Range renders and exports are never measured. A failed
+  signal pass leaves the render published and the check `unknown`.
+- *Intent comes from typed commands.* `dip_black` transitions and dark/static
+  full-screen scene templates define intentional windows; only measured time
+  outside them is an issue. Engineering vs editorial is decided by position:
+  black touching a cut or the output edge, or a freeze that ends at a cut/end
+  without starting at one, is an engineering error; the rest is an editorial
+  warning about source content.
+- *Layout is geometry, not timing.* Rectangles are derived from the typed
+  caption config, graphic, scene, PIP/B-roll fields and asset dimensions on the
+  1080×1920 libass canvas, with conservative text extents and an explicitly
+  assumed 9:16 safe-area profile; an overlap needs both time and rectangle
+  intersection. What Pausio cannot model (unknown templates, faces) is
+  `unknown`, never a pass.
+- *Contact sheet extends the frame tool.* `pausio_get_montage_frame` gains
+  `contact_sheet:true` (no new tool, still 47): ≤12 small thumbnails of the
+  current full preview, picked deterministically (hook, ending, longest
+  caption, flagged regions, around cuts) under the existing frame consent,
+  quota and Director budget, one unit per thumbnail.
+- *Range honesty.* Range results predict whether FFmpeg's loudnorm would run
+  linear or fall back to dynamic for the full-timeline plan and say when the
+  range loudness is approximate; latency is measured by
+  `scripts/benchmark_range_latency.py`, not asserted.
+
+**Trade-offs.** The signal pass adds ~10 % to a full preview (measured 0.6 s of
+6.1 s on a 60 s synthetic montage). Thresholds are defaults, not tuned on real
+footage; very short dips (<100 ms of near-black) are below the black threshold;
+text extents and the safe-area profile are estimates; face clearance stays
+unknown; a sidecar is integrity-bound to the file signature, not signed.

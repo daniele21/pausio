@@ -33,13 +33,17 @@ from .media_library import LibraryError, _id, _private_directory
 from .preview_window import plan_range, range_window
 from .project_commands import default_audio_mix
 
-RANGE_PROFILE = "range-preview-540x960-v1"   # same size/encoder as the full preview
+RANGE_PROFILE = "range-preview-540x960-v2"   # same size/encoder as the full preview; v2 adds loudnorm
 RANGE_SIZE = (540, 960)
 RANGE_KEEP = 6
 _NAME = re.compile(r"range-([0-9a-f]{64})\.(mp4|json)")
 _FIELDS = {"schema_version", "fingerprint", "tape", "revision", "start_ms", "duration_ms",
-           "profile", "ffmpeg", "audio_master", "loudness_measured", "pre_roll_ms", "post_roll_ms", "pieces"}
+           "profile", "ffmpeg", "audio_master", "loudness_measured", "pre_roll_ms", "post_roll_ms", "pieces",
+           "loudnorm"}
 _AUDIO = ("full_timeline_plan", "not_requested", "no_audio")
+# Predicted FFmpeg loudnorm mode of the full-timeline plan (audio_master.loudnorm_mode):
+# "dynamic_fallback" means the range's loudness only approximates the full render.
+_LOUDNORM = ("linear", "dynamic_fallback", "not_applicable", "unknown")
 
 
 def tape_digest(tape) -> str:
@@ -78,7 +82,7 @@ def _read(path: Path):
         ints = ("revision", "start_ms", "duration_ms", "pre_roll_ms", "post_roll_ms", "pieces")
         if (not isinstance(entry, dict) or set(entry) != _FIELDS or entry["schema_version"] != 1
                 or entry["profile"] != RANGE_PROFILE or entry["audio_master"] not in _AUDIO
-                or entry["loudness_measured"] is not False
+                or entry["loudness_measured"] is not False or entry["loudnorm"] not in _LOUDNORM
                 or any(type(entry[k]) is not int or entry[k] < 0 for k in ints)
                 or not all(isinstance(entry[k], str) for k in ("fingerprint", "tape", "ffmpeg"))
                 or path.name != f"range-{entry['fingerprint']}.json"
@@ -112,6 +116,7 @@ def public(entry, *, reused=False) -> dict:
             "end_ms": entry["start_ms"] + entry["duration_ms"], "revision": entry["revision"],
             "audio_master": entry["audio_master"], "loudness_measured": False,
             "pre_roll_ms": entry["pre_roll_ms"], "post_roll_ms": entry["post_roll_ms"],
+            "loudnorm": entry["loudnorm"], "loudness_approximate": entry["loudnorm"] in ("dynamic_fallback", "unknown"),
             "timebase": "edited_output", "reused": reused}
 
 
@@ -230,7 +235,9 @@ def run(studio, lib, body) -> dict:
         segments, inputs, options = studio._render_inputs(tape, paths)
         with tempfile.TemporaryDirectory(prefix=".range-", dir=folder) as tmp:
             staged = Path(tmp) / "range.mp4"
-            render(inputs[0][0], staged, segments, size=RANGE_SIZE, range_window=window, **options)
+            plan_audio = {}
+            render(inputs[0][0], staged, segments, size=RANGE_SIZE, range_window=window,
+                   range_audio=plan_audio, **options)
             info = probe(staged)
             if (abs(info.duration_ms - window[1]) > 100 or (info.width, info.height) != RANGE_SIZE
                     or info.has_audio != (has_audio or bool(tape.view.audio_clips))):
@@ -238,11 +245,13 @@ def run(studio, lib, body) -> dict:
             current = studio._tape(lib, session, variant)
             if studio.closed or tape_digest(current) != digest:
                 raise LibraryError("Il montaggio è cambiato; intervallo scartato.")
+            entry_audio = _audio_master(tape)
             entry = {"schema_version": 1, "fingerprint": fp, "tape": digest, "revision": tape.revision,
                      "start_ms": window[0], "duration_ms": window[1], "profile": RANGE_PROFILE,
                      "ffmpeg": ffmpeg, "audio_master": _audio_master(tape), "loudness_measured": False,
                      "pre_roll_ms": plan["pre_roll_ms"], "post_roll_ms": plan["post_roll_ms"],
-                     "pieces": len(plan["pieces"])}
+                     "pieces": len(plan["pieces"]),
+                     "loudnorm": plan_audio.get("loudnorm", "not_applicable") if entry_audio != "no_audio" else "not_applicable"}
             staged.chmod(0o600)
             _publish(folder, meta.name, json.dumps(entry, ensure_ascii=False).encode("utf-8"), Path(tmp))
             staged.replace(output)

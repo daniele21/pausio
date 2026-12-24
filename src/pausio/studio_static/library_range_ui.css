@@ -11,3 +11,4 @@
 .library-range-list { display:flex; flex-wrap:wrap; gap:6px; }
 .library-range-list:empty { display:none; }
 .library-range-list button[aria-pressed=true] { border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--accent); }
+.library-range-target { flex:1 1 100% !important; }

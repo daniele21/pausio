@@ -187,8 +187,12 @@ Before asking the creator to approve, call
 revision. Fix `error` issues first, review `warning` ranges, and treat every
 `unknown` as not verified: run `pausio_prepare_montage_preview` when the render
 is absent or stale, then read readiness again for measured loudness and true
-peak. Black frames and listening are never measured by Pausio; inspect frames
-and listen (with granted modalities) or hand those checks to the creator.
+peak, black/frozen frames and long silences (measured only on the current full
+preview). Layout overlaps/safe-area come from estimated geometry. Listening is
+never measured by Pausio. With frame consent,
+`pausio_get_montage_frame({scope,variant,revision,contact_sheet:true})` returns
+up to 12 thumbnails (hook, ending, longest caption, flagged issues, around each
+cut) for a first visual pass; listen or hand that check to the creator.
 `candidate_command` is only a hint; stage or apply your own validated batch.
 
 Caption grouping (SP-02): `caption_grouping.commands` in the same readiness
