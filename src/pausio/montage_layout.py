@@ -8,7 +8,8 @@ two elements are visible at the same time AND their rectangles intersect;
 timing alone never implies occlusion. Text extents are conservative
 estimates (allowlisted font width ratios, never font downloads or shaping);
 an element whose geometry Pausio cannot model is reported ``unknown``.
-Face clearance needs face geometry Pausio does not store: always ``unknown``.
+Face clearance (W2-C) uses an optional per-take local face track projected to
+output time (``face_layout``); without one it stays ``unknown``.
 
 The output contains element IDs and numbers only, never caption/graphic text.
 """
@@ -186,8 +187,10 @@ def _relation(a, b):
     return "overlap"
 
 
-def preflight(tape, dims=None):
-    """Layout issues (as montage_readiness._issue kwargs) and a summary."""
+def preflight(tape, dims=None, face=None):
+    """Layout issues (as montage_readiness._issue kwargs) and a summary.
+
+    ``face`` is an optional ``face_layout.project`` result (W2-C)."""
     rows, unknown = elements(tape, dims)
     issues = []
     rows.sort(key=lambda r: (r["start"], r["kind"], r["id"]))
@@ -227,6 +230,21 @@ def preflight(tape, dims=None):
     for row in unknown:
         issues.append(dict(code="layout_geometry_unknown", severity="unknown", start=row["start"], end=row["end"],
                            evidence="not_available", measured={"a_kind": row["kind"], "a_id": row["id"]}))
+    face_hits = []
+    if face is not None:
+        from . import face_layout
+        face_hits = face_layout.overlaps(rows, face, min_px=MIN_OVERLAP_PX, min_ratio=MIN_OVERLAP_RATIO,
+                                         min_ms=MIN_TIME_OVERLAP_MS)
+        for hit in face_hits[:face_layout.MAX_FACE_ISSUES]:
+            row = hit["row"]
+            issues.append(dict(
+                code="layout_face_overlap", severity="warning", start=hit["start"], end=hit["end"],
+                evidence="face_track",
+                measured={"a_kind": row["kind"], "a_id": row["id"], "b_kind": "face", "b_id": hit["region"],
+                          "overlap_px": hit["overlap_px"], "overlap_ratio": hit["overlap_ratio"],
+                          "face_samples": hit["face_samples"], "geometry": "estimated", "canvas": "1080x1920",
+                          "method": face["summary"]["method"]},
+                command=_fix(row), target=_target(row)))
     issues.sort(key=lambda r: (r["start"], r["code"], r["measured"]["a_id"]))
     omitted = max(0, len(issues) - MAX_LAYOUT_ISSUES)
     summary = {"status": "computed" if not unknown else "partial", "elements": len(rows),
@@ -236,7 +254,10 @@ def preflight(tape, dims=None):
                "safe_area": sum(r["code"] == "layout_safe_area" for r in issues),
                "omitted": omitted, "safe_area_profile": SAFE_AREA_PROFILE, "canvas": "1080x1920",
                "conservative_elements": sum(r["geometry"] == "conservative" for r in rows),
-               "face_clearance": "unknown"}
+               "face_clearance": "unknown", "face_overlaps": len(face_hits)}
+    if face is not None:
+        from . import face_layout
+        summary["face_clearance"] = face_layout.clearance(face, face_hits)
     return issues[:MAX_LAYOUT_ISSUES], summary
 
 

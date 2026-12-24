@@ -51,9 +51,9 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='vad-benchmark'?'Confronto VAD '+job.done+' / '+job.total:job.kind==='face-reframe'?'Analisi inquadratura locale…':job.kind==='pause-analysis'?'Analisi delle pause…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='range'?(data.project?.audio_master?.enabled?'Analisi audio del montaggio e render dell’intervallo…':'Render dell’intervallo dagli originali…'):job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
+      report(['proxy','audio-qc','transcript','face-track','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','face-track':'Rilevamento volto locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='vad-benchmark'?'Confronto VAD '+job.done+' / '+job.total:job.kind==='face-reframe'?'Analisi inquadratura locale…':job.kind==='pause-analysis'?'Analisi delle pause…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='range'?(data.project?.audio_master?.enabled?'Analisi audio del montaggio e render dell’intervallo…':'Render dell’intervallo dagli originali…'):job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
-      if (['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
+      if (['proxy','audio-qc','transcript','face-track','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
       $('library-progress').hidden=true;
       if (job.status==='error' && lastJob!==job.status) report(job.error||'Elaborazione non riuscita.',true);
@@ -91,6 +91,7 @@
   const contactUI = createLibraryContactUI({element,button,post,scope,time,player:assembly});
   const recipeUI = createLibraryRecipeUI({element,button,post,scope,perform,report,seconds});
   const commandEditorUI = createLibraryCommandEditorUI({element,button,report,perform,post,scope,seconds});
+  const faceUI = createLibraryFaceUI({element,button,post,scope,perform,report,command,player:assembly});
   const evidenceUI = createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time,seconds,locked,monitor:()=>chosen?{asset_id:chosen.asset_id,start_ms:Math.round(Number($('clip-start').value)*1000),end_ms:Math.round(Number($('clip-end').value)*1000)}:null});
   function chooseTake(take, proxy=null, seek=null) {
     const changed = chosen?.asset_id!==take.asset_id || playerProxy!==proxy;
@@ -426,7 +427,7 @@
     const b=data.batch;
     $('batch-panel').hidden=!b||(b.status==='done'&&!$('library-advanced').open);
     if(!b)return;
-    const names={proxy:'Proxy','audio-qc':'Analisi audio',transcript:'Trascrizione'};
+    const names={proxy:'Proxy','audio-qc':'Analisi audio',transcript:'Trascrizione','face-track':'Rilevamento volto'};
     const states={running:'in corso',done:'completata',cancelled:'fermata',interrupted:'interrotta',partial:'parziale'};
     const running=b.status==='running', local=data.job.id===b.id;
     $('batch-summary').textContent=[names[b.kind],running&&stopping===b.id?'arresto richiesto':states[b.status],
@@ -467,6 +468,7 @@
     compareUI.draw(p,busy,session+':'+variant);
     styleUI.draw(p,busy,session+':'+variant);
     contactUI.draw(p,busy,session+':'+variant);
+    faceUI.draw(data,busy);
     recipeUI.draw(p,data.composition_assets,busy);
     commandEditorUI.draw(p,data.takes,data.composition_assets,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;

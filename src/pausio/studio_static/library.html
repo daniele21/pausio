@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
-  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css"><link rel="stylesheet" href="/library_range_ui.css"><link rel="stylesheet" href="/library_compare_ui.css"><link rel="stylesheet" href="/library_contact_ui.css"><link rel="stylesheet" href="/library_command_editor_ui.css"><link rel="stylesheet" href="/library_caption_group_ui.css"><link rel="stylesheet" href="/library_style_ui.css"><link rel="stylesheet" href="/library_recipe_ui.css">
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css"><link rel="stylesheet" href="/library_range_ui.css"><link rel="stylesheet" href="/library_compare_ui.css"><link rel="stylesheet" href="/library_contact_ui.css"><link rel="stylesheet" href="/library_command_editor_ui.css"><link rel="stylesheet" href="/library_caption_group_ui.css"><link rel="stylesheet" href="/library_style_ui.css"><link rel="stylesheet" href="/library_recipe_ui.css"><link rel="stylesheet" href="/library_face_ui.css">
   <script defer src="/library_audio_ui.js"></script>
   <script defer src="/library_evidence_ui.js"></script>
   <script defer src="/library_caption_group_ui.js"></script>
@@ -18,6 +18,7 @@
   <script defer src="/library_contact_ui.js"></script>
   <script defer src="/library_recipe_ui.js"></script>
   <script defer src="/library_command_editor_ui.js"></script>
+  <script defer src="/library_face_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
 <body class="library-page">
@@ -99,6 +100,7 @@
         <div class="library-section-head"><h2 id="takes-title">Registrazioni</h2><label class="button button-primary library-upload-label" for="take-upload">+ Importa video</label><input id="take-upload" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm" multiple class="library-file-input"></div>
         <p id="take-summary" class="muted"></p>
         <details id="proxy-settings" class="library-options"><summary>Qualità e spazio</summary><div class="library-proxy-controls"><label for="proxy-profile">Qualità di visione</label><select id="proxy-profile"><option value="360p">360p · leggero</option><option value="720p">720p · dettaglio</option></select><button id="prepare-all" class="button button-outline">Prepara mancanti</button></div><button id="clear-cache" class="button button-outline">Gestisci cache proxy</button></details>
+        <details id="face-options" class="library-options"><summary>Volto e inquadratura</summary><div id="face-panel"></div></details>
         <div id="take-list" class="library-take-list"></div>
       </section>
       <section class="library-panel library-monitor" aria-labelledby="monitor-title">

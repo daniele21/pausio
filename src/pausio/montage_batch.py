@@ -276,13 +276,23 @@ def style_changes(base, candidate, *, duration_ms):
                    emphasis_counts=[len(c.get("emphasis") or ()) for c in cues])
 
 
-def plan_recipe(raw, base, assets):
-    """SP-04: expand a scene recipe request into existing typed commands (read-only)."""
+def plan_recipe(raw, base, assets, face=None):
+    """SP-04: expand a scene recipe request into existing typed commands (read-only).
+
+    ``face``: optional ``face_layout.recipe_facts`` (W2-C) so cards avoid the face."""
     from .scene_recipes import RecipeError, context, expand
     try:
-        return expand(raw, context(base, assets=assets))
+        return expand(raw, context(base, assets=assets, face=face))
     except RecipeError as exc:
         raise LibraryError(str(exc)) from exc
+
+
+def recipe_face(lib, session, tape):
+    """Face facts for recipes from cached local face tracks (never runs detection)."""
+    from . import face_layout
+    if not tape.view.clips:
+        return None
+    return face_layout.recipe_facts(face_layout.project(tape, face_layout.load_tracks(lib, session, tape)))
 
 
 def request_commands(body, keys):

@@ -45,6 +45,7 @@ function createLibraryReadinessUI({element,button,post,scope,time,play,openRange
     layout_occluded:['Elemento coperto','Un elemento è disegnato sotto un altro nello stesso momento e può sparire: spostalo o ritardalo.'],
     layout_safe_area:['Fuori area sicura social','Entra in una zona dell’interfaccia 9:16 (profilo Pausio, da verificare sul telefono): avvicinalo al centro.'],
     layout_geometry_unknown:['Geometria non calcolabile','Pausio non sa misurare questo elemento: controlla il fotogramma nell’anteprima.'],
+    layout_face_overlap:['Copre il volto','Secondo la traccia volto locale l’elemento copre il viso (o bocca e mento): spostalo sopra il volto o sotto il mento. Per i sottotitoli prova la posizione suggerita.'],
     listening_not_performed:['Ascolto non verificato','Pausio non giudica comprensibilità o difetti audio: ascolta l’anteprima.'],
     final_approval_pending:['Conferma finale da fare','Conferma ed export restano manuali nello Studio.'],
     speech_word_clipped:['Parola tagliata','Il taglio cade dentro una parola con tempi verificati: sposta il bordo della clip a fine parola e ascolta.'],
@@ -60,10 +61,10 @@ function createLibraryReadinessUI({element,button,post,scope,time,play,openRange
     not_measured:'non misurato da Pausio',caption_word_timing:'tempi parola dei sottotitoli',
     asr_transcript:'trascrizione locale',vad:'rilevamento silenzi (solo indizio)',none:'nessun tempo parola',
     not_authorized:'accesso al testo non concesso',
-    signal_measured:'misura segnale sull’anteprima',layout_geometry:'geometria del layout'};
+    signal_measured:'misura segnale sull’anteprima',layout_geometry:'geometria del layout',face_track:'traccia volto locale (stima)'};
   const KIND={caption:'sottotitolo',graphic:'grafica',scene_card:'scheda scena',scene_fullscreen:'scena a schermo intero',
-    scene_split:'scena divisa',pip_image:'immagine PIP',pip_video:'video PIP',broll_fullscreen:'B-roll a schermo intero',safe_area:'area sicura',scene:'scena'};
-  const ZONE={safe_top:'in alto',safe_bottom:'in basso',safe_right_rail:'colonna pulsanti a destra',safe_left:'bordo sinistro'};
+    scene_split:'scena divisa',face:'volto',pip_image:'immagine PIP',pip_video:'video PIP',broll_fullscreen:'B-roll a schermo intero',safe_area:'area sicura',scene:'scena'};
+  const ZONE={mouth_chin:'bocca e mento',face:'viso',safe_top:'in alto',safe_bottom:'in basso',safe_right_rail:'colonna pulsanti a destra',safe_left:'bordo sinistro'};
   const num=(v,d=1)=>(v<0?'−':'')+Math.abs(v).toFixed(d).replace('.',',');
   const sec=ms=>num(ms/1000,2)+' s';
   // Readable measured values; IDs (random caption/clip IDs) are omitted on purpose.
@@ -86,6 +87,7 @@ function createLibraryReadinessUI({element,button,post,scope,time,play,openRange
     untimed_spans:['tratti senza tempi',v=>String(v)],edges:['tagli',v=>String(v)],
     class:['tipo',v=>v==='engineering'?'difetto tecnico':'scelta editoriale'],at_join:['su un taglio',v=>v?'sì':'no'],
     a_kind:['elemento',v=>KIND[v]||String(v)],b_kind:['con',v=>KIND[v]||String(v)],b_id:['zona',v=>ZONE[v]||null],
+    face_samples:['campioni volto',v=>String(v)],
     overlap_px:['sovrapposizione',v=>v.join('×')+' px'],geometry:['geometria',v=>({estimated:'stimata',conservative:'prudente',exact:'esatta',asset_dimensions:'da file',template:'modello',full_frame:'schermo intero'})[v]||String(v)]};
   let key='', project=null, report=null, requested=false, inflight=false, seq=0, highlight=null, lastSig='';
 

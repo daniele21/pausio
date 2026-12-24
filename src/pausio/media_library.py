@@ -289,7 +289,7 @@ class MediaLibrary:
                 staged.unlink(missing_ok=True)
 
     def _derived_path(self, asset_id: str, kind: str, cache_key: str) -> Path:
-        suffix = {"proxy": ".mp4", "transcript": ".json", "audio-qc": ".json"}.get(kind)
+        suffix = {"proxy": ".mp4", "transcript": ".json", "audio-qc": ".json", "face-track": ".json"}.get(kind)
         if suffix is None:
             raise LibraryError("Unknown derived asset type.")
         return self.cache / f"{_digest(asset_id)}-{_digest(cache_key)}{suffix}"
@@ -466,6 +466,77 @@ class MediaLibrary:
                 return {"asset_id": asset_id, "cache_key": key, "reused": False, "metadata": metadata}
             finally:
                 staged.unlink(missing_ok=True)
+
+    def prepare_face_track(self, session_id: str, asset_id: str) -> dict:
+        """W2-C optional local face boxes over source time (no images, no identity)."""
+        from pausio import face_track
+        with self._write():
+            row = self._asset(session_id, asset_id)
+            source = self._verify(self._original_path(row), row["size_bytes"], asset_id)
+            meta = json.loads(row["metadata"])
+            if meta["duration_ms"] > face_track.MAX_DURATION_MS:
+                raise LibraryError("Rilevamento volto: durata massima 30 minuti.")
+            try:
+                detector, detector_id = face_track.opencv_detector()
+            except face_track.FaceTrackUnavailable as exc:
+                raise LibraryError(str(exc)) from None
+            settings = {"version": face_track.VERSION, "kind": "face-track", "method": face_track.METHOD,
+                        "detector": detector_id, "encoder": ffmpeg_identity(),
+                        "interval_ms": face_track.sample_interval(meta["duration_ms"])}
+            key = _key(settings)
+            target = self._derived_path(asset_id, "face-track", key)
+            existing = self.db.execute("SELECT * FROM derived WHERE asset_id=? AND kind='face-track' AND cache_key=?",
+                                       (asset_id, key)).fetchone()
+            if existing is not None:
+                try:
+                    self._verify(target, existing["size_bytes"], existing["sha256"])
+                    return {"asset_id": asset_id, "cache_key": key, "reused": True,
+                            "metadata": json.loads(existing["metadata"])}
+                except LibraryError:
+                    pass
+            if target.is_symlink():
+                raise LibraryError("Destinazione analisi non sicura.")
+            self._purge_staging(self.cache)
+            self._space(face_track.MAX_TRACK_BYTES)
+            width = meta.get("display_width") or meta.get("width")
+            height = meta.get("display_height") or meta.get("height")
+            try:
+                doc = face_track.detect_track(source, duration_ms=meta["duration_ms"], display_w=width,
+                                              display_h=height, library_input=True, detector=detector,
+                                              detector_id=detector_id)
+            except face_track.FaceTrackUnavailable as exc:
+                raise LibraryError(str(exc)) from None
+            raw = json.dumps(doc, allow_nan=False, separators=(",", ":")).encode()
+            if len(raw) > face_track.MAX_TRACK_BYTES:
+                raise LibraryError("Traccia volto oltre il limite.")
+            self._verify(source, row["size_bytes"], asset_id)
+            fd, name = tempfile.mkstemp(prefix=".stage-", suffix=".json", dir=self.cache)
+            staged = Path(name)
+            try:
+                with os.fdopen(fd, "wb") as file:
+                    file.write(raw)
+                    file.flush()
+                    os.fsync(file.fileno())
+                # Listing metadata: settings + coverage summary only (never per-sample boxes).
+                metadata = {**settings, "sample_interval_ms": doc["sample_interval_ms"], "summary": doc["summary"]}
+                staged.replace(target)
+                _sync_directory(self.cache)
+                self.db.execute("INSERT OR REPLACE INTO derived VALUES(?,?,?,?,?,?)",
+                                (asset_id, "face-track", key, len(raw), hashlib.sha256(raw).hexdigest(),
+                                 json.dumps(metadata)))
+                return {"asset_id": asset_id, "cache_key": key, "reused": False, "metadata": metadata}
+            finally:
+                staged.unlink(missing_ok=True)
+
+    def face_track(self, session_id: str, asset_id: str, cache_key: str) -> dict:
+        from pausio import face_track
+        path = self.derived_path(session_id, asset_id, "face-track", cache_key)
+        if path.stat().st_size > face_track.MAX_TRACK_BYTES:
+            raise LibraryError("Traccia volto oltre il limite.")
+        try:
+            return face_track.validate_track(json.loads(path.read_text(encoding="utf-8")))
+        except ValueError as exc:
+            raise LibraryError(str(exc)) from None
 
     def audio_qc(self, session_id: str, asset_id: str, cache_key: str) -> dict:
         path = self.derived_path(session_id, asset_id, "audio-qc", cache_key)

@@ -12,7 +12,10 @@ Geometry first: single-line text fit at the real font size (calibrated
 libass estimate, ``text_fit``), the style profile's safe area, caption
 clearance from the active caption config (cue timing only, never text),
 missing-media fallback, scene overlap, dwell and a motion cap. Facts that
-cannot be computed are ``unknown`` (face position: there is no face data).
+cannot be computed are ``unknown``. W2-C: with an optional local face track
+(``face_layout.recipe_facts``) cards move above/below the speaker's face when
+their anchor would cover it and the report states the face status; without
+one the face is ``unknown`` exactly as before.
 
 Pure and deterministic: same request + same project facts -> same commands
 and IDs. No FFmpeg, I/O, network, model or arbitrary text/paths/URLs.
@@ -151,7 +154,8 @@ def catalog() -> dict:
                   "is used (never labelled or styled as a screenshot)",
                   "one line per card; text is shrunk to >= 40 px, then reported as overflow",
                   "graphic cards cannot span a cut (they are anchored to one clip)",
-                  "captions: 2 lines assumed at the active caption position; face position unknown"],
+                  "captions: 2 lines assumed at the active caption position; face position unknown "
+                  "unless a local face track exists (then cards avoid the face)"],
     }
 
 
@@ -221,7 +225,7 @@ def validate_request(raw: Any) -> dict:
 
 # ------------------------------------------------------------------ context
 
-def context(tape, *, assets: list[dict] | None = None) -> dict:
+def context(tape, *, assets: list[dict] | None = None, face: dict | None = None) -> dict:
     """Project facts a recipe needs (timing and geometry only, no caption text)."""
     from pausio.project_commands import multi_output_captions, multi_output_clips, multi_output_graphics
     clips = multi_output_clips(tape)
@@ -247,6 +251,7 @@ def context(tape, *, assets: list[dict] | None = None) -> dict:
         "assets": {a["sha256"]: {"filename": a["filename"], "role": a.get("role"),
                                  "width": a.get("width"), "height": a.get("height")}
                    for a in (assets or []) if isinstance(a, dict) and isinstance(a.get("sha256"), str)},
+        "face": face or {"status": "unknown", "reason": "no_face_data", "samples": []},
     }
 
 
@@ -269,6 +274,15 @@ class _Plan:
         self.fit: list[dict] = []
         self.boxes: list[tuple[int, dict, str]] = []  # (command index, box px, "card"|"image"|"scene_text")
         self.image_box: dict | None = None
+
+    def face_samples(self) -> list:
+        face = self.ctx.get("face") or {}
+        return [r for r in face.get("samples", ()) if r[0] < self.end and r[1] > self.start]
+
+    def face_hits(self, box: dict) -> int:
+        """Face-visible samples in the beat window whose face region the box crosses."""
+        x0, y0, x1, y1 = box["x"], box["y"], box["x"] + box["w"], box["y"] + box["h"]
+        return sum(1 for _, _, f, _ in self.face_samples() if x0 < f[2] and f[0] < x1 and y0 < f[3] and f[1] < y1)
 
     def issue(self, code: str, severity: str, message: str, index: int | None = None) -> None:
         self.issues.append({"code": code, "severity": severity, "message": message,
@@ -346,6 +360,18 @@ class _Plan:
         y = max(8, min(62, max(y_pct, int(min_y + .999))))
         if y != y_pct:
             self.fallbacks.append("moved_inside_top_safe_area")
+        if fit["width_px"] is not None and self.face_samples():
+            # W2-C: keep the card off the face: first upward (toward the safe top), then downward.
+            def card(at):
+                return {"x": round(W * anchor_x / 100 - width / 2), "y": round(H * at / 100 - height / 2),
+                        "w": width, "h": height}
+            if self.face_hits(card(y)):
+                lowest = max(8, int(min_y + .999))
+                options = list(range(y - 1, lowest - 1, -1)) + list(range(y + 1, 63))
+                clear = next((v for v in options if not self.face_hits(card(v))), None)
+                if clear is not None:
+                    y = clear
+                    self.fallbacks.append("anchor_adjusted_to_face")
         record = {"command_index": index, "field": "text", "font_family": family, "status": fit["status"],
                   "font_size": size, "width_px": fit["width_px"], "max_width_px": fit["max_width_px"]}
         self.fit.append(record)
@@ -588,10 +614,27 @@ def _geometry(plan: _Plan) -> dict:
                    "momento o accorcia il testo.")
     return {"canvas_px": {"w": W, "h": H}, "safe_area_px": plan.safe,
             "safe_area_source": "style_profile" if plan.tokens else "default",
-            "captions": captions, "face": {"status": "unknown", "reason": "no_face_data"},
+            "captions": captions, "face": _face(plan),
             "text_fit": plan.fit, "motion_overlaps": len(motion), "density": density,
             "timing": {"entrance_ms": entrance, "hold_ms": max(0, hold), "exit_ms": exit_,
                        "dwell_needed_ms": dwell_needed}}
+
+
+def _face(plan: _Plan) -> dict:
+    """Face status for the beat window and recipe boxes over the face (W2-C)."""
+    face = plan.ctx.get("face") or {"status": "unknown", "reason": "no_face_data", "samples": []}
+    if face["status"] == "unknown":
+        return {"status": "unknown", "reason": face.get("reason") or "no_face_data"}
+    samples = plan.face_samples()
+    hits = []
+    for index, box, kind in plan.boxes:
+        if kind != "scene_text" and plan.face_hits(box):
+            hits.append(index)
+            plan.issue("face_overlap", "warning", "L'elemento copre il volto dello speaker in questo intervallo "
+                       "(traccia volto locale): spostalo o accorcialo.", index)
+    return {"status": "no_face_visible" if not samples else "checked", "data": face["status"],
+            "face_samples_in_window": len(samples), "overlapping_command_indexes": sorted(set(hits)),
+            "basis": "local_face_track"}
 
 
 def expand(raw: Any, ctx: dict) -> dict:

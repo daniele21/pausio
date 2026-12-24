@@ -453,7 +453,8 @@ class MontageAccess:
             if commands is None:
                 from . import composition_assets
                 granted = [a for a in composition_assets.catalog(lib, access.session) if a["sha256"] in access.composition]
-                recipe = montage_batch.plan_recipe(args["recipe"], base, granted)
+                recipe = montage_batch.plan_recipe(args["recipe"], base, granted,
+                                                   face=montage_batch.recipe_face(lib, access.session, base))
                 commands = recipe["commands"]
             if commands:
                 candidate, errors, collection = montage_batch.validate_batch(

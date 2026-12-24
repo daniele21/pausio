@@ -661,7 +661,7 @@ class SessionStudio:
                 for asset in assets:
                     lib._asset(body["session"], asset)
                 total = len(assets)
-            elif kind in {"audio-qc", "transcript"}:
+            elif kind in {"audio-qc", "transcript", "face-track"}:
                 self._keys(body, ("kind", "session", "assets", "model", "language") if kind == "transcript" else
                            ("kind", "session", "assets"))
                 self._assets(lib, body["session"], body["assets"])
@@ -745,7 +745,7 @@ class SessionStudio:
             self.job = {"status": "running", "kind": kind, "done": 0, "total": total, "error": None, "results": [], "failed": 0, "session": body["session"]}
             if kind == "range":
                 self.job["window"] = {"start_ms": body["start_ms"], "duration_ms": body["duration_ms"]}
-            if kind in ("proxy", "audio-qc", "transcript"):
+            if kind in ("proxy", "audio-qc", "transcript", "face-track"):
                 guard = batches.lease(lib, body["session"])
                 try:
                     guard.__enter__()
@@ -778,6 +778,8 @@ class SessionStudio:
                             result = lib.prepare_proxy(session, asset, body["profile"])
                         elif kind == "audio-qc":
                             result = lib.prepare_audio_qc(session, asset)
+                        elif kind == "face-track":
+                            result = lib.prepare_face_track(session, asset)
                         else:
                             result = lib.prepare_transcript(session, asset, model=body["model"], language=body["language"])
                         item = {"asset_id":asset, "cache_key":result["cache_key"], "status":"done"}

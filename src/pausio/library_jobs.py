@@ -37,7 +37,7 @@ def read(lib, session):
     if row is None:
         return None
     record = json.loads(row[0])
-    if record["request"]["session"] != session or record["request"]["kind"] not in ("proxy","audio-qc","transcript"):
+    if record["request"]["session"] != session or record["request"]["kind"] not in ("proxy","audio-qc","transcript","face-track"):
         raise LibraryError("Coda non valida.")
     return record
 

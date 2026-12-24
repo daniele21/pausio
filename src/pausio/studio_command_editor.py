@@ -77,7 +77,8 @@ def dry_run(studio, body):
         access = HumanAccess(lib, body["session"])
         recipe = None
         if commands is None:
-            recipe = montage_batch.plan_recipe(body["recipe"], base, composition_assets.catalog(lib, body["session"]))
+            recipe = montage_batch.plan_recipe(body["recipe"], base, composition_assets.catalog(lib, body["session"]),
+                                               face=montage_batch.recipe_face(lib, body["session"], base))
             commands = recipe["commands"]
         if commands:
             candidate, errors, collection = montage_batch.validate_batch(

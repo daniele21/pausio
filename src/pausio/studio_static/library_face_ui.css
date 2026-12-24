@@ -1,0 +1,18 @@
+/* W2-C face track + overlay (library_face_ui.js). */
+#face-options { width:100%; min-width:0; overflow-wrap:anywhere; }
+#face-panel { display:grid; gap:8px; min-width:0; }
+.library-face-takes { list-style:none; margin:0; padding:0; display:grid; gap:4px; min-width:0; }
+.library-face-takes li { display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-width:0; font-size:13px; }
+.library-face-takes:empty { display:none; }
+.library-face-status { margin:0 !important; font-size:13px; min-width:0; }
+.library-face-status:empty { display:none; }
+.library-face-status.is-error { color:var(--danger); }
+.library-face-suggestion { display:grid; gap:6px; min-width:0; }
+.library-face-suggestion p { margin:0; font-size:13px; }
+.library-face-stage { position:relative; width:fit-content; max-width:100%; min-width:0; }
+.library-face-stage > video { display:block; max-width:100%; }
+.library-face-layer { position:absolute; inset:0; pointer-events:none; }
+.library-face-layer[hidden] { display:none; }
+.library-face-box { position:absolute; border:2px dashed #FFD84D; border-radius:6px; box-sizing:border-box; }
+.library-face-box[hidden] { display:none; }
+.library-face-mouth { border-style:solid; border-color:#FF6B6B; background:rgba(255,107,107,.18); }

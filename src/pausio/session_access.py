@@ -118,7 +118,7 @@ class SessionAccess:
                 takes = [{"asset_id": t["asset_id"], "duration_ms": t["metadata"]["duration_ms"],
                           "has_audio": t["metadata"]["has_audio"],
                           "ready": sorted({d["kind"] for d in t["derived"] if d["present"]
-                                           and d["kind"] in ("proxy", "audio-qc", "transcript")}),
+                                           and d["kind"] in ("proxy", "audio-qc", "transcript", "face-track")}),
                           **({"transcript_caches": [d["cache_key"] for d in t["derived"]
                               if d["present"] and d["kind"] == "transcript"]} if self.text else {})}
                          for t in lib.list_media(self.session) if t["asset_id"] in self.assets]
@@ -134,7 +134,14 @@ class SessionAccess:
                 raise LibraryError("Testo non autorizzato.")
             take = studio.evidence({"session": self.session, "assets": [args["asset_id"]],
                                     "include_transcripts": text})["takes"][0]
-            return {k: take[k] for k in ("asset_id", "duration_ms", "has_audio", "audio_qc", "transcript")}
+            result = {k: take[k] for k in ("asset_id", "duration_ms", "has_audio", "audio_qc", "transcript")}
+            # W2-C: coverage-only face-track summary; per-sample boxes never leave Studio here.
+            from .face_track import public_summary
+            with studio.library() as lib:
+                rows = [d for t in lib.list_media(self.session) if t["asset_id"] == args["asset_id"]
+                        for d in t["derived"] if d["kind"] == "face-track" and d["present"]]
+            result["face_track"] = public_summary(None, rows[0]["metadata"]) if rows else None
+            return result
         if not self.prepare:
             raise LibraryError("Preparazione non autorizzata.")
         if op in ("pausio_prepare_takes","pausio_prepare_take_proxies","pausio_prepare_take_transcripts"):
@@ -147,7 +154,7 @@ class SessionAccess:
             else:
                 studio._keys(args, ("scope", "assets", "model", "language"))
                 kind = "transcript"
-            if kind not in ("proxy", "audio-qc", "transcript") or not isinstance(args["assets"], list):
+            if kind not in ("proxy", "audio-qc", "transcript", "face-track") or not isinstance(args["assets"], list):
                 raise LibraryError("Preparazione non valida.")
             for asset in args["assets"]:
                 self.check(asset)

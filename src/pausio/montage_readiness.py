@@ -70,6 +70,8 @@ ISSUE_CODES = frozenset({
     # SP-05: measured signal QC of the current full render and layout preflight.
     "black_frames", "frozen_frames", "audio_silence_long",
     "layout_overlap", "layout_occluded", "layout_safe_area", "layout_geometry_unknown",
+    # W2-C: caption/graphic/PIP over the speaker's face (optional local face track).
+    "layout_face_overlap",
 })
 
 _SUGGESTIONS = {
@@ -85,6 +87,9 @@ _SUGGESTIONS = {
     "layout_safe_area": "Element enters an assumed 9:16 platform UI zone (Pausio profile, verify on a phone). "
                         "Move it toward the centre.",
     "layout_geometry_unknown": "Pausio cannot model this element's geometry; inspect the frame in the preview.",
+    "layout_face_overlap": "Element covers the speaker's face (mouth/chin when b_id is mouth_chin) per the local "
+                           "face track. Move it above the face or below the chin; for captions dry-run "
+                           "measurements.face.caption_placement.candidate_command.",
 }
 
 
@@ -188,8 +193,11 @@ def _job(studio, session, variant):
 
 # -------------------------------------------------------------------- assess
 
-def assess(tape, *, sources, render, job=None, speech=None, limits=None):
+def assess(tape, *, sources, render, job=None, speech=None, limits=None, face=None, face_regions=False):
     """Pure assessment of one tape plus gathered evidence. Returns no text.
+
+    ``face`` is an optional ``face_layout.project`` result (W2-C); output-time
+    face regions are included only when ``face_regions`` (frame consent).
 
     ``speech`` is an optional ``speech_integrity.analyze`` report; when given
     it adds per-edge speech issues and is returned as ``speech_integrity``."""
@@ -266,7 +274,7 @@ def assess(tape, *, sources, render, job=None, speech=None, limits=None):
                        suggestion=("Black/frozen frames are measured on a current full preview only. "
                                    + ("This render has no signal measurement: render the preview again."
                                       if current else "Run pausio_prepare_montage_preview for this revision."))))
-        layout_rows, layout_summary = montage_layout.preflight(tape, sources.get("dims"))
+        layout_rows, layout_summary = montage_layout.preflight(tape, sources.get("dims"), face)
         for row in layout_rows:
             add(_issue(suggestion=_SUGGESTIONS[row["code"]], **row))
         add(_issue("listening_not_performed", "unknown", start=0, end=duration, evidence="not_measured",
@@ -288,6 +296,16 @@ def assess(tape, *, sources, render, job=None, speech=None, limits=None):
     measurements["silence"] = signal_summary["silence"] if signal_summary else dict(unknown)
     measurements["signal_thresholds"] = dict(signal_qc.THRESHOLDS)
     measurements["layout"] = layout_summary
+    face_report = None
+    if clips:
+        from . import face_layout
+        projection = face if face is not None else {"samples": [], "summary": {
+            "status": "unknown", "reason": "no_face_track", "method": None, "track_version": None,
+            "hint": "Optional local face track: pausio_prepare_takes {kind:'face-track'} (Studio: Rileva volto)."}}
+        face_report = face_layout.report(tape, projection, layout_summary["face_clearance"],
+                                         layout_summary["face_overlaps"],
+                                         include_regions=face_regions and face is not None)
+    measurements["face"] = face_report
     return {
         "schema_version": READINESS_VERSION, "revision": tape.revision, "timebase": "edited_output",
         "duration_ms": duration, "approved": tape.view.approved,
@@ -546,11 +564,17 @@ def _render(tape, render, job, duration, has_clips, add):
 
 # ----------------------------------------------------------------- services
 
-def collect(studio, lib, session, variant, tape, *, text, limits=None):
+def collect(studio, lib, session, variant, tape, *, text, limits=None, face_regions=True):
+    from . import face_layout
+    face = None
+    if tape.view.clips:
+        projection = face_layout.project(tape, face_layout.load_tracks(lib, session, tape))
+        face = projection if projection["summary"]["status"] != "unknown" else None
     return assess(tape, sources=source_status(lib, session, tape),
                   render=render_status(studio, lib, session, variant, tape),
                   job=_job(studio, session, variant),
-                  speech=speech_integrity.collect(lib, session, tape, text=text), limits=limits)
+                  speech=speech_integrity.collect(lib, session, tape, text=text), limits=limits,
+                  face=face, face_regions=face_regions)
 
 
 def _limits(studio, body, keys):
@@ -583,5 +607,7 @@ def for_mcp(montage, access, studio, args):
     with studio.library() as lib:
         tape = montage.bound(access, studio, lib, args)
         montage.revision(tape, args)
-        return {**collect(studio, lib, access.session, access.variant, tape, text=access.text, limits=limits),
-                "variant": access.variant}
+        # W2-C: face boxes are derived from pixels: regions only under frame consent.
+        regions = montage.share_state(tape, access)["frames"]
+        return {**collect(studio, lib, access.session, access.variant, tape, text=access.text, limits=limits,
+                          face_regions=regions), "variant": access.variant}
