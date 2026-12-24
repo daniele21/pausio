@@ -21,6 +21,7 @@ from .captions import (CAPTION_BEHAVIORS, CAPTION_CONFIG_RANGES, CAPTION_FONTS, 
                        EMPHASIS_READABLE_MAX, MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS,
                        MAX_EMPHASIS_PER_CUE, MIN_CAPTION_PART_MS)
 from . import style_profiles
+from . import safe_areas
 from .graphic_overlays import ANIMATIONS, KINDS, MAX_GRAPHICS
 from .image_overlays import MAX_IMAGE_OVERLAYS
 from .montage_access import MAX_BATCH_BYTES, MAX_BATCH_EDITS, MONTAGE_EDIT_TYPES
@@ -151,6 +152,15 @@ _STYLE_APPLY = _obj(
     {"graphics_mapping": {"type": "integer", "enum": [1, 2], "default": style_profiles.GRAPHICS_MAPPING,
                           "description": "Token->renderer mapping: 2 (default) also renders easing, corner radius, "
                                          "spacing and the accent (scene accent 'profile'); 1 = SP-03 look"}})
+_DELIVERY_TARGET = _obj(
+    {"profile_id": {"type": "string", "enum": list(dict.fromkeys(safe_areas.PROFILE_IDS)),
+                    "x-profiles": {f"{p['profile_id']}@{p['version']}": {
+                        k: p[k] for k in ("label", "basis", "verified", "edges_px", "rails",
+                                          "safe_rect")} for p in safe_areas.catalog()["profiles"]},
+                    "description": "x-profiles: zones in px on 1080x1920 (edges_px = full-length bands, rails = "
+                                   "partial zones), basis/verified provenance per profile@version"},
+     "version": {"type": "integer", "minimum": 1, "maximum": max(v for _, v in safe_areas.PROFILES),
+                 "x-unit": "profile version"}})
 _EFFECT_ROW = _obj(
     {"id": _ID, "segment_id": {**_ID, "description": "clip_id the effect is anchored to"},
      "start_ms": _ms("source"), "end_ms": _ms("source"),
@@ -370,13 +380,23 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                       f"caption text contrast >= {style_profiles.TEXT_CONTRAST_MIN}:1 and key-term "
                                       f"accent >= {style_profiles.ACCENT_CONTRAST_MIN}:1 against outline/box",
                                       "fonts only from the allowlist; no paths, URLs, HTML, SVG or ASS"],
-                              notes="Stored with the server-resolved tokens (replay never depends on later built-in "
-                                    "changes). Sets caption_config to a custom config (profile type, palette, size, "
-                                    "treatment, key-term colour) and the card font/backdrop/fade timing the renderer "
-                                    "uses for every graphic; later caption.style/configure/sources.set win. Works "
-                                    "without captions or graphics (tokens apply when they are added). Validate first: "
-                                    "the dry-run report's style_changes lists every changed field. Undo restores the "
-                                    "previous style. Writes no text, so no text consent is needed."),
+                              notes="Stores the server-resolved tokens (replay-stable). Sets a custom caption_config "
+                                    "(profile type, palette, size, treatment, key-term colour) and the card font/"
+                                    "backdrop/fade timing of every graphic; later caption.style/configure/sources.set "
+                                    "win. Tokens also apply to captions/graphics added later. Dry-run style_changes "
+                                    "lists every changed field (plus caption_safe_area with a delivery target). Undo "
+                                    "restores the previous style. Writes no text (no text consent)."),
+    "delivery.target.set": _d("none", _DELIVERY_TARGET, {"profile_id": "multi_platform_prudent", "version": 1},
+                              requires=_CLIPS,
+                              bounds=["profile_id/version from multi_take.command_discovery.safe_area_profiles in pausio_get_capabilities",
+                                      "no geometry input: Pausio stores the server-resolved zones"],
+                              notes="Selects the platform safe area every check uses: layout_safe_area in readiness, "
+                                    "scene recipe geometry and the caption position check (dry-run "
+                                    "safe_area_changes / style_changes.caption_safe_area). Changes QA only, never "
+                                    "rendered pixels, so approval is kept. Without it the historic social_9x16_v1 "
+                                    "assumption applies. Shorts/TikTok values are labelled assumptions "
+                                    "(verified false); meta_reels_conservative follows Meta's published Reels ads "
+                                    "guidance. Undo restores the previous target. Writes no text."),
     "video.transform.add": _d("source", _obj({"effect": _EFFECT_ROW}), {"effect": _EFFECT_EXAMPLE}, requires=_CLIPS,
                               bounds=["inside the anchored clip's source range", "250–60000 ms",
                                       "punch: start=end scale; pulse: start 100, >= 900 ms; ratchet >= 1200 ms; sweep >= 1300 ms",
@@ -466,4 +486,5 @@ def discovery_summary() -> dict:
                    "page_size": DESCRIPTOR_PAGE_SIZE, "first_cursor": "0"},
         "index": command_index(),
         "style_profiles": style_profiles.discovery(),
+        "safe_area_profiles": safe_areas.discovery(),
     }

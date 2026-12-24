@@ -3,7 +3,7 @@
 Bounding rectangles on the canonical 1080x1920 libass canvas (the same
 PlayRes the renderer uses for preview and export) for captions, graphic
 overlays, scene templates and PIP/B-roll overlays over OUTPUT time, plus
-documented 9:16 platform safe-area rectangles. Overlaps are reported only when
+the active 9:16 platform safe-area zones (``safe_areas.active``). Overlaps are reported only when
 two elements are visible at the same time AND their rectangles intersect;
 timing alone never implies occlusion. Text extents are conservative
 estimates (allowlisted font width ratios, never font downloads or shaping);
@@ -21,6 +21,7 @@ from .project_commands import multi_output_captions, multi_output_graphics
 from .style_profiles import graphic_style
 from .graphic_overlays import _graphic_style as render_graphic_style, card_box
 from .text_fit import text_width
+from . import safe_areas
 
 LAYOUT_VERSION = 1
 CANVAS = (1080, 1920)
@@ -38,17 +39,12 @@ CAPTION_MARGIN_X = 105            # ass_document Style MarginL/MarginR
 GRAPHIC_MARGIN_X = 40             # graphic card styles MarginL/MarginR
 PIP_MAX_HEIGHT = 0.58             # media.render PIP box height (share of canvas)
 
-# 9:16 social UI margins: ASSUMPTIONS from public creator guidance for
-# TikTok/Reels/Shorts overlays (status/tabs on top, caption/handle/music and
-# navigation at the bottom, action rail on the right). Not verified per app
-# version or device; tune here and re-check on a phone.
-SAFE_AREA_PROFILE = "social_9x16_v1"
-SAFE_AREAS = {
-    "safe_top": (0, 0, 1080, 192),             # 10 %: status bar, tabs
-    "safe_bottom": (0, 1600, 1080, 1920),      # 1/6: description, handle, nav bar
-    "safe_right_rail": (960, 960, 1080, 1600), # like/comment/share column
-    "safe_left": (0, 192, 48, 1600),           # edge crop on some devices
-}
+# 9:16 platform UI zones come from the ONE active safe-area profile
+# (safe_areas.active): the project's delivery target, or the historic
+# ``social_9x16_v1`` assumption when none is selected. These module constants
+# keep that default for callers that read them directly.
+SAFE_AREA_PROFILE = safe_areas.DEFAULT_PROFILE[0]
+SAFE_AREAS = {z["id"]: tuple(z["rect"]) for z in safe_areas.active(None)["zones"]}
 
 # Static rectangles of scene templates (libass coordinates, union of panels
 # and their drop shadow). Full-screen scenes cover the canvas.
@@ -211,10 +207,11 @@ def preflight(tape, dims=None):
                           "overlap_px": [hit[0], hit[1]], "overlap_ratio": hit[2],
                           "geometry": _geometry(first, second), "canvas": "1080x1920"},
                 command=_fix(first if relation == "overlap" else under), target=_target(first if relation == "overlap" else under)))
+    area = safe_areas.active(tape)
     for row in rows:
         if row["kind"] in ("scene_fullscreen", "broll_fullscreen", "scene_split"):
             continue  # backgrounds intentionally fill the frame
-        for zone, rect in SAFE_AREAS.items():
+        for zone, rect in ((z["id"], tuple(z["rect"])) for z in area["zones"]):
             hit = _intersection(row["rect"], rect)
             if hit:
                 issues.append(dict(
@@ -222,7 +219,7 @@ def preflight(tape, dims=None):
                     evidence="layout_geometry",
                     measured={"a_kind": row["kind"], "a_id": row["id"], "b_kind": "safe_area", "b_id": zone,
                               "overlap_px": [hit[0], hit[1]], "overlap_ratio": hit[2],
-                              "geometry": row["geometry"], "canvas": "1080x1920", "profile": SAFE_AREA_PROFILE},
+                              "geometry": row["geometry"], "canvas": "1080x1920", "profile": area["profile_id"]},
                     command=_fix(row), target=_target(row)))
     for row in unknown:
         issues.append(dict(code="layout_geometry_unknown", severity="unknown", start=row["start"], end=row["end"],
@@ -234,7 +231,8 @@ def preflight(tape, dims=None):
                "overlaps": sum(r["code"] == "layout_overlap" for r in issues),
                "occlusions": sum(r["code"] == "layout_occluded" for r in issues),
                "safe_area": sum(r["code"] == "layout_safe_area" for r in issues),
-               "omitted": omitted, "safe_area_profile": SAFE_AREA_PROFILE, "canvas": "1080x1920",
+               "omitted": omitted, "safe_area_profile": area["profile_id"],
+               "safe_area_version": area["version"], "safe_area_source": area["source"], "canvas": "1080x1920",
                "conservative_elements": sum(r["geometry"] == "conservative" for r in rows),
                "face_clearance": "unknown"}
     return issues[:MAX_LAYOUT_ISSUES], summary

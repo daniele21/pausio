@@ -424,6 +424,7 @@ FEATURE_FLAGS = {
     "draft_comparison": {"available": True, "requires": ["studio_grant.edit"]},
     "experiment_log": {"available": True, "requires": ["studio_grant.edit"]},
     "style_profiles": {"available": True, "requires": ["studio_grant.edit"]},
+    "platform_safe_areas": {"available": True, "requires": ["studio_grant.edit"]},
     "final_approval_export": {"available": False, "requires": ["human_in_studio"]},
 }
 

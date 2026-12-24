@@ -38,7 +38,7 @@ MONTAGE_EDIT_TYPES = frozenset({
     "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove",
     "caption.sources.set", "caption.sources.generate", "caption.correct", "caption.retime",
     "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
-    "style.profile.apply",
+    "style.profile.apply", "delivery.target.set",
     "video.transform.add", "video.transform.update", "video.transform.remove",
     "video.transition.add", "video.transition.update", "video.transition.remove",
     "scene.template.add", "scene.template.update", "scene.template.remove",
@@ -76,6 +76,8 @@ def describe(tape, *, text=False, composition=frozenset()):
         "graphic_overlays": [row if text else {k:v for k,v in row.items() if k != "text"} for row in tape.view.graphic_overlays], "caption_style": tape.view.caption_style,
         "caption_config": tape.view.caption_config,
         "style_profile": tape.view.style_profile,
+        "delivery_target": tape.view.delivery_target,
+        "safe_area": _safe_area(tape),
         "caption_count": len(multi_output_captions(tape)),
         "source_captions": list(tape.view.source_captions) if text else [
             {"sha256": row["sha256"], "cues": [
@@ -85,6 +87,13 @@ def describe(tape, *, text=False, composition=frozenset()):
         "scene_templates": list(tape.view.scene_templates) if text else [
             {k:v for k,v in row.items() if k != "content"} for row in tape.view.scene_templates],
     }
+
+
+def _safe_area(tape):
+    from . import safe_areas
+    area = safe_areas.active(tape)
+    return {k: area[k] for k in ("profile_id", "version", "source", "basis", "verified", "known", "safe_rect",
+                                 "margins_px")}
 
 
 class MontageAccess:

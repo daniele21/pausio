@@ -434,7 +434,13 @@ def changes(base_view, candidate_view, *, duration_ms: int, cue_count: int, time
                    "max_graphics_per_minute": limits["max_graphics_per_minute"],
                    "cues_over_emphasis": sum(1 for n in emphasis_counts if n > limits["max_emphasis_per_cue"]),
                    "max_emphasis_per_cue": limits["max_emphasis_per_cue"]}
+    # W2-B: only with a project delivery target (legacy reports stay identical).
+    caption_safe = None
+    if getattr(candidate_view, "delivery_target", None) and candidate_view.caption_config:
+        from pausio.safe_areas import caption_check
+        caption_safe = caption_check(candidate_view)
     return {"profile": {"before": ident(before), "after": ident(after)},
             "fields": fields, "fallbacks": fallbacks, "density": density,
+            **({"caption_safe_area": caption_safe} if caption_safe else {}),
             "audio_hints": dict(after["resolved"]["audio"]) if after else None,
             "graphic_defaults": graphic_defaults(after["resolved"]) if after else None}

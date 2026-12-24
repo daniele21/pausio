@@ -189,7 +189,7 @@ def changed_ranges(base, candidate):
                 item["timebase"] = "source_anchored"  # projected by renderer; range not derived here
             layers.append(item)
     settings = sorted(name for name in ("multi_audio", "audio_mix", "caption_style", "caption_config", "source_captions",
-                                        "style_profile")
+                                        "style_profile", "delivery_target")
                       if getattr(base.view, name) != getattr(candidate.view, name))
     return {"timeline": timeline, "layers": layers[:MAX_REPORTED_ITEMS], "layers_truncated": len(layers) > MAX_REPORTED_ITEMS,
             "settings": settings}
@@ -276,6 +276,23 @@ def style_changes(base, candidate, *, duration_ms):
                    emphasis_counts=[len(c.get("emphasis") or ()) for c in cues])
 
 
+def safe_area_changes(base, candidate):
+    """W2-B preview of a delivery-target change: layout_safe_area counts before/after (None = unchanged)."""
+    from . import montage_layout, safe_areas
+    if base.view.delivery_target == candidate.view.delivery_target:
+        return None
+
+    def side(tape):
+        area = safe_areas.active(tape)
+        summary = montage_layout.preflight(tape)[1] if tape.view.clips else None
+        return {"profile_id": area["profile_id"], "version": area["version"], "source": area["source"],
+                "safe_rect": area["safe_rect"], "layout_safe_area": summary["safe_area"] if summary else 0}
+    has_captions = bool(multi_output_captions(candidate))
+    return {"before": side(base), "after": side(candidate),
+            "caption": safe_areas.caption_check(candidate) if has_captions else None,
+            "renders_differently": False}
+
+
 def plan_recipe(raw, base, assets):
     """SP-04: expand a scene recipe request into existing typed commands (read-only)."""
     from .scene_recipes import RecipeError, context, expand
@@ -301,7 +318,7 @@ def merge_recipe(result, recipe):
 
 
 REPORT_KEYS = ("projected_duration_ms", "changed_ranges", "word_intersections", "missing_assets",
-               "caption_collisions", "speech_integrity", "style_changes", "recipe")
+               "caption_collisions", "speech_integrity", "style_changes", "safe_area_changes", "recipe")
 
 
 def report(access, lib, base, candidate, *, duration):
@@ -315,5 +332,7 @@ def report(access, lib, base, candidate, *, duration):
             # SP-01: per-edge clipped/tight/ok/unknown, duplicates and word-timing coverage.
             "speech_integrity": speech_integrity.collect(lib, access.session, candidate, text=access.text, base=base),
             "style_changes": style_changes(base, candidate, duration_ms=projected),
+            # W2-B: delivery-target change (zones only; never changes rendered pixels).
+            "safe_area_changes": safe_area_changes(base, candidate),
             # SP-04: set by merge_recipe when the request was a recipe; null for plain commands.
             "recipe": None}

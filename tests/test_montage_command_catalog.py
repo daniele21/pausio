@@ -225,7 +225,7 @@ _DROP = object()
 
 class DescriptorCoverage(unittest.TestCase):
     def test_every_allowlisted_type_has_exactly_one_descriptor(self):
-        self.assertEqual(len(MONTAGE_EDIT_TYPES), 44)
+        self.assertEqual(len(MONTAGE_EDIT_TYPES), 45)
         self.assertSetEqual(set(COMMAND_TYPES), set(MONTAGE_EDIT_TYPES))
         for kind in COMMAND_TYPES:
             d = descriptor(kind)

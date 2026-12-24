@@ -27,6 +27,7 @@ from pausio.scene_templates import validate_scene, validate_scenes
 from pausio.planner import CUT_PRESETS, validate_cut_settings
 from pausio.style_profiles import StyleProfileError, validate_applied as validate_style_profile, \
     caption_config as style_caption_config
+from pausio.safe_areas import SafeAreaError, validate_applied as validate_delivery_target
 
 FORMAT = "pausio.project"
 VERSION = 10
@@ -37,7 +38,7 @@ MAX_MULTI_DURATION_MS = 600_000
 MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve",
                          "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
                          "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
-                         "style.profile.apply",
+                         "style.profile.apply", "delivery.target.set",
                          "video.transform.add", "video.transform.update", "video.transform.remove",
                          "video.transition.add", "video.transition.update", "video.transition.remove",
                          "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove", "video.overlay.add", "video.overlay.update", "video.overlay.remove"})
@@ -510,6 +511,9 @@ class ProjectView:
     # SP-03: {profile_id, version, overrides, resolved} of the last
     # style.profile.apply (v11 only); None = no profile, legacy behaviour.
     style_profile: dict | None = None
+    # W2-B: {profile_id, version, resolved} of the last delivery.target.set
+    # (v11 only); None = historic social_9x16_v1 checks (safe_areas.active).
+    delivery_target: dict | None = None
 
 
 def _validate_multi_audio_clips(items, total):
@@ -533,6 +537,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     caption_style = "social"
     caption_config = None
     style_profile = None
+    delivery_target = None
     scene_templates: list[dict] = []
     audio_clips, image_overlays, graphic_overlays, video_overlays = [], [], [], []
     audio_mix = default_audio_mix()
@@ -570,6 +575,15 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             caption_config = style_caption_config(style_profile["resolved"])
             caption_style = caption_config["preset"]
             approved = False
+            continue
+        if kind == "delivery.target.set":
+            # Stored resolved geometry is authoritative. It changes QA checks
+            # (layout, recipes, caption position), never rendered pixels, so
+            # the approval state is kept (see docs/DECISIONS.md, W2-B).
+            try:
+                delivery_target = validate_delivery_target(payload)
+            except SafeAreaError as exc:
+                raise ProjectFormatError(str(exc)) from exc
             continue
         if kind.startswith("audio."):
             total = sum(c["end_ms"]-c["start_ms"] for c in clips)
@@ -900,6 +914,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio,
                        caption_style=caption_style, caption_config=copy.deepcopy(caption_config),
                        style_profile=copy.deepcopy(style_profile),
+                       delivery_target=copy.deepcopy(delivery_target),
                        video_fx=tuple(copy.deepcopy(video_fx)), video_transitions=tuple(copy.deepcopy(video_transitions)),
                        scene_templates=tuple(copy.deepcopy(scene_templates)),
                        audio_clips=tuple(copy.deepcopy(audio_clips)), audio_mix=audio_mix,

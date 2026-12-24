@@ -19,6 +19,7 @@ import re
 
 from . import composition_assets
 from . import montage_layout
+from . import safe_areas
 from . import montage_signal_qc as signal_qc
 from .media_library import LibraryError
 from .captions import EMPHASIS_READABLE_MAX, emphasis_density
@@ -70,6 +71,8 @@ ISSUE_CODES = frozenset({
     # SP-05: measured signal QC of the current full render and layout preflight.
     "black_frames", "frozen_frames", "audio_silence_long",
     "layout_overlap", "layout_occluded", "layout_safe_area", "layout_geometry_unknown",
+    # W2-B: info line naming the active platform safe-area profile.
+    "safe_area_profile",
 })
 
 _SUGGESTIONS = {
@@ -269,6 +272,7 @@ def assess(tape, *, sources, render, job=None, speech=None, limits=None):
         layout_rows, layout_summary = montage_layout.preflight(tape, sources.get("dims"))
         for row in layout_rows:
             add(_issue(suggestion=_SUGGESTIONS[row["code"]], **row))
+        add(_safe_area_info(tape))
         add(_issue("listening_not_performed", "unknown", start=0, end=duration, evidence="not_measured",
                    suggestion="Pausio cannot judge intelligibility or artifacts. A human (or authorized agent "
                               "with audio consent) must listen to the current preview."))
@@ -476,6 +480,19 @@ def _speech(report, clips, duration, add):
                    suggestion="The same join (same takes and edges) occurs more than once. Remove the "
                               "repeated clip unless intentional.",
                    command="clip.remove", target={"clip_id": row["clip_ids"][-1]}))
+
+
+def _safe_area_info(tape):
+    area = safe_areas.active(tape)
+    chosen = area["source"] == "project"
+    return _issue("safe_area_profile", "info", evidence="project_setting" if chosen else "default",
+                  measured={"profile_id": area["profile_id"], "version": area["version"], "source": area["source"],
+                            "basis": area["basis"], "verified": area["verified"], "safe_rect": area["safe_rect"],
+                            "canvas": area["canvas"]},
+                  command=None if chosen else "delivery.target.set",
+                  suggestion=("Layout, recipe and caption checks use the project's delivery target." if chosen else
+                              "No delivery target selected: checks use the historic social_9x16_v1 assumption. "
+                              "Choose a platform profile with delivery.target.set (e.g. multi_platform_prudent)."))
 
 
 def _targets(tape):

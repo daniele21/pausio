@@ -88,6 +88,7 @@
   const readinessUI = createLibraryReadinessUI({element,button,post,scope,time,openRange:(c,d,l)=>rangeUI.focus(c,d,l),play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
   const compareUI = createLibraryCompareUI({element,button,post,scope,time,perform,report,play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
   const styleUI = createLibraryStyleUI({element,button,post,scope,command,report});
+  const platformUI = createLibraryPlatformUI({element,button,post,scope,command,player:assembly});
   const contactUI = createLibraryContactUI({element,button,post,scope,time,player:assembly});
   const recipeUI = createLibraryRecipeUI({element,button,post,scope,perform,report,seconds});
   const commandEditorUI = createLibraryCommandEditorUI({element,button,report,perform,post,scope,seconds});
@@ -466,6 +467,7 @@
     rangeUI.draw(p,data.job,busy,session+':'+variant);
     compareUI.draw(p,busy,session+':'+variant);
     styleUI.draw(p,busy,session+':'+variant);
+    platformUI.draw(p,busy,session+':'+variant);
     contactUI.draw(p,busy,session+':'+variant);
     recipeUI.draw(p,data.composition_assets,busy);
     commandEditorUI.draw(p,data.takes,data.composition_assets,busy);

@@ -33,6 +33,7 @@ from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, detect_silences, probe, render
 from pausio import montage_range
 from pausio import style_profiles
+from pausio import safe_areas
 from pausio import montage_signal_qc as signal_qc
 from pausio import scene_recipes
 from pausio.local_asr import LocalASRError, validate_asr_settings
@@ -185,6 +186,9 @@ class SessionStudio:
                                          "style_caption_matches": style_profiles.caption_matches(
                                              tape.view.style_profile, tape.view.caption_config),
                                          "style_catalog": style_profiles.catalog(),
+                                         "delivery_target": tape.view.delivery_target,
+                                         "safe_area": safe_areas.active(tape),
+                                         "safe_area_catalog": safe_areas.catalog(),
                                          "caption_count": len(multi_output_captions(tape)),
                                          "video_fx": list(tape.view.video_fx),
                                          "video_transitions": list(tape.view.video_transitions),
@@ -423,6 +427,13 @@ class SessionStudio:
                 try:
                     payload = style_profiles.request_payload(payload)
                 except style_profiles.StyleProfileError as exc:
+                    raise LibraryError(str(exc)) from exc
+            elif kind == "delivery.target.set":
+                # Clients send {profile_id, version}; the canonical event
+                # also stores the resolved zones (replay-stable).
+                try:
+                    payload = safe_areas.request_payload(payload)
+                except safe_areas.SafeAreaError as exc:
                     raise LibraryError(str(exc)) from exc
             tape = tape.append(kind, payload)
         else:

@@ -29,6 +29,7 @@ from pausio.captions import CAPTION_PRESETS
 from pausio.graphic_overlays import PANEL_KINDS
 from pausio.scene_templates import TEMPLATES
 from pausio.style_profiles import ANCHOR_POSITIONS
+from pausio import safe_areas
 from pausio.text_fit import fit_font_size, line_height, text_width
 
 FORMAT = "pausio.scene_recipe"
@@ -240,6 +241,8 @@ def context(tape, *, assets: list[dict] | None = None) -> dict:
         "caption_config": dict(config),
         "cues": [(c["start_ms"], c["end_ms"]) for c in multi_output_captions(tape)],
         "style_profile": copy.deepcopy(view.style_profile),
+        # W2-B: the ONE active safe area (delivery target or historic default).
+        "safe_area": safe_areas.active(tape),
         "graphics": [(g["start_ms"], g["end_ms"]) for g in multi_output_graphics(tape)],
         "scenes": [(s["start_ms"], s["start_ms"] + s["duration_ms"]) for s in view.scene_templates],
         "image_count": len(view.image_overlays),
@@ -258,9 +261,18 @@ class _Plan:
         profile = ctx.get("style_profile")
         self.tokens = profile["resolved"] if profile else None
         self.mapping = (profile or {}).get("graphics_mapping", 1) if profile else None
-        safe = self.tokens["safe_area"] if self.tokens else _SAFE_DEFAULT
-        self.safe = {"top_px": round(H * safe["top_pct"] / 100), "bottom_px": round(H * (100 - safe["bottom_pct"]) / 100),
-                     "side_px": round(W * safe["side_pct"] / 100)}
+        area = ctx.get("safe_area")
+        # A project delivery target (W2-B) wins; without one the historic
+        # style-profile/default safe area is used unchanged (replay-identical).
+        self.target = area if area and area["source"] == "project" else None
+        if self.target:
+            e = self.target["edges_px"]
+            self.safe = {"top_px": e["top"], "bottom_px": H - e["bottom"], "side_px": max(e["left"], e["right"])}
+        else:
+            safe = self.tokens["safe_area"] if self.tokens else _SAFE_DEFAULT
+            self.safe = {"top_px": round(H * safe["top_pct"] / 100),
+                         "bottom_px": round(H * (100 - safe["bottom_pct"]) / 100),
+                         "side_px": round(W * safe["side_pct"] / 100)}
         self.start, self.end = request["start_ms"], request["start_ms"] + request["duration_ms"]
         self.commands: list[dict] = []
         self.layers: list[dict] = []
@@ -556,7 +568,11 @@ def _geometry(plan: _Plan) -> dict:
     captions["overlapping_command_indexes"] = sorted(set(hits))
     own = [(i, b) for i, b, kind in plan.boxes if kind != "scene_text"]
     for index, box in own:
-        if box["y"] < plan.safe["top_px"] - 1 or box["x"] < 0 or box["x"] + box["w"] > W:
+        outside = box["y"] < plan.safe["top_px"] - 1 or box["x"] < 0 or box["x"] + box["w"] > W
+        if not outside and plan.target:  # every zone of the delivery target, partial rails included
+            rect = (box["x"], box["y"], box["x"] + box["w"], box["y"] + box["h"])
+            outside = bool(safe_areas.violations(plan.target, rect, min_px=2))
+        if outside:
             plan.issue("outside_safe_area", "warning", "Elemento oltre l'area sicura.", index)
     for n, (i, a) in enumerate(own):
         for j, b in own[n + 1:]:
@@ -586,8 +602,11 @@ def _geometry(plan: _Plan) -> dict:
     if text_chars and hold < dwell_needed:
         plan.issue("dwell_short", "warning", "Il testo resta visibile troppo poco per essere letto: allunga il "
                    "momento o accorcia il testo.")
+    target = {"safe_area_profile": {"profile_id": plan.target["profile_id"], "version": plan.target["version"],
+                                    "zones": plan.target["zones"]}} if plan.target else {}
     return {"canvas_px": {"w": W, "h": H}, "safe_area_px": plan.safe,
-            "safe_area_source": "style_profile" if plan.tokens else "default",
+            "safe_area_source": "delivery_target" if plan.target else "style_profile" if plan.tokens else "default",
+            **target,
             "captions": captions, "face": {"status": "unknown", "reason": "no_face_data"},
             "text_fit": plan.fit, "motion_overlaps": len(motion), "density": density,
             "timing": {"entrance_ms": entrance, "hold_ms": max(0, hold), "exit_ms": exit_,
