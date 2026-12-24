@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Callable
 
 from pausio.captions import _ass_color, _ass_time
+from pausio import modular_scene_layout as modular
 
 W, H = 1080, 1920
 # Neutral, brand-agnostic design, not a screenshot of a named product.
@@ -38,17 +39,6 @@ def _rounded(x: int, y: int, w: int, h: int, r: int) -> str:
     )
 
 
-def _wrap_lines(text: str, max_chars: int) -> list[str]:
-    """Break text into at most two balanced lines on a space near the midpoint."""
-    if len(text) <= max_chars or " " not in text:
-        return [text]
-    mid = len(text) // 2
-    spaces = [i for i, ch in enumerate(text) if ch == " "]
-    split = min(spaces, key=lambda i: abs(i - mid))
-    left, right = text[:split].rstrip(), text[split + 1:].lstrip()
-    return [left, right] if left and right else [text]
-
-
 class _Canvas:
     def __init__(self, scene: dict, event: Callable, safe: Callable,
                  tokens: dict | None = None, accent: str | None = None):
@@ -61,6 +51,10 @@ class _Canvas:
         # SP-04 profile tokens (graphics_mapping 2); None = legacy geometry.
         self.tokens = tokens
         self.parts: list[str] = []
+        self.modular = scene["template"] in modular.RECTS
+        self.scale = modular.placement(scene["content"])[0] if self.modular else 1
+        family = tokens["font_family"] if tokens else "Arial"
+        self.blocks = modular.text_blocks(scene["template"], scene["content"], family) if self.modular else {}
 
     def radius(self, legacy: int) -> int:
         """Profile corner radius: large panels 2x token, small chips 1x token."""
@@ -76,7 +70,11 @@ class _Canvas:
         a = self.start + delay
         if a >= self.end:
             return
-        path = _rounded(x, y, w, h, self.radius(radius))
+        if self.modular:
+            x1, y1 = modular.point(self.scene["content"], x+w, y+h)
+            x, y = modular.point(self.scene["content"], x, y)
+            w, h = x1-x, y1-y
+        path = _rounded(x, y, w, h, round(self.radius(radius)*self.scale))
         if shadow:
             tags = (r"\an7\pos(0,28)\bord0\shad0\blur16\c"
                     + _ass_color("#07111F") + r"\1a&H75&\p1\fad(130,140)")
@@ -88,12 +86,17 @@ class _Canvas:
     def type(self, value: str, x: int, y: int, size: int, color: str,
              *, delay: int = 0, layer: int = 5, mono: bool = False,
              weight: bool = True, motion: bool = True,
-             wrap_at: int | None = None) -> None:
+             field: str | None = None) -> None:
         a = self.start + delay
         if a >= self.end:
             return
         m = self.tokens["motion_ms"] if self.tokens else 220
-        pos = (fr"\move({x},{y+20},{x},{y},0,{m})" if motion
+        if self.modular:
+            x, y = modular.point(self.scene["content"], x, y)
+            size = round(size*self.scale)
+        if field is not None:
+            size = self.blocks[field]["font_size_px"]
+        pos = (fr"\move({x},{y+round(20*self.scale)},{x},{y},0,{m})" if motion
                else fr"\pos({x},{y})")
         family = self.tokens["font_family"] if self.tokens else "Arial"
         font = "Courier New" if mono else family
@@ -101,8 +104,9 @@ class _Canvas:
                 else fr"\fad({round(m * .5)},{round(m * .65)})")
         tags = (fr"\an5{pos}\fn{font}\fs{size}\b{1 if weight else 0}"
                 r"\bord0\shad0\c" + _ass_color(color) + fade)
-        rendered = (r"\N".join(self.safe(line) for line in _wrap_lines(value, wrap_at))
-                    if wrap_at is not None else self.safe(value))
+        rendered = self.safe(value)
+        if field is not None:
+            rendered = r"\N".join(self.safe(line) for line in self.blocks[field]["lines"])
         self.parts.append(self.event(layer, a, self.end, rendered, tags))
 
     def badge(self, value: str, x: int, y: int, w: int, *,
@@ -203,16 +207,17 @@ def _comparison_card(c: _Canvas, d: dict) -> None:
         (92, d["left_label"], d["left_text"], highlight == 1, 140),
         (564, d["right_label"], d["right_text"], highlight == 2, 320),
     )
-    for x, label, body, active, delay in sides:
+    for i, (x, label, body, active, delay) in enumerate(sides):
+        prefix = ("left", "right")[i]
         c.panel(x, 196, 424, 380, radius=22, color="#1E293B",
                 delay=delay, shadow=False, layer=3)
         if active:
             c.panel(x, 196, 424, 6, radius=3, color=c.accent,
                     delay=delay, shadow=False, layer=4)
         c.type(label, x + 212, 266, 26, c.accent if active else muted,
-               delay=delay + 80, layer=5)
+               delay=delay + 80, layer=5, field=prefix+"_label")
         c.type(body, x + 212, 408, 36, text if active else "#CBD5E1",
-               delay=delay + 120, layer=5, weight=active, wrap_at=17)
+               delay=delay + 120, layer=5, weight=active, field=prefix+"_text")
     c.type("→", 540, 386, 42, c.accent, delay=280, layer=5, motion=False)
 
 
@@ -220,7 +225,7 @@ def _process_flow(c: _Canvas, d: dict) -> None:
     panel, text, muted = _card_palette(c)
     duration = c.end - c.start
     c.panel(64, 156, 952, 400, radius=32, color=panel)
-    c.type(d["heading"], 540, 208, 26, muted, delay=80, layer=5)
+    c.type(d["heading"], 540, 208, 26, muted, delay=80, layer=5, field="heading")
     active_step = d["active_step"]
     raw_delays = (150, 460, 770)
     max_delay = max(0, duration - 400)
@@ -237,7 +242,7 @@ def _process_flow(c: _Canvas, d: dict) -> None:
         c.type(f"{idx:02d}", x + 132, 314, 24, c.accent if active else muted,
                delay=delay + 60, layer=5)
         c.type(d[key], x + 132, 406, 34, text if active else "#CBD5E1",
-               delay=delay + 110, layer=5, weight=active, wrap_at=11)
+               delay=delay + 110, layer=5, weight=active, field=key)
         if idx < 3:
             arrow_delay = min(delay + 150, max_delay)
             c.type("→", x + 288, 378, 34, c.accent,
@@ -249,12 +254,13 @@ def _takeaway_card(c: _Canvas, d: dict) -> None:
     c.panel(64, 156, 952, 360, radius=32, color=panel)
     c.panel(64, 156, 10, 360, radius=5, color=c.accent,
             delay=0, shadow=False, layer=4)
-    c.type(d["kicker"], 540, 220, 26, c.accent, delay=120, layer=5)
-    c.type(d["headline"], 540, 314, 50, text, delay=240, layer=5, wrap_at=24)
-    c.panel(120, 390, 840, 2, radius=1, color="#334155",
-            delay=340, shadow=False, layer=4)
-    c.type(d["subline"], 540, 446, 30, muted, delay=420, layer=5,
-           weight=False, wrap_at=38)
+    c.type(d["kicker"], 540, 220, 26, c.accent, delay=120, layer=5, field="kicker")
+    c.type(d["headline"], 540, 304 if d.get("subline") else 354, 50, text, delay=240, layer=5, field="headline")
+    if d.get("subline"):
+        c.panel(120, 390, 840, 2, radius=1, color="#334155",
+                delay=340, shadow=False, layer=4)
+        c.type(d["subline"], 540, 446, 30, muted, delay=420, layer=5,
+               weight=False, field="subline")
 
 
 def compose_editorial_card(scene: dict, event: Callable, safe: Callable, *,

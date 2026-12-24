@@ -71,6 +71,8 @@ function createLibraryRecipeUI({element,button,post,scope,perform,report,seconds
         input=document.createElement('select');
         input.append(new Option('Nessuna immagine (scheda testuale)',''));
         for(const a of assets.filter(a=>a.role==='image'))input.append(new Option(a.label||a.filename,a.sha256));
+      }else if(s.type==='integer'){
+        input=document.createElement('input');input.type='number';input.min=String(s.minimum);input.max=String(s.maximum);input.step='1';input.placeholder=String(s.default);
       }else{
         input=document.createElement('input');input.type='text';
         if(s.type==='date'){input.placeholder='AAAA-MM-GG';input.maxLength=10;input.pattern='\\d{4}(-\\d{2}){0,2}';}
@@ -86,7 +88,7 @@ function createLibraryRecipeUI({element,button,post,scope,perform,report,seconds
     if(!lay()||!spec())return null;
     const values={};
     for(const input of slots.querySelectorAll('[data-recipe-slot]')){
-      const v=input.value.trim();if(v)values[input.dataset.recipeSlot]=v;
+      const v=input.value.trim();if(v)values[input.dataset.recipeSlot]=input.type==='number'?Number(v):v;
     }
     return {recipe_version:catalog.recipe_version,layout:layout.value,beat:beat.value,
       start_ms:Math.round(Number(start.value||0)*1000),duration_ms:Math.round(Number(duration.value||0)*1000),

@@ -44,6 +44,7 @@ function createLibraryReadinessUI({element,button,post,scope,time,play,openRange
     layout_overlap:['Elementi sovrapposti','Due elementi visibili insieme si sovrappongono (geometria stimata): spostane o ritardane uno.'],
     layout_occluded:['Elemento coperto','Un elemento è disegnato sotto un altro nello stesso momento e può sparire: spostalo o ritardalo.'],
     layout_safe_area:['Fuori area sicura social','Entra in una zona dell’interfaccia 9:16 (profilo Pausio, da verificare sul telefono): avvicinalo al centro.'],
+    layout_text_overflow:['Testo scena troppo largo','Accorcia il testo e controlla i pixel reali nell’anteprima.'],
     layout_geometry_unknown:['Geometria non calcolabile','Pausio non sa misurare questo elemento: controlla il fotogramma nell’anteprima.'],
     listening_not_performed:['Ascolto non verificato','Pausio non giudica comprensibilità o difetti audio: ascolta l’anteprima.'],
     final_approval_pending:['Conferma finale da fare','Conferma ed export restano manuali nello Studio.'],

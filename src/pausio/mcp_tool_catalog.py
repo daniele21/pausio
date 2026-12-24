@@ -320,7 +320,7 @@ TOOLS: list[dict[str, Any]] = [
            "required":["revision","media_id","scope","start_ms","duration_ms"],
            "additionalProperties":False}),
     _tool("pausio_get_scene_templates",
-          "Discover versioned editorial scene templates: short floating insights, "
+          "Discover versioned editorial scene templates: comparison, process and takeaway overlays with bounded placement/scale, short floating insights, "
           "simulated permission UI, code inspector, metric takeover, classic "
           "full-screen cards and optional dashboard split. "
           "Return exact fields and defaults. Apply with scene.template.* "
@@ -466,15 +466,15 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
                        "Studio UI supports larger images (up to 12 MiB).",
         "graphic_cards": "Typed stat/title/code/tip cards and animations, using "
                          "graphic.overlay.add/update/remove",
-        "scene_templates": "Eight output-timed editorial scene templates: "
-                           "face-preserving UI overlays, an intentional short "
+        "scene_templates": "Eleven output-timed editorial scene templates: "
+                           "modular comparison, process and takeaway with optional bounded placement/scale, UI overlays, an intentional short "
                            "full-screen metric, classic cards and optional "
                            "dashboard split via "
                            "scene.template.add/update/remove; consult "
                            "pausio_get_scene_templates for validated fields.",
         "scene_recipes": "Read-only layout/beat recipes (speaker_only, speaker_corner_evidence, "
                          "fullframe_evidence_then_speaker, intentional_split; hook, keyword, lower_third, "
-                         "takeaway, evidence, stat, comparison) listed by pausio_get_scene_templates and "
+                         "takeaway, concept_comparison, process, evidence, stat, comparison) listed by pausio_get_scene_templates and "
                          "expanded by pausio_validate_montage_edits {recipe} into existing graphic/scene/image "
                          "commands with a geometry report. No new command or renderer.",
         "audio": "Existing music/FX can be listed, duplicated at another output "

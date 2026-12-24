@@ -2284,6 +2284,16 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 2
+                },
+                "y_offset_pct": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 45
+                },
+                "scale_pct": {
+                  "type": "integer",
+                  "minimum": 80,
+                  "maximum": 100
                 }
               }
             }
@@ -2357,6 +2367,16 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 3
+                },
+                "y_offset_pct": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 45
+                },
+                "scale_pct": {
+                  "type": "integer",
+                  "minimum": 80,
+                  "maximum": 100
                 }
               }
             }
@@ -2400,8 +2420,7 @@
               "additionalProperties": false,
               "required": [
                 "kicker",
-                "headline",
-                "subline"
+                "headline"
               ],
               "properties": {
                 "kicker": {
@@ -2416,8 +2435,18 @@
                 },
                 "subline": {
                   "type": "string",
-                  "minLength": 1,
+                  "minLength": 0,
                   "maxLength": 54
+                },
+                "y_offset_pct": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 45
+                },
+                "scale_pct": {
+                  "type": "integer",
+                  "minimum": 80,
+                  "maximum": 100
                 }
               }
             }

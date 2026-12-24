@@ -333,6 +333,53 @@ class ProfileTokenRendering(unittest.TestCase):
         plain = sr.expand(req("speaker_only", "takeaway", SLOTS["takeaway"]), ctx)
         self.assertEqual(plain["commands"][0]["type"], "graphic.overlay.add")
 
+    def test_modular_placement_and_fit_are_shared_and_replayed(self):
+        from pausio import montage_layout as ml
+        base = tape("editorial_tech", captions=False)
+        slots = {**SLOTS["concept_comparison"], "y_offset_pct": 35, "scale_pct": 85}
+        result = sr.expand(req("speaker_only", "concept_comparison", slots), sr.context(base))
+        self.assertTrue(result["ok"], result["issues"])
+        scene = result["commands"][0]["payload"]["scene"]
+        self.assertEqual(scene["content"]["y_offset_pct"], 35)
+        self.assertEqual(scene["content"]["scale_pct"], 85)
+        edited = apply_all(base, result["commands"])
+        self.assertEqual(ProjectTape.from_dict(edited.as_dict()).view, edited.view)
+        box = result["layers"][0]["box_px"]
+        self.assertEqual(box["y"], 828)
+        row = next(r for r in ml.elements(edited)[0] if r["kind"] == "scene_card")
+        self.assertEqual(row["rect"], (box["x"], box["y"], box["x"]+box["w"], box["y"]+box["h"]+28))
+        self.assertEqual({x["field"] for x in result["geometry"]["text_fit"]},
+                         {"left_label", "left_text", "right_label", "right_text"})
+        self.assertNotEqual(render(edited), render(apply_all(base, sr.expand(
+            req("speaker_only", "concept_comparison", SLOTS["concept_comparison"]),
+            sr.context(base))["commands"])))
+        for key, bad in (("scale_pct", 79), ("y_offset_pct", 46), ("scale_pct", True)):
+            with self.assertRaises(sr.RecipeError):
+                sr.expand(req("speaker_only", "concept_comparison", {**slots, key: bad}), sr.context(base))
+
+    def test_long_unbreakable_modular_text_is_reported_in_dry_run_and_readiness(self):
+        from pausio import montage_layout as ml
+        t = tape("editorial_tech", captions=False)
+        s = {**SLOTS["concept_comparison"], "left_text": "W"*34}
+        result = sr.expand(req("speaker_only", "concept_comparison", s), sr.context(t))
+        self.assertFalse(result["ok"])
+        self.assertTrue(any(i["code"] == "text_overflow" for i in result["issues"]))
+        # A manually authored scene still receives the same D3 numeric diagnostic.
+        edited = apply_all(t, result["commands"])
+        warnings, summary = ml.preflight(edited)
+        self.assertEqual(summary["text_overflow"], 1)
+        self.assertNotIn("W"*34, json.dumps(warnings))
+        self.assertTrue(any(i["code"] == "layout_text_overflow" for i in warnings))
+
+    def test_takeaway_does_not_repeat_the_title_when_subline_is_omitted(self):
+        t = tape("editorial_tech")
+        result = sr.expand(req("speaker_only", "takeaway", {
+            "text": "Progetta. Verifica.", "kicker": "DA RICORDARE"}), sr.context(t))
+        self.assertTrue(result["ok"], result["issues"])
+        content = result["commands"][0]["payload"]["scene"]["content"]
+        self.assertNotIn("subline", content)
+        self.assertEqual(render(apply_all(t, result["commands"])).count("Progetta. Verifica."), 1)
+
     def test_no_profile_and_v1_profiles_are_byte_identical_to_sp03(self):
         digest = hashlib.sha256(json.dumps(self.legacy_documents(), sort_keys=True).encode()).hexdigest()
         self.assertEqual(digest, LEGACY_DIGEST)
