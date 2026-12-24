@@ -280,12 +280,22 @@ class ReadinessStudioMCP(unittest.TestCase):
         client = StudioClient(self.server.server_port)
         origin = {"Origin": "http://"+self.host}
         grant = dict(session="shoot", assets=[a, b], text=False, prepare=True, variant="angle-a", edit=True)
-        self.assertEqual(self.req("POST", "/api/library/grant-session", grant, origin)[0], 200)
-        scope = call_tool("pausio_list_sessions", {}, client)["sessions"][0]["scope"]
-        args = {"scope": scope, "variant": "angle-a", "revision": p["revision"]}
+
+        def scope_for(text):
+            self.assertEqual(self.req("POST", "/api/library/grant-session", {**grant, "text": text}, origin)[0], 200)
+            return call_tool("pausio_list_sessions", {}, client)["sessions"][0]["scope"]
+        args = {"scope": scope_for(False), "variant": "angle-a", "revision": p["revision"]}
         before = self.state()
-        remote = call_tool("pausio_get_montage_readiness", args, client)
         local = self.post("montage-readiness", {"session": "shoot", "variant": "angle-a", "revision": p["revision"]})
+        # Without the text grant word timing is not read: one aggregate unknown, same other issues.
+        blind = call_tool("pausio_get_montage_readiness", args, client)
+        self.assertEqual(blind["speech_integrity"]["reason"], "text_consent_required")
+        self.assertIn("speech_evidence_not_authorized", codes(blind, "unknown"))
+        self.assertNotIn("speech_evidence_not_authorized", codes(local))
+        speech = {"speech_edge_unverified", "speech_evidence_not_authorized", "speech_timing_coverage_partial"}
+        self.assertEqual([c for c in codes(blind) if c not in speech], [c for c in codes(local) if c not in speech])
+        args["scope"] = scope_for(True)
+        remote = call_tool("pausio_get_montage_readiness", args, client)
         self.assertEqual(remote, local)
         self.assertEqual(remote["revision"], p["revision"])
         found = codes(remote)

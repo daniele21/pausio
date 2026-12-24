@@ -3,7 +3,9 @@
 One application service for Studio and MCP. It never mutates the project,
 never renders, never approves and never returns caption/transcript/graphic
 text. Cheap checks use only the canonical ProjectTape and library metadata
-(no hashing, no decoding). Expensive measures (integrated loudness, true peak)
+(no hashing of originals, no decoding); speech integrity reads the small
+cached, source-hash-bound transcript/audio-qc files (``speech_integrity``),
+transcripts only under the text grant. Expensive measures (integrated loudness, true peak)
 are reused from the measured sidecar of an existing preview/review render of
 the *exact* current tape; otherwise they stay ``unknown``. Black frames and
 listening are not measured by Pausio and are always reported as ``unknown``.
@@ -17,6 +19,7 @@ from . import composition_assets
 from .media_library import LibraryError
 from .captions import EMPHASIS_READABLE_MAX, emphasis_density
 from .project_commands import multi_output_captions, multi_output_clips
+from . import speech_integrity
 
 READINESS_VERSION = 1
 
@@ -51,6 +54,9 @@ ISSUE_CODES = frozenset({
     "caption_emphasis_dense", "render_absent", "render_stale", "loudness_unmeasured", "loudness_off_target",
     "true_peak_over_ceiling", "black_frames_not_measured", "listening_not_performed",
     "final_approval_pending",
+    # SP-01 speech integrity (speech_integrity.py): numeric evidence only.
+    "speech_word_clipped", "speech_edge_tight", "speech_edge_unverified", "speech_evidence_not_authorized",
+    "speech_timing_coverage_partial", "duplicate_source_span", "repeated_join",
 })
 
 
@@ -145,8 +151,11 @@ def _job(studio, session, variant):
 
 # -------------------------------------------------------------------- assess
 
-def assess(tape, *, sources, render, job=None):
-    """Pure assessment of one tape plus gathered evidence. Returns no text."""
+def assess(tape, *, sources, render, job=None, speech=None):
+    """Pure assessment of one tape plus gathered evidence. Returns no text.
+
+    ``speech`` is an optional ``speech_integrity.analyze`` report; when given
+    it adds per-edge speech issues and is returned as ``speech_integrity``."""
     clips = multi_output_clips(tape)
     duration = clips[-1]["output_end_ms"] if clips else 0
     issues = []
@@ -199,6 +208,8 @@ def assess(tape, *, sources, render, job=None):
             add(_issue("voice_muted", "warning", start=0, end=duration,
                        suggestion="The voice bus is muted in the mixer.", command="audio.mixer.configure"))
         _captions(tape, clips, duration, has_voice, add)
+        if speech is not None:
+            _speech(speech, clips, duration, add)
 
     _render(tape, render, job, duration, bool(clips), add)
 
@@ -227,6 +238,7 @@ def assess(tape, *, sources, render, job=None):
         "summary": {**counts, "status": "blocked" if counts["error"] else "needs_review",
                     "publication_ready_claimed": False},
         "issues": issues[:MAX_ISSUES], "issues_omitted": truncated,
+        **({} if speech is None else {"speech_integrity": speech}),
         "text_included": False, "auto_applied": False, "read_only": True,
     }
 
@@ -304,6 +316,76 @@ def _captions(tape, clips, duration, has_voice, add):
         previous = cue
 
 
+def _edge_range(clips, row, duration):
+    clip = next(c for c in clips if c["clip_id"] == row["clip_id"])
+    width = min(speech_integrity.JOIN_WINDOW_MS, clip["output_end_ms"] - clip["output_start_ms"])
+    at = row["output_ms"]
+    return (at, at + width) if row["edge"] == "start" else (at - width, at)
+
+
+def _speech(report, clips, duration, add):
+    """Issues from the speech-integrity report: error only for a proven word cut."""
+    for row in report["edges"]:
+        if row["status"] == "ok" or row["reason"] == "text_consent_required":
+            continue
+        a, b = _edge_range(clips, row, duration)
+        measured = {"clip_id": row["clip_id"], "edge": row["edge"], "source_ms": row["source_ms"],
+                    "output_ms": row["output_ms"], "nearest_word_boundary_ms": row["nearest_word_boundary_ms"],
+                    "inside_word": row["inside_word"], "padding_ms": report["padding_ms"],
+                    "quiet_interval": row["quiet_interval"], "reason": row["reason"]}
+        target = {"clip_id": row["clip_id"]}
+        if row["status"] == "clipped":
+            add(_issue("speech_word_clipped", "error", start=a, end=b, measured=measured, evidence=row["evidence"],
+                       suggestion="The cut falls inside a verified aligned word. Move this clip edge to the "
+                                  "nearest word boundary (plus padding) and listen.",
+                       command="clip.trim", target=target))
+        elif row["status"] == "tight":
+            add(_issue("speech_edge_tight", "warning", start=a, end=b, measured=measured, evidence=row["evidence"],
+                       suggestion="The cut is within the acoustic padding of a word. Listen to the join; "
+                                  "widen the edge if the word sounds clipped.",
+                       command="clip.trim", target=target))
+        else:
+            add(_issue("speech_edge_unverified", "unknown", start=a, end=b, measured=measured,
+                       evidence=row["evidence"], tool="pausio_get_montage_audio",
+                       suggestion="No word timing observed around this cut (silence is never assumed). "
+                                  "Listen to the join or add word timing (local ASR/captions)."))
+    if report["reason"] == "text_consent_required":
+        add(_issue("speech_evidence_not_authorized", "unknown", start=0, end=duration, evidence="not_authorized",
+                   measured={"edges": report["edges_checked"]},
+                   suggestion="Word timing is read only under the text grant. Without it every cut stays "
+                              "unverified: listen to each join."))
+    for row in report["coverage"]:
+        if row.get("status") != "checked" or not row["untimed_spans"]:
+            continue
+        first = row["untimed_output_ranges"][0] if row["untimed_output_ranges"] else None
+        add(_issue("speech_timing_coverage_partial", "unknown",
+                   start=first and first["start_ms"], end=first and first["end_ms"],
+                   measured={"used_ms": row["used_ms"], "timed_ms": row["timed_ms"],
+                             "coverage_pct": row["coverage_pct"], "untimed_spans": row["untimed_spans"]},
+                   evidence="caption_word_timing" if row["lanes"]["caption_word_timing"]
+                   else "asr_transcript" if row["lanes"]["asr_transcript"] else "none",
+                   suggestion="Part of this take's used audio has no word timing. Run local ASR or "
+                              "regenerate captions to verify cuts there.", command="caption.sources.generate"))
+    dup = report["duplicates"]
+    for row in dup["source_spans"]:
+        r = row["output_range"]
+        add(_issue("duplicate_source_span", "warning", start=r["start_ms"], end=r["end_ms"],
+                   measured={"clip_id": row["clip_id"], "first_clip_id": row["first_clip_id"],
+                             "overlap_ms": row["overlap_ms"],
+                             "first_output_ms": row["first_output_range"]["start_ms"]},
+                   suggestion="The same source audio plays twice. Trim or remove one clip unless the "
+                              "repetition is intentional.", command="clip.trim", target={"clip_id": row["clip_id"]}))
+    for row in dup["repeated_joins"]:
+        at = row["output_ms"][-1]
+        a, b = max(0, at - speech_integrity.JOIN_WINDOW_MS), min(duration, at + speech_integrity.JOIN_WINDOW_MS)
+        add(_issue("repeated_join", "warning", start=a, end=b,
+                   measured={"count": row["count"], "occurrences_output_ms": row["output_ms"][:8],
+                             "from_source_ms": row["from_source_ms"], "to_source_ms": row["to_source_ms"]},
+                   suggestion="The same join (same takes and edges) occurs more than once. Remove the "
+                              "repeated clip unless intentional.",
+                   command="clip.remove", target={"clip_id": row["clip_ids"][-1]}))
+
+
 def _targets(tape):
     master = tape.view.multi_audio or {}
     if master.get("enabled"):
@@ -372,10 +454,11 @@ def _render(tape, render, job, duration, has_clips, add):
 
 # ----------------------------------------------------------------- services
 
-def collect(studio, lib, session, variant, tape):
+def collect(studio, lib, session, variant, tape, *, text):
     return assess(tape, sources=source_status(lib, session, tape),
                   render=render_status(studio, lib, session, variant, tape),
-                  job=_job(studio, session, variant))
+                  job=_job(studio, session, variant),
+                  speech=speech_integrity.collect(lib, session, tape, text=text))
 
 
 def for_studio(studio, body):
@@ -385,7 +468,7 @@ def for_studio(studio, body):
         tape = studio._tape(lib, body["session"], body["variant"])
         if type(body["revision"]) is not int or body["revision"] != tape.revision:
             raise LibraryError("Versione non aggiornata; ricarica il montaggio.")
-        return {**collect(studio, lib, body["session"], body["variant"], tape), "variant": body["variant"]}
+        return {**collect(studio, lib, body["session"], body["variant"], tape, text=True), "variant": body["variant"]}
 
 
 def for_mcp(montage, access, studio, args):
@@ -395,4 +478,5 @@ def for_mcp(montage, access, studio, args):
     with studio.library() as lib:
         tape = montage.bound(access, studio, lib, args)
         montage.revision(tape, args)
-        return {**collect(studio, lib, access.session, access.variant, tape), "variant": access.variant}
+        return {**collect(studio, lib, access.session, access.variant, tape, text=access.text),
+                "variant": access.variant}

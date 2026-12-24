@@ -458,3 +458,36 @@ that the speech moved, so shifting clocks would invent timing. Emphasis
 token alignment and survives retime, cuts (via kept verified words) and
 undo/redo. It renders as a static colour in all presets and is animated only
 from verified clocks (kinetic pulse, word_focus overlay).
+
+## SP-01: honest per-edge speech integrity in D2/D3/D4
+
+Cuts are judged per output clip edge by one pure service,
+`speech_integrity.py`, shared by the D2 dry run, D3 readiness and D4 compare
+(Studio and MCP, identical JSON for the same text consent). Decisions:
+
+- **Evidence lanes, never inference.** Only verified word clocks count:
+  caption words that rebuild their cue (`complete_words`, the speech-protection
+  rule) and the cached local ASR transcript of the take, which is bound to the
+  source by construction (derived records are keyed by the take's SHA-256).
+  Cue/segment text length is never turned into timing. Cached `audio-qc` quiet
+  intervals are exposed as context (`quiet_interval`, evidence `vad` only when
+  nothing else exists) and never decide a status.
+- **Four statuses with an explicit padding.** `clipped` requires the cut to be
+  inside a verified word by at least `EDGE_PADDING_MS` (60 ms) on both sides,
+  so ASR clock jitter alone cannot raise the only *error*; shallower or
+  near-boundary cuts are `tight` (warning). `ok` needs verified words observed
+  on both sides within 3 s and is documented as an observed gap, not proven
+  silence (`silence_proven:false`); everything else is `unknown`. Trailing
+  cuts after the last word therefore stay `unknown` — honest, at the price of
+  more "listen here" items.
+- **Text grant gates word timing.** Word clocks and transcripts are text
+  derivatives, so MCP reads them only with text consent (as D2
+  `word_intersections` already did). Without it readiness emits one aggregate
+  `speech_evidence_not_authorized` instead of per-edge rows, which means D3 is
+  now identical across clients *for the same text consent* (previously
+  identical regardless). Duplicate spans/repeated joins are pure timeline
+  numbers and are always computed.
+- **No new tool, command or schema.** New report key `speech_integrity`, new
+  readiness codes, D4 counts. Padding is a named constant, not a request field
+  (no MCP schema change). Audio processing (denoise/EQ/de-ess/leveling A/B) is
+  deliberately not part of this slice.

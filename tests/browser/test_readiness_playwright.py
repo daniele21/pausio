@@ -102,6 +102,12 @@ class ReadinessPanelAudit(unittest.TestCase):
                     self.assertIn('Clip molto breve',short.inner_text())
                     self.assertIn('durata 0,50 s · soglia 0,60 s',short.inner_text())
                     self.assertIn('Ascolto non verificato',panel['text'])
+                    # SP-01: no word timing exists for these cuts, so each stays "da verificare".
+                    self.assertIn(['speech_edge_unverified','unknown',1500,2000],panel['codes'])
+                    edge=page.locator('#readiness-issues li[data-code="speech_edge_unverified"]').first
+                    self.assertIn('Taglio senza tempi parola',edge.inner_text())
+                    self.assertIn('bordo fine clip',edge.inner_text())
+                    self.assertIn('Fonte: nessun tempo parola',edge.inner_text())
 
                     # Without a current preview, the issue seeks the source take at the projected source time.
                     short.get_by_role('button').click()

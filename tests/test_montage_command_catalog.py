@@ -42,6 +42,10 @@ class _Lib:
         return False
 
     @staticmethod
+    def list_media(session):
+        return []  # no cached transcript/audio-qc: speech integrity stays "unknown"
+
+    @staticmethod
     def transcript(session, sha, key):
         if key != EXAMPLE["transcript"] or sha not in TAKES:
             raise LibraryError("Derived asset not found.")

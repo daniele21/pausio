@@ -37,10 +37,19 @@ function createLibraryReadinessUI({element,button,post,scope,time,play}){
     black_frames_not_measured:['Fotogrammi neri non verificati','Pausio non rileva i fotogrammi neri: guarda i tagli nell’anteprima.'],
     listening_not_performed:['Ascolto non verificato','Pausio non giudica comprensibilità o difetti audio: ascolta l’anteprima.'],
     final_approval_pending:['Conferma finale da fare','Conferma ed export restano manuali nello Studio.'],
+    speech_word_clipped:['Parola tagliata','Il taglio cade dentro una parola con tempi verificati: sposta il bordo della clip a fine parola e ascolta.'],
+    speech_edge_tight:['Taglio troppo vicino a una parola','Il taglio è entro il margine acustico di una parola: ascolta e allarga il bordo se la parola suona tagliata.'],
+    speech_edge_unverified:['Taglio senza tempi parola','Nessun tempo parola vicino a questo taglio (il silenzio non viene mai presunto): ascolta il punto.'],
+    speech_evidence_not_authorized:['Tempi parola non autorizzati','Senza accesso al testo i tagli restano da verificare: ascolta ogni giunzione.'],
+    speech_timing_coverage_partial:['Tempi parola incompleti','Parte dell’audio usato di questo take non ha tempi parola: esegui la trascrizione locale o rigenera i sottotitoli.'],
+    duplicate_source_span:['Stesso audio ripetuto','Lo stesso tratto del take suona due volte: accorcia o rimuovi una clip se non è voluto.'],
+    repeated_join:['Giunzione ripetuta','La stessa giunzione (stessi take e bordi) compare più volte: rimuovi la clip ripetuta se non è voluta.'],
   };
   const EVIDENCE={timeline:'timeline',library_metadata:'metadati libreria',preview_report:'misura anteprima',
     stale_render:'anteprima superata',not_available:'non disponibile',report_unavailable:'misura non disponibile',
-    not_measured:'non misurato da Pausio'};
+    not_measured:'non misurato da Pausio',caption_word_timing:'tempi parola dei sottotitoli',
+    asr_transcript:'trascrizione locale',vad:'rilevamento silenzi (solo indizio)',none:'nessun tempo parola',
+    not_authorized:'accesso al testo non concesso'};
   const num=(v,d=1)=>(v<0?'−':'')+Math.abs(v).toFixed(d).replace('.',',');
   const sec=ms=>num(ms/1000,2)+' s';
   // Readable measured values; IDs (random caption/clip IDs) are omitted on purpose.
@@ -51,7 +60,13 @@ function createLibraryReadinessUI({element,button,post,scope,time,play}){
     integrated_lufs:['loudness',v=>num(v)+' LUFS'],target_lufs:['target',v=>num(v)+' LUFS'],tolerance_lu:['tolleranza',v=>'±'+num(v)+' LU'],
     true_peak_dbtp:['picco reale',v=>num(v)+' dBTP'],ceiling_dbtp:['massimo',v=>num(v)+' dBTP'],
     status:['stato',v=>({missing:'mancante',file_missing:'file mancante',metadata_mismatch:'metadati diversi'})[v]||String(v)],
-    cues:['frasi',v=>String(v)],crosses_join:['attraversa un taglio',v=>v?'sì':'no'],measured_on:['misurato su',v=>v==='review'?'copia leggera':'anteprima']};
+    cues:['frasi',v=>String(v)],crosses_join:['attraversa un taglio',v=>v?'sì':'no'],measured_on:['misurato su',v=>v==='review'?'copia leggera':'anteprima'],
+    edge:['bordo',v=>v==='start'?'inizio clip':'fine clip'],source_ms:['tempo take',sec],output_ms:['tempo montaggio',sec],
+    nearest_word_boundary_ms:['distanza dalla parola',v=>Math.round(v)+' ms'],inside_word:['dentro la parola',v=>v?'sì':'no'],
+    padding_ms:['margine',v=>Math.round(v)+' ms'],quiet_interval:['tratto silenzioso',v=>v?'sì (non è una prova)':'no'],
+    overlap_ms:['ripetuto',sec],first_output_ms:['prima volta a',sec],count:['occorrenze',v=>String(v)],
+    used_ms:['audio usato',sec],timed_ms:['con tempi parola',sec],coverage_pct:['copertura',v=>num(v)+' %'],
+    untimed_spans:['tratti senza tempi',v=>String(v)],edges:['tagli',v=>String(v)]};
   let key='', project=null, report=null, requested=false, inflight=false, seq=0, highlight=null, lastSig='';
 
   const head=element('div','library-readiness-head');
