@@ -42,3 +42,10 @@ There is **no npm installation, bundler or framework dependency**.
   source take for an issue range and highlights timeline clips. It never
   edits, renders or approves. Loaded before `library.js`, which calls
   `readinessUI.draw(project,busy,key)` once per draw.
+- `library_command_editor_ui.js` + `library_command_editor_ui.css`: collapsed
+  "Comandi avanzati" batch editor in the montage timeline panel. Forms are
+  generated from the MCP command descriptors (`command-descriptors`); the
+  batch draft is ephemeral; "Verifica" calls the read-only `command-dry-run`
+  and renders it with `library_validation_ui.js`; "Applica" uses the existing
+  `command-batch` mutation. No second edit state, no client-side validator
+  standing in for the server.

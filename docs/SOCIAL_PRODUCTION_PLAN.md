@@ -83,7 +83,7 @@ These names are design proposals, unavailable until the catalog, Studio and
 runtime tests land (D2 has landed locally; see its status note). Prefer extending discovery and reusing batch edits over
 adding a separate tool for each effect.
 
-1. [x] **D1 · Discover usable commands.** *Implemented server-side (branch feat/mcp-capabilities-discovery): protocol_version, tools_fingerprint, scoped feature flags, paged descriptors for all 40 types replayed through the real stage handler, explicit pause-analysis branches. Not yet verified: real client tools/list after refresh; Studio advanced controls reusing descriptors is deferred.* Original scope: Extend get_capabilities with protocol
+1. [x] **D1 · Discover usable commands.** *Implemented server-side (branch feat/mcp-capabilities-discovery): protocol_version, tools_fingerprint, scoped feature flags, paged descriptors for all 40 types replayed through the real stage handler, explicit pause-analysis branches. Not yet verified: real client tools/list after refresh. Studio: the collapsed **Comandi avanzati** editor now generates its forms from the same descriptors (`POST /api/library/command-descriptors`, tested equal to the MCP pages); the specialised Studio panels still hard-code their forms.* Original scope: Extend get_capabilities with protocol
    version, per-operation argument shapes and scoped feature flags. Expose
    payload schemas, examples, units, bounds and clock for allowed commands
    via paged lookup by type. Today the batch payload is a generic object.
@@ -106,8 +106,11 @@ adding a separate tool for each effect.
    projected duration, changed output ranges, word intersections from caption
    word timing (text consent only), missing files (presence/size, not
    re-hashed) and caption cue overlaps / scene co-occurrence (geometry
-   unknown). Studio shows the same report on staged AI proposals. Not done:
-   a Studio dry run for human-authored batches, layout-geometry caption
+   unknown). Studio shows the same report on staged AI proposals and, since
+   the advanced command editor, on human-authored batches via
+   `POST /api/library/command-dry-run` (same builder as the widened
+   `command-batch`; tests prove no state/revision/history/proposal change and
+   identical errors and projection on apply). Not done: layout-geometry caption
    collisions, ASR-transcript (non-caption) word checks, and real ChatGPT/Claude
    client discovery of the 46-tool catalog.
 3. **D3 · Inspect publication readiness.** Proposed pausio_get_montage_readiness
