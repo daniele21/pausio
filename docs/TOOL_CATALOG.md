@@ -223,16 +223,35 @@ variant grant; do not assume all catalog entries are present in a live tunnel.
 ### AI Director (v11) — three additional MCP tools
 
 - `pausio_apply_montage_edits({scope,variant,revision,commands})`: apply 1–24 validated draft edits atomically, 60 batches per explicit Director grant; no final approval/export. Same commands as staged proposals.
+- `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
 - `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`: approved modality, verified authorized source hash, bounded source-time JPEG.
 - `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`: approved modality, verified authorized source hash, 500–6000 ms mono WAV.
 
-The full server advertises 43 tools; actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
+### Publication readiness (D3)
+
+- `pausio_get_montage_readiness({scope,variant,revision})`: read-only, revision-bound readiness report (issue codes, severity, edited-output ranges, measured values, evidence, suggested fixes and optional candidate command types to stage yourself). Loudness/true peak only from a current preview report; stale/absent renders, black frames and listening stay `unknown`. Never returns text; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#publication-readiness-d3).
+
+The full server advertises 45 tools (D2 added `pausio_validate_montage_edits`, D3 `pausio_get_montage_readiness`); actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
 
 Per pausio_analyze_montage_pauses il parametro opzionale preset accetta
 natural, balanced e dynamic. Confronta le proposte sulla stessa revisione
 come descritto in CHATGPT_EDITOR_TRIAL.md. Non applicare proposte blocked.
 Use preset compare for WebRTC VAD and read pause_proposal.trials. Individual presets use energy detection.
 pausio_analyze_montage_pauses accepts assets for a seven-profile benchmark or clip_id with preset compare and engine/level for a protected proposal. See docs/UI_MCP_PARITY.md.
+Send exactly one branch: assets alone (benchmark) or clip_id (optional preset;
+engine+level together only with preset compare). Mixed or empty branches are
+rejected; the branch schemas are in `pausio_get_capabilities.tool_argument_branches`.
+
+### Command discovery (D1)
+
+`pausio_get_capabilities` now returns `protocol_version`, `tools_fingerprint`
+(compare with the client's cached tools/list), scoped `feature_flags` and a
+compact index of the 40 multi-take edit types. Optional arguments, exactly one
+of: `command_types` (1–8 types) or `cursor` ("0", then `next_cursor`) return
+full payload descriptors with field types, required/optional, integer ms units,
+bounds, source/output/asset clock, consent requirements and a minimal example
+(placeholder IDs). See the D1 section in [UI_MCP_PARITY.md](UI_MCP_PARITY.md).
+Real client tools/list after refresh is not yet verified.
 
 
 `pausio_get_take_evidence` with `include_transcript:true` returns the existing

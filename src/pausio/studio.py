@@ -43,6 +43,7 @@ from pausio.visual_fx_auto import propose_visual_fx
 from pausio.editorial_planner import propose_editorial_plan
 from pausio.face_reframe import propose_face_anchor, FaceAnalysisUnavailable
 from pausio.studio_library import SessionStudio
+from pausio import montage_readiness
 from pausio.media_library import LibraryError, DEFAULT_MAX_BYTES
 from pausio.studio_persistence import StudioSessionStore, RecoveryError, default_studio_directory
 
@@ -66,6 +67,7 @@ ASSETS = {
     "/library_edit_ui.js": ("library_edit_ui.js", "text/javascript; charset=utf-8"),
     "/library_evidence_ui.js": ("library_evidence_ui.js", "text/javascript; charset=utf-8"),
     "/library_composition_ui.js": ("library_composition_ui.js", "text/javascript; charset=utf-8"),
+    "/library_validation_ui.js": ("library_validation_ui.js", "text/javascript; charset=utf-8"),
     "/library_audio_ui.js": ("library_audio_ui.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/image_overlay_ui.css": ("image_overlay_ui.css", "text/css; charset=utf-8"),
@@ -1382,6 +1384,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = service.proposal(self._read_json(), apply=action == "proposal-apply")
             elif action == "suggest-visual-fx":
                 result = service.suggest_visual_fx(self._read_json())
+            elif action == "montage-readiness":
+                result = montage_readiness.for_studio(service, self._read_json())
             elif action in {"create", "variant", "command", "command-batch", "import-project", "clear-proxies"}:
                 result = service.mutate(action, self._read_json())
             else:

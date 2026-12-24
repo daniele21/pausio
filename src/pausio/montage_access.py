@@ -20,6 +20,9 @@ from .media_observation import frame_jpeg
 from .audio_observation import audio_wav
 from .mcp_audio_observation import _levels
 from .project_commands import multi_output_clips, multi_output_captions
+from .montage_readiness import for_mcp as readiness_for_mcp
+from . import montage_batch
+from .montage_batch import MAX_BATCH_EDITS, MAX_BATCH_BYTES
 
 # The only deliberately human-only canonical operation is final approval.
 MONTAGE_EDIT_TYPES = frozenset({
@@ -36,13 +39,16 @@ MONTAGE_EDIT_TYPES = frozenset({
     "scene.template.add", "scene.template.update", "scene.template.remove",
     "history.undo", "history.redo",
 })
-MAX_BATCH_EDITS = 24
-MAX_BATCH_BYTES = 192 * 1024
+# Read-only dry runs have their own per-minute limiter, separate from the
+# 12/min stage/apply attempts and the director's 60-batch grant budget.
+VALIDATE_PER_MINUTE = 20
 MONTAGE_OPERATIONS = frozenset({
     "pausio_get_montage", "pausio_stage_montage_edits", "pausio_apply_montage_edits", "pausio_get_montage_job",
+    "pausio_validate_montage_edits",
     "pausio_get_take_frame", "pausio_get_take_audio",
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
+    "pausio_get_montage_readiness",
 })
 
 
@@ -81,6 +87,8 @@ class MontageAccess:
         self.sharing = None
         self.frame_reads = deque()
         self.audio_reads = deque()
+        self.readiness_reads = deque()
+        self.validations = deque()
 
     def clear(self):
         self.pending = None
@@ -160,7 +168,7 @@ class MontageAccess:
     def public(self, session, variant):
         p = self.pending
         if p and p["session"] == session and p["variant"] == variant:
-            return {k: p[k] for k in ("id", "session", "variant", "revision", "commands", "before_ms", "after_ms")}
+            return {k: p[k] for k in ("id", "session", "variant", "revision", "commands", "before_ms", "after_ms", "validation")}
         return None
 
     @staticmethod
@@ -227,6 +235,8 @@ class MontageAccess:
                 access.composition = access.composition | {row["sha256"]}
                 return {"asset": {k:v for k,v in row.items() if k not in {"label", "session_id", "suffix"}},
                         "revision": tape.revision, "placed": False}
+        if op == "pausio_get_montage_readiness":
+            return readiness_for_mcp(self, access, studio, args)
         if op in ("pausio_get_montage_frame","pausio_get_montage_audio", "pausio_get_take_frame", "pausio_get_take_audio"):
             return self.observe(access,studio,op,args)
         if op == "pausio_suggest_montage_visual_fx":
@@ -261,6 +271,8 @@ class MontageAccess:
             if face and face["revision"] == tape.revision and face["variant"] == access.variant:
                 result["face_proposal"] = {k:v for k,v in face.items() if k not in {"session","variant"}}
             return {"job": result}
+        if op == "pausio_validate_montage_edits":
+            return self.validate(access, studio, args)
         if op in ("pausio_stage_montage_edits", "pausio_apply_montage_edits"):
             direct = op == "pausio_apply_montage_edits"
             if direct and access.director is None:
@@ -269,9 +281,7 @@ class MontageAccess:
                 raise LibraryError("Budget modifiche AI Director esaurito.")
             studio._keys(args, ("scope", "variant", "revision", "commands"))
             commands = args["commands"]
-            if (not isinstance(commands, list) or not 1 <= len(commands) <= MAX_BATCH_EDITS
-                    or len(json.dumps(commands).encode()) > MAX_BATCH_BYTES):
-                raise LibraryError("Proponi da 1 a 24 comandi (massimo 192 KiB).")
+            montage_batch.check_batch_shape(commands)
             access.limit(access.stages, 12)
             with studio.mutation(), studio.library() as lib, lib._write():
                 base = self.bound(access, studio, lib, args)
@@ -282,50 +292,8 @@ class MontageAccess:
                     if self.pending["base"] == fingerprint(base):
                         raise LibraryError("Accetta o scarta la proposta precedente in Studio.")
                     self.pending = None
-                candidate = base
-                for command in commands:
-                    studio._keys(command, ("type", "payload"))
-                    kind, payload = command["type"], command["payload"]
-                    if not isinstance(kind, str) or kind not in MONTAGE_EDIT_TYPES or not isinstance(payload, dict):
-                        raise LibraryError("Comando agente non consentito.")
-                    if kind.startswith("caption.") and not access.text:
-                        raise LibraryError("Consenti l'accesso al testo per modificare i sottotitoli.")
-                    if kind == "clip.add":
-                        access.check(payload.get("asset_id"))
-                    if kind == "clip.replace":
-                        rows = payload.get("clips")
-                        if not isinstance(rows, list) or len(rows) > 24:
-                            raise LibraryError("Lista clip non valida.")
-                        for row in rows:
-                            if not isinstance(row, dict):
-                                raise LibraryError("Clip non valida.")
-                            access.check(row.get("asset_id"))
-                    if kind.startswith(("graphic.", "scene.template.")) and not access.text:
-                        raise LibraryError("Consenti l'accesso al testo per modificare le grafiche.")
-                    if kind in {"audio.add", "image.overlay.add", "image.overlay.update", "video.overlay.add", "video.overlay.update"}:
-                        row = payload.get("clip" if kind == "audio.add" else "video" if kind.startswith("video.") else "image")
-                        if not isinstance(row, dict) or row.get("asset_sha256") not in access.composition:
-                            raise LibraryError("Asset di composizione non autorizzato.")
-                    if kind in {"audio.update", "audio.clip.mix", "audio.remove", "image.overlay.update", "image.overlay.remove", "video.overlay.update", "video.overlay.remove"}:
-                        field = "image" if kind.startswith("image.") else "video" if kind.startswith("video.") else "clip"
-                        ident = (payload.get(field, {}).get("id") if field != "clip" and kind.endswith(".update") else payload.get(field+"_id"))
-                        rows = {"image":candidate.view.image_overlays,"video":candidate.view.video_overlays,"clip":candidate.view.audio_clips}[field]
-                        if not any(row["id"] == ident and row["asset_sha256"] in access.composition for row in rows):
-                            raise LibraryError("Asset di composizione non autorizzato.")
-                    if kind == "audio.mixer.configure" and any(row["asset_sha256"] not in access.composition for row in candidate.view.audio_clips):
-                        raise LibraryError("Consenti gli asset audio del montaggio prima di modificare il mixer.")
-                    before_assets = {(row["asset_sha256"], json.dumps(row, sort_keys=True)) for row in (*candidate.view.audio_clips, *candidate.view.image_overlays, *candidate.view.video_overlays)}
-                    before_text = (candidate.view.graphic_overlays, candidate.view.scene_templates, candidate.view.source_captions)
-                    candidate = studio.edit_tape(lib, access.session, candidate, kind, payload)
-                    if kind.startswith("history."):
-                        after_assets = {(row["asset_sha256"], json.dumps(row, sort_keys=True)) for row in (*candidate.view.audio_clips, *candidate.view.image_overlays, *candidate.view.video_overlays)}
-                        if before_text != (candidate.view.graphic_overlays, candidate.view.scene_templates, candidate.view.source_captions) and not access.text:
-                            raise LibraryError("Cronologia con grafiche testuali non autorizzate.")
-                        if any(row[0] not in access.composition for row in before_assets ^ after_assets):
-                            raise LibraryError("Cronologia con asset di composizione non autorizzati.")
-                    self.check_tape(access, candidate)
-                    if candidate.view.approved:
-                        raise LibraryError("L'agente non può ripristinare una conferma finale.")
+                candidate = montage_batch.build_candidate(access, studio, lib, base, commands,
+                                                          allowed=MONTAGE_EDIT_TYPES, check_tape=self.check_tape)
                 if not access.summary().get("active"):
                     raise LibraryError("Consenso scaduto.")
                 if direct:
@@ -340,6 +308,9 @@ class MontageAccess:
                     "revision": base.revision, "base": fingerprint(base), "candidate": candidate,
                     "commands": commands, "before_ms": describe(base)["duration_ms"],
                     "after_ms": describe(candidate)["duration_ms"],
+                    # Same report as pausio_validate_montage_edits, shown in Studio review.
+                    "validation": {"ok": True, "errors": [], **montage_batch.report(
+                        access, lib, base, candidate, duration=lambda t: describe(t)["duration_ms"])},
                 }
                 return {"proposal_id": self.pending["id"], "revision": base.revision,
                         "commands": len(commands), "duration_ms": self.pending["after_ms"], "applied": False}
@@ -377,6 +348,39 @@ class MontageAccess:
         studio.start_job({**request, "session": access.session, "variant": access.variant,
                           "revision": tape.revision}, request_scope=access.scope)
         return {"accepted": True, "kind": request["kind"], "shared_media": False}
+
+    def validate(self, access, studio, args):
+        """Dry run of stage/apply: same checks and builder, nothing persisted or staged."""
+        studio._keys(args, ("scope", "variant", "revision", "commands"))
+        commands = args["commands"]
+        montage_batch.check_batch_shape(commands)
+        access.limit(self.validations, VALIDATE_PER_MINUTE)
+        with studio.library() as lib:
+            base = self.bound(access, studio, lib, args)
+            self.revision(base, args)
+            candidate, errors, collection = montage_batch.validate_batch(
+                access, studio, lib, base, commands, allowed=MONTAGE_EDIT_TYPES, check_tape=self.check_tape)
+            blockers = []
+            if access.director is not None:
+                if base.view.approved:
+                    blockers.append("approved_variant")
+                if access.director_batches >= 60:
+                    blockers.append("director_budget_exhausted")
+            if self.pending and self.pending["base"] == fingerprint(base):
+                blockers.append("pending_proposal")
+            result = {"ok": not errors, "persisted": False, "variant": access.variant, "revision": base.revision,
+                      "commands": len(commands), "errors": errors, "error_collection": collection,
+                      "before_duration_ms": describe(base)["duration_ms"], "write_blockers": blockers,
+                      "mode": "apply" if access.director is not None else "stage"}
+            if candidate is not None:
+                result.update(montage_batch.report(access, lib, base, candidate,
+                                                   duration=lambda t: describe(t)["duration_ms"]))
+            else:
+                result.update({k: None for k in ("projected_duration_ms", "changed_ranges", "word_intersections",
+                                                 "missing_assets", "caption_collisions")})
+        if not access.summary().get("active"):
+            raise LibraryError("Consenso scaduto.")
+        return result
 
     def review(self, access, studio, body, *, apply):
         studio._keys(body, ("session", "variant", "proposal_id"))

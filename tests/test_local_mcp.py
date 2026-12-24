@@ -359,11 +359,19 @@ class DirectorProductionContract(unittest.TestCase):
         from pausio.montage_access import MONTAGE_OPERATIONS, MONTAGE_EDIT_TYPES, MAX_BATCH_EDITS
         schemas = {t["name"]: t["inputSchema"] for t in TOOLS}
         self.assertEqual(len(schemas), len(TOOLS))
+        # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness.
+        self.assertEqual(len(TOOLS), 45)
+        readiness = schemas["pausio_get_montage_readiness"]
+        self.assertSetEqual(set(readiness["required"]), {"scope", "variant", "revision"})
+        self.assertFalse(readiness["additionalProperties"])
+        tool = next(t for t in TOOLS if t["name"] == "pausio_get_montage_readiness")
+        self.assertTrue(tool["annotations"]["readOnlyHint"])
         report = capabilities_report()["multi_take"]
         self.assertSetEqual(set(report["tools"]), set(MONTAGE_OPERATIONS))
         self.assertSetEqual(set(report["commands"]), set(MONTAGE_EDIT_TYPES))
         self.assertNotIn("timeline.approve", report["commands"])
-        for action in ("stage", "apply"):
+        self.assertTrue(next(t for t in TOOLS if t["name"] == "pausio_validate_montage_edits")["annotations"]["readOnlyHint"])
+        for action in ("stage", "apply", "validate"):
             batch = schemas[f"pausio_{action}_montage_edits"]
             self.assertTrue({"scope", "variant", "revision", "commands"} <= set(batch["required"]))
             commands = batch["properties"]["commands"]
@@ -374,6 +382,26 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertNotIn("clip_id", vad["required"])
         self.assertTrue({"clip_id", "assets", "engine", "level", "preset"} <= vad["properties"].keys())
         self.assertIn("compare", vad["properties"]["preset"]["enum"])
+
+    def test_d1_capabilities_version_lookup_and_pause_branches(self):
+        from unittest.mock import Mock
+        from pausio.montage_access import MONTAGE_EDIT_TYPES
+        report = call_tool("pausio_get_capabilities", {}, FakeStudio())
+        self.assertEqual(report["protocol_version"], "pausio.capabilities/2")
+        self.assertEqual(report["tool_count"], len(TOOLS))
+        self.assertEqual({row["type"] for row in report["multi_take"]["command_discovery"]["index"]}, set(MONTAGE_EDIT_TYPES))
+        page = call_tool("pausio_get_capabilities", {"command_types": ["caption.retime"]}, FakeStudio())
+        self.assertEqual(page["command_descriptors"][0]["clock"], "source")
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_capabilities", {"command_types": ["timeline.approve"]}, FakeStudio())
+        base = dict(scope="1"*32, variant="a", revision=1)
+        studio = Mock()
+        call_tool("pausio_analyze_montage_pauses", {**base, "assets": ["a"*64]}, studio)
+        self.assertEqual(studio.request.call_count, 1)
+        for bad in ({**base, "assets": ["a"*64], "clip_id": "2"*32}, base):
+            with self.assertRaises(MCPToolError):
+                call_tool("pausio_analyze_montage_pauses", bad, studio)
+        self.assertEqual(studio.request.call_count, 1)
 
 
 if __name__ == "__main__":

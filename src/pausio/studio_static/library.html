@@ -9,6 +9,7 @@
   <script defer src="/library_edit_ui.js"></script>
   <script defer src="/library_scene_ui.js"></script>
   <script defer src="/library_composition_ui.js"></script>
+  <script defer src="/library_validation_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
 <body class="library-page">
@@ -117,6 +118,7 @@
             <div id="agent-proposal" hidden>
               <h4>Proposta AI da rivedere</h4>
               <p id="agent-proposal-summary"></p>
+              <div id="agent-proposal-validation" aria-live="polite" hidden></div>
               <ol id="agent-proposal-commands"></ol>
               <div class="library-inline"><button id="agent-proposal-apply" class="button button-primary">Applica proposta</button><button id="agent-proposal-discard" class="button button-outline">Scarta</button></div>
             </div>

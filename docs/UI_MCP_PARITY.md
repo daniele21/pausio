@@ -22,18 +22,62 @@ effects and validation, not that remote clients can bypass user consent.
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
 | Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Director: direct source frame/audio tools; legacy: evidence-pack review/consent; motion clips local/file handoff |
+| Validate a batch before writing (D2) | Staged AI proposal panel shows the same report (projected duration, changed range, word intersections, missing assets, caption overlaps) | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.build_candidate` shared with stage/apply; nothing saved, staged, rendered or added to history. Gap: no Studio form to dry-run a human-authored batch; Studio only displays the report for agent proposals |
 | Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
 | Final approval/export | Human Studio UI | Human-only | Explicit final confirmation revokes Director; export stays local |
 | JSON project import/export | UI | Agent reads scoped projection and submits typed edits | File-level transfer remains human-controlled |
 | Music/riser/SFX buses, fades, source trims, PIP images, source graphics, silent B-roll video | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Separate asset consent; shared renderer |
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
+| Discover command payloads (D1) | Not yet: Studio advanced controls still hard-code their forms (deferred gap) | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
+| Publication readiness (D3) | **Backend only:** `POST /api/library/montage-readiness {session,variant,revision}` (no UI panel yet — gap) | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
 The original v10 Studio at / retains legacy MCP operations documented in
 [TOOL_CATALOG.md](TOOL_CATALOG.md). Some legacy tooling and security contracts
 differ; do not conflate `pausio_get_project` / `pausio_apply_command` with
 the scoped v11 tools. This is **not complete v10 → v11 feature parity**: remaining gaps below.
+
+## Command discovery (D1, server-side)
+
+`pausio_get_capabilities` (no arguments) returns `protocol_version`
+(`pausio.capabilities/2`), `tools_fingerprint` (SHA-256 of the declared
+tools; compare with the client's cached tools/list to detect a stale
+connector), `tool_count`, scoped `feature_flags`, `tool_argument_branches`
+and `multi_take.command_discovery` (batch limits, clock definitions,
+precondition/consent glossary and a compact index of the 40 v11 edit types).
+Full descriptors are paged: pass exactly one of
+`command_types` (1–8 distinct allowlisted types) or `cursor` (`"0"`, then
+`next_cursor`; 8 per page, 5 pages). Each descriptor gives the JSON-Schema
+payload (`additionalProperties:false`, required/optional fields, integer
+bounds, `x-unit`, `x-clock` = source | output | asset | none), `requires`
+(preconditions), `consent` (server-enforced grant requirements such as
+`text` for caption.*/graphic.*/scene.template.*), textual `bounds` for
+contextual rules and one minimal `example` with placeholder IDs.
+
+Feature flags state what this build implements and which grant each needs;
+they never report the active grant (read `pausio_list_sessions` /
+`pausio_get_montage`). Unknown types, duplicate types, invalid cursors or
+both arguments together fail closed with a bounded error that does not echo
+input. Descriptors carry no session data. `tests/test_montage_command_catalog.py`
+replays each example through `MontageAccess.handle` → `SessionStudio.edit_tape`
+→ `ProjectTape`, and checks that missing/unknown fields, out-of-range integers,
+bad enums and patterns are rejected while declared optional fields and
+non-time limits are accepted, and that declared consent flags match enforcement.
+
+`pausio_analyze_montage_pauses` keeps a flat inputSchema (top-level `oneOf`
+is not portable across chat clients) whose property descriptions and the
+`tool_argument_branches` entry state two exclusive branches: **benchmark**
+`{scope,variant,revision,assets}` and **clip** `{scope,variant,revision,clip_id}`
+with optional `preset`, and `engine`+`level` together only with
+`preset:"compare"`. The local MCP bridge rejects mixed or empty branches
+before contacting Studio; Studio enforces the same rules. A regression test
+checks declaration, bridge and the real handler agree on 13 cases.
+
+Unverified: a real ChatGPT/Claude client's tools/list after connector refresh
+(new description, lookup arguments and fingerprint) and end-to-end client use
+of paged descriptors. Studio advanced controls do not yet render from these
+descriptors.
 
 ## AI Director workflow (single initial authorization)
 
@@ -42,6 +86,7 @@ In the primary **Monta con AI** panel select an unapproved variant (or leave **N
 - Direct draft apply: `pausio_apply_montage_edits({scope,variant,revision,commands})`; same 1–24 command validation and reducer as stage, max 60 batches/grant. Illegal commands, stale revisions and unauthorized assets fail atomically.
 - Source observation: `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`, `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`; source time and verified hash, real bounded JPEG/WAV. Source and preview share rate limits and grant totals.
 - Preview observation: existing montage frame/audio tools reuse the selected Director modality permissions across draft revisions, not a stale artifact.
+- Dry run: `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
 - Proposal-only mode below remains supported, without any implicit upgrade.
 
 ## Multi-take proposal-only workflow and exact contract
@@ -71,7 +116,8 @@ In the primary **Monta con AI** panel select an unapproved variant (or leave **N
    `caption.sources.generate` = `{style,transcripts:{sha256:cache_key}}`).
    History commands use empty payload. No `timeline.approve`, arbitrary filters,
    export, or late-binding file paths. A staged batch leaves SQLite unchanged.
-5. Creator reviews exact typed edits and before/after duration in Studio and
+5. Creator reviews exact typed edits, before/after duration and the shared
+   validation report (identical to `pausio_validate_montage_edits`) in Studio and
    applies/discards using same-origin controls. Apply rechecks the full base
    fingerprint, revision, scope and candidate; writes atomically. Stale
    proposals cannot overwrite later manual edits. Undo/redo remains per event,
@@ -234,3 +280,62 @@ draft edit tools if editorial evidence supports a change; never automatically
 translate a low score to a word trim. If a candidate touches a caption
 clock, the review report abstains rather than silently dropping a caption.
 No new consent, raw score trace, text, media or project schema.
+
+## Publication readiness (D3)
+
+`pausio_get_montage_readiness({scope,variant,revision})` and the Studio
+endpoint `POST /api/library/montage-readiness {session,variant,revision}` call
+the same `montage_readiness.collect` service and return identical JSON. MCP
+uses the same grant checks as `pausio_get_montage` (edit grant, exact variant,
+every timeline/caption take authorized) plus the exact revision, and is limited
+to 12 calls/min per grant on top of the shared 60 reads/min. Stale revisions
+fail closed. The call never mutates the project, never clears a pending
+proposal, never starts a render and never returns caption, transcript, graphic
+or scene text (only random caption/clip IDs and numeric measures), with or
+without text consent.
+
+Response: `revision`, `timebase:"edited_output"`, `duration_ms`, `approved`,
+`render {kind, status: current|stale|absent, revision (null unless current),
+stale, job}`, `targets {integrated_lufs, true_peak_dbtp, tolerance_lu, source:
+project_master|plan_default}`, `measurements {measured_on, integrated_lufs,
+true_peak_dbtp, loudness_range_lu, master_target_status, black_frames:null,
+listening:null}`, `summary {error, warning, unknown, info, status:
+blocked|needs_review, publication_ready_claimed:false}`, `issues[]` (max 120,
+`issues_omitted`), `text_included:false`, `auto_applied:false`.
+
+Each issue: `code`, `severity` (error/warning/unknown/info), `output_range
+{start_ms,end_ms}` half-open in edited-output ms or null, `measured` (real
+value and threshold, or null), `evidence` (timeline, library_metadata,
+preview_report, stale_render, not_available, report_unavailable,
+not_measured), `suggestion` text, `candidate_command {type,target}` or null
+(a hint to stage/apply yourself; never auto-applied) and optional
+`suggested_tool`.
+
+Codes. Errors: `timeline_empty`, `source_missing`, `source_file_missing`
+(stored original absent or size changed; hash is not recomputed — render
+re-verifies), `source_metadata_mismatch`, `composition_asset_mismatch`.
+Warnings: `clip_very_short` (<600 ms), `audio_absent`, `voice_muted`,
+`caption_cut_at_join`, `caption_too_short` (<700 ms), `caption_too_long`
+(>46 chars, Pausio's own cue grouping limit), `caption_reading_speed_high`
+(>20 chars/s), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
+Unknown: `render_absent`, `render_stale`, `loudness_unmeasured`,
+`black_frames_not_measured` (always — the renderer runs no black detection),
+`listening_not_performed` (always). Info: `caption_flicker_gap` (<120 ms),
+`caption_font_outside_trial` (outside 60–72 px at 1080×1920),
+`captions_absent`, `caption_source_orphaned`, `final_approval_pending`.
+
+Loudness/true peak come only from the measured EBU R128 sidecar
+(`audio_master.measure_render`, decoded AAC) of a preview/review render of the
+exact current tape; renders are content-addressed by tape digest, so an older
+render is reported `stale` with revision null and never reused. Targets default
+to the plan's −14 LUFS / −1 dBTP (named constants in `montage_readiness.py`);
+when mastering is enabled the project's configured target and ceiling apply.
+
+Not implemented as codes because the v11 reducer already rejects them on every
+replay: zero-length or <100 ms clips, overlapping captions within a source,
+and image/video/audio overlays or scenes past the output end. Output caption
+overlaps across clips are impossible by construction.
+
+**Gap:** Studio has the endpoint but no readiness panel yet; linking each
+issue to the timeline (seek to `output_range.start_ms`) is a follow-up UI
+ticket in a focused `studio_static` module with Playwright coverage.

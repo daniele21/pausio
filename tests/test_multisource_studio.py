@@ -639,6 +639,86 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertIsNone(self.state()["agent_proposal"])
         with self.assertRaises(MCPToolError): call("get_montage")
 
+    def test_validate_montage_edits_is_a_side_effect_free_dry_run(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        a,b=self.upload(self.a),self.upload(self.b)
+        client=StudioClient(self.server.server_port)
+        origin={"Origin":"http://"+self.host}
+        body=dict(session="shoot",assets=[a],text=False,prepare=True,variant="angle-a",edit=True)
+        def grant(**kw):
+            self.assertEqual(self.req("POST","/api/library/grant-session",{**body,**kw},origin)[0],200)
+            return call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"]
+        scope=grant()
+        def call(name, **kw): return call_tool("pausio_"+name,dict(scope=scope,variant="angle-a",**kw),client)
+        def validate(commands, revision=0): return call("validate_montage_edits",revision=revision,commands=commands)
+        def snapshot():
+            s=self.state(); return json.dumps([s["project"],s["agent_proposal"]],sort_keys=True)
+        add={"type":"clip.add","payload":{"asset_id":a,"clip_id":"1"*32,"start_ms":0,"end_ms":1500}}
+        gain={"type":"clip.audio.gain","payload":{"clip_id":"1"*32,"gain_db":-3}}
+        before=snapshot()
+        ok=validate([add,gain])
+        self.assertTrue(ok["ok"]); self.assertEqual(ok["errors"],[]); self.assertFalse(ok["persisted"])
+        self.assertEqual((ok["revision"],ok["before_duration_ms"],ok["projected_duration_ms"]),(0,0,1500))
+        self.assertEqual(ok["changed_ranges"]["timeline"],{"before":{"start_ms":0,"end_ms":0},"after":{"start_ms":0,"end_ms":1500}})
+        self.assertEqual(ok["word_intersections"],{"status":"unknown","reason":"text_consent_required"})
+        self.assertEqual(ok["missing_assets"]["assets"],[])
+        self.assertEqual(ok["caption_collisions"]["cue_overlaps"],[])
+        self.assertEqual(snapshot(),before)
+        # Failures are indexed, nothing changes and the batch-level guards still reject.
+        bad=validate([add,{**gain,"payload":{"clip_id":"1"*32,"gain_db":900}}])
+        self.assertFalse(bad["ok"]); self.assertEqual(bad["error_collection"],"stopped_at_first_failing_index")
+        self.assertEqual([(e["index"],e["code"],e["type"]) for e in bad["errors"]],[(1,"invalid_payload","clip.audio.gain")])
+        self.assertIsNone(bad["projected_duration_ms"])
+        denied=validate([{"type":"timeline.approve","payload":{}},{"type":"caption.clear","payload":{}},add,
+                         {**add,"payload":{**add["payload"],"asset_id":b}}])
+        self.assertEqual([(e["index"],e["code"]) for e in denied["errors"]],
+                         [(0,"command_not_allowed"),(1,"text_consent_required"),(3,"asset_not_authorized")])
+        self.assertEqual(denied["error_collection"],"all_state_independent_checks")
+        for commands,revision in [([add],5),([],0),([add]*25,0)]:
+            with self.assertRaises(MCPToolError): validate(commands,revision)
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_validate_montage_edits",dict(scope=scope,variant="angle-b",revision=0,commands=[add]),client)
+        self.assertEqual(snapshot(),before)
+        # A pending proposal survives validation unchanged and Studio shows the same report.
+        staged=call("stage_montage_edits",revision=0,commands=[add,gain])
+        pending=self.state()["agent_proposal"]
+        self.assertEqual(pending["validation"]["projected_duration_ms"],ok["projected_duration_ms"])
+        self.assertEqual(pending["validation"]["changed_ranges"],ok["changed_ranges"])
+        again=validate([add])
+        self.assertIn("pending_proposal",again["write_blockers"])
+        self.assertFalse(validate([add,gain,gain,{"type":"clip.remove","payload":{"clip_id":"2"*32}}])["ok"])
+        self.assertEqual(self.state()["agent_proposal"],pending)
+        self.assertEqual(self.state()["project"]["revision"],0)
+        self.assertEqual(self.req("POST","/api/library/discard-agent-proposal",
+                                  dict(session="shoot",variant="angle-a",proposal_id=staged["proposal_id"]),origin)[0],200)
+        # Director: no budget, undo history or revision consumed; projection equals apply.
+        scope=grant(text=True,director={"frames":False,"audio":False})
+        access=self.server.library_studio.access
+        dry=validate([add,gain])
+        self.assertEqual((access.director_batches,self.state()["project"]["revision"]),(0,0))
+        self.assertFalse(self.state()["project"]["can_undo"])
+        applied=call("apply_montage_edits",revision=0,commands=[add,gain])
+        self.assertEqual(applied["duration_ms"],dry["projected_duration_ms"])
+        self.assertEqual(call("get_montage")["duration_ms"],dry["projected_duration_ms"])
+        words=[{"text":"Prima","start_ms":100,"end_ms":400},{"text":"Dopo","start_ms":500,"end_ms":900}]
+        captions={"type":"caption.sources.set","payload":{"style":"social","sources":[{"sha256":a,"cues":[
+            {"id":"c"*32,"start_ms":100,"end_ms":900,"text":"Prima Dopo","words":words}]}]}}
+        rev=call("apply_montage_edits",revision=2,commands=[captions])["revision"]
+        self.assertEqual(access.director_batches,2)
+        trim=lambda end:{"type":"clip.trim","payload":{"clip_id":"1"*32,"start_ms":0,"end_ms":end}}
+        cut=validate([trim(700)],rev)
+        self.assertTrue(cut["ok"])
+        self.assertEqual([(h["word"],h["source_ms"],h["edge"]) for h in cut["word_intersections"]["intersections"]],[("Dopo",700,"end")])
+        self.assertEqual(cut["changed_ranges"]["timeline"],{"before":{"start_ms":0,"end_ms":1500},"after":{"start_ms":0,"end_ms":700}})
+        self.assertEqual(validate([trim(450)],rev)["word_intersections"]["intersections"],[])
+        self.assertEqual(access.director_batches,2)
+        self.assertEqual(call("apply_montage_edits",revision=rev,commands=[trim(700)])["duration_ms"],cut["projected_duration_ms"])
+        # Own bounded limiter, independent from stage/apply attempts.
+        self.server.library_studio.access.montage.validations.extend([time.monotonic()]*20)
+        with self.assertRaises(MCPToolError): validate([gain],rev+1)
+
     def test_ai_director_single_grant_iterative_edit_and_observe(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool, response_for
         self.post("create", {"session":"shoot","title":"Shoot"})

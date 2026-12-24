@@ -163,6 +163,8 @@
 
 .library-agent-command { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; font-size: .8rem; }
 #agent-proposal { margin-top: .75rem; border-top: 1px solid var(--border, #52525b); padding-top: .75rem; }
+#agent-proposal-validation p { margin: .25rem 0; overflow-wrap: anywhere; }
+.library-validation-issues { padding-inline-start: 1.4rem; margin: .25rem 0 .5rem; overflow-wrap: anywhere; }
 #agent-proposal-commands { padding-inline-start: 1.4rem; max-height: 24rem; overflow: auto; }
 
 .library-scene-form { display:grid; gap:8px; grid-template-columns:minmax(0,1fr); margin:8px 0; }
