@@ -341,3 +341,31 @@ score is not calibrated proof of silence; do not generate or apply a split
 from this experimental evidence. This avoids turning a model disagreement
 into disappearing words or captions. Both clients use the same bounded
 source-time report, and existing Director audio consent/quotas for listening.
+
+## D4: compare drafts from the existing history, no snapshot store
+
+A v11 tape already stores every command, the active cursor and the inactive
+redo tail, and `_replay(commands[:k])` deterministically rebuilds the state at
+any position. Draft comparison therefore addresses history positions instead
+of adding a snapshot tool, table or bounded per-variant store. A reference is
+`{history_index, digest}` with a SHA-256 chain over the media header and the
+command prefix (event IDs are unique UUIDs): prefixes are never rewritten, so
+a reference resolves to exactly the same state or is rejected as stale (for
+example after Undo + new edit truncated the redo tail). Comparison is a pure
+read: no write, no cursor/revision change, no undo entry, no proposal or
+Director budget use. One service (`montage_compare.compare`) serves MCP and
+Studio; it reuses D2 `changed_ranges`/`word_intersections`/`caption_collisions`
+and D3 `assess` per side and never returns text or pixels.
+
+Scope is the single granted variant; each side must also pass the current take
+allowlist. Monotonic revision tokens of past positions are not recorded, so
+sides report `history_index`/`digest` and a revision only for the active side.
+Render artifacts are content-addressed by the full tape document (including
+revision and redo tail) and Studio keeps one render per kind; loudness is
+therefore taken only from the D3-validated sidecar of a render whose digest
+equals an exactly reconstructed document (current tape, or the tip-time
+document of that position probed over the last 4096 revisions), otherwise
+`unknown`. Trade-off accepted: drafts lost to redo-tail truncation and
+historical loudness after a render is replaced are not comparable. If those
+become important, add explicit immutable snapshots in a later ADR rather than
+changing undo semantics.

@@ -82,6 +82,8 @@
   const audioUI = createLibraryAudioUI({command,element,button,report});
   const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,
     play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
+  const readinessUI = createLibraryReadinessUI({element,button,post,scope,time,play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
+  const commandEditorUI = createLibraryCommandEditorUI({element,button,report,perform,post,scope,seconds});
   const evidenceUI = createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time,seconds,locked,monitor:()=>chosen?{asset_id:chosen.asset_id,start_ms:Math.round(Number($('clip-start').value)*1000),end_ms:Math.round(Number($('clip-end').value)*1000)}:null});
   function chooseTake(take, proxy=null, seek=null) {
     const changed = chosen?.asset_id!==take.asset_id || playerProxy!==proxy;
@@ -453,6 +455,8 @@
     const p=data.project; $('project-actions').hidden=!p; $('manual-montage-empty').hidden=!!p; $('master-options').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
     drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
+    readinessUI.draw(p,busy,session+':'+variant);
+    commandEditorUI.draw(p,data.takes,data.composition_assets,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;
     $('add-clip').disabled=busy||!chosen||!p; $('repair-proxy').disabled=busy||!chosen;

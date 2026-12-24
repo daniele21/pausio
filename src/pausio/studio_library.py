@@ -302,13 +302,9 @@ class SessionStudio:
                         tape = ProjectTape(imported.media, imported.commands, history_cursor=imported.history_cursor,
                                            revision=max(tape.revision + 1, imported.revision))
                     elif action == "command-batch":
-                        commands = body["commands"]
-                        if (not isinstance(commands,list) or not 1<=len(commands)<=18 or
-                                any(not isinstance(cmd,dict) or cmd.get("type")!="video.transform.add" for cmd in commands)):
-                            raise LibraryError("Seleziona fino a 18 proposte di movimento.")
-                        for cmd in commands:
-                            self._keys(cmd, ("type","payload"))
-                            tape = self.edit_tape(lib, session, tape, cmd["type"], cmd["payload"])
+                        # Same montage_batch builder as the Studio dry run and MCP.
+                        from pausio import studio_command_editor
+                        tape = studio_command_editor.build(self, lib, session, tape, body["commands"])
                     else:
                         tape = self.edit_tape(lib, session, tape, body["type"], body["payload"])
                     self._save(lib, session, variant, tape)

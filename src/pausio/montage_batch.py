@@ -22,6 +22,16 @@ _COMPOSITION_REFS = {"audio.update", "audio.clip.mix", "audio.remove", "image.ov
                      "image.overlay.remove", "video.overlay.update", "video.overlay.remove"}
 
 
+# Actor-specific wording only; the checks themselves are identical. The human
+# Studio batch ("command-batch" / "command-dry-run") passes actor="human".
+_MESSAGES = {
+    "agent": {"not_allowed": "Comando agente non consentito.",
+              "approval": "L'agente non può ripristinare una conferma finale."},
+    "human": {"not_allowed": "Comando non disponibile nei lotti di Studio.",
+              "approval": "Un lotto non può ripristinare la conferma finale: usa Conferma montaggio."},
+}
+
+
 class BatchCommandError(LibraryError):
     """A command-level rejection; str() is the same message stage/apply raise."""
 
@@ -39,7 +49,7 @@ def check_batch_shape(commands):
         raise LibraryError("Proponi da 1 a 24 comandi (massimo 192 KiB).")
 
 
-def authorize_command(access, studio, index, command, allowed):
+def authorize_command(access, studio, index, command, allowed, actor="agent"):
     """State-independent checks (shape, allowlist, consent, take/asset IDs)."""
     def fail(code, message, kind=None):
         raise BatchCommandError(index, code, message, kind)
@@ -49,7 +59,7 @@ def authorize_command(access, studio, index, command, allowed):
         fail("invalid_command", str(exc))
     kind, payload = command["type"], command["payload"]
     if not isinstance(kind, str) or kind not in allowed or not isinstance(payload, dict):
-        fail("command_not_allowed", "Comando agente non consentito.", kind if isinstance(kind, str) else None)
+        fail("command_not_allowed", _MESSAGES[actor]["not_allowed"], kind if isinstance(kind, str) else None)
     if kind.startswith("caption.") and not access.text:
         fail("text_consent_required", "Consenti l'accesso al testo per modificare i sottotitoli.", kind)
     try:
@@ -81,11 +91,11 @@ def _composition_rows(tape):
             for row in (*tape.view.audio_clips, *tape.view.image_overlays, *tape.view.video_overlays)}
 
 
-def build_candidate(access, studio, lib, base, commands, *, allowed, check_tape):
+def build_candidate(access, studio, lib, base, commands, *, allowed, check_tape, actor="agent"):
     """Apply commands in order to an in-memory candidate; raise at first failing index."""
     candidate = base
     for index, command in enumerate(commands):
-        kind, payload = authorize_command(access, studio, index, command, allowed)
+        kind, payload = authorize_command(access, studio, index, command, allowed, actor)
 
         def fail(code, message):
             raise BatchCommandError(index, code, message, kind)
@@ -115,22 +125,23 @@ def build_candidate(access, studio, lib, base, commands, *, allowed, check_tape)
         except LibraryError as exc:
             fail("asset_not_authorized", str(exc))
         if candidate.view.approved:
-            fail("approval_forbidden", "L'agente non può ripristinare una conferma finale.")
+            fail("approval_forbidden", _MESSAGES[actor]["approval"])
     return candidate
 
 
-def validate_batch(access, studio, lib, base, commands, *, allowed, check_tape):
+def validate_batch(access, studio, lib, base, commands, *, allowed, check_tape, actor="agent"):
     """Return (candidate or None, errors, collection mode) without side effects."""
     static = []
     for index, command in enumerate(commands):
         try:
-            authorize_command(access, studio, index, command, allowed)
+            authorize_command(access, studio, index, command, allowed, actor)
         except BatchCommandError as exc:
             static.append(exc.as_dict())
     if static:
         return None, static, "all_state_independent_checks"
     try:
-        return build_candidate(access, studio, lib, base, commands, allowed=allowed, check_tape=check_tape), [], "none"
+        return build_candidate(access, studio, lib, base, commands, allowed=allowed, check_tape=check_tape,
+                               actor=actor), [], "none"
     except BatchCommandError as exc:
         return None, [exc.as_dict()], "stopped_at_first_failing_index"
 

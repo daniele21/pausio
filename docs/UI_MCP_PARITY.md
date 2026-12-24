@@ -22,15 +22,16 @@ effects and validation, not that remote clients can bypass user consent.
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
 | Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Director: direct source frame/audio tools; legacy: evidence-pack review/consent; motion clips local/file handoff |
-| Validate a batch before writing (D2) | Staged AI proposal panel shows the same report (projected duration, changed range, word intersections, missing assets, caption overlaps) | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.build_candidate` shared with stage/apply; nothing saved, staged, rendered or added to history. Gap: no Studio form to dry-run a human-authored batch; Studio only displays the report for agent proposals |
+| Validate a batch before writing (D2) | Staged AI proposal panel shows the same report; **Comandi avanzati → Verifica** dry-runs a human-authored batch (`POST /api/library/command-dry-run`) with the same renderer and highlights the failing row | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.validate_batch`/`build_candidate` + `report` shared by MCP stage/apply/validate and Studio `command-batch`/`command-dry-run` (`studio_command_editor.py`); nothing saved, staged, rendered or added to history. Gap: the human dry run has no per-minute limiter (local CSRF-guarded Studio only) |
 | Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
 | Final approval/export | Human Studio UI | Human-only | Explicit final confirmation revokes Director; export stays local |
 | JSON project import/export | UI | Agent reads scoped projection and submits typed edits | File-level transfer remains human-controlled |
 | Music/riser/SFX buses, fades, source trims, PIP images, source graphics, silent B-roll video | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Separate asset consent; shared renderer |
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
-| Discover command payloads (D1) | Not yet: Studio advanced controls still hard-code their forms (deferred gap) | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
-| Publication readiness (D3) | **Backend only:** `POST /api/library/montage-readiness {session,variant,revision}` (no UI panel yet — gap) | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
+| Discover command payloads (D1) | **Comandi avanzati** (collapsed, timeline panel) generates forms from the same descriptors via `POST /api/library/command-descriptors`; the existing specialised panels still hard-code their own forms | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
+| Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
+| Compare drafts (D4) | **Backend only:** `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}` (no UI yet — gap) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
 The original v10 Studio at / retains legacy MCP operations documented in
@@ -76,8 +77,49 @@ checks declaration, bridge and the real handler agree on 13 cases.
 
 Unverified: a real ChatGPT/Claude client's tools/list after connector refresh
 (new description, lookup arguments and fingerprint) and end-to-end client use
-of paged descriptors. Studio advanced controls do not yet render from these
-descriptors.
+of paged descriptors.
+
+### Studio advanced command editor (D1 + D2, human side)
+
+`studio_static/library_command_editor_ui.js` is a collapsed **Comandi
+avanzati** section inside the montage timeline panel (not a primary panel;
+the Director card stays the main path). It loads
+`POST /api/library/command-descriptors {}` → `{protocol_version, batch,
+clocks, descriptors}`, where `descriptors` is exactly the concatenated
+`pausio_get_capabilities` cursor pages (tested equal). Commands are grouped
+by family; each payload form is generated from the JSON Schema: integers
+with `x-unit`/bounds as number inputs (labels name the source/output/asset
+clock), enums as selects, booleans as checkboxes, patterned strings as text
+inputs, optional fields behind an explicit "Includi" checkbox, nested
+objects as fieldsets and arrays / free-form objects (`clip.split` parts,
+`caption.sources.set`, scene `content`, transcript maps) as JSON textareas
+that must parse. Examples are prefilled with real IDs from the current
+project (clips, takes, composition assets, captions, overlay/effect/scene
+rows; fresh IDs for new rows). Out-of-range integers are deliberately sent so
+the server, the only validator, reports them on the row.
+
+A batch holds up to 24 commands. **Verifica** posts
+`POST /api/library/command-dry-run {session, variant, revision, commands}`
+(same CSRF/Origin/`X-Pausio-Client` guards as every Studio POST; 409 on a
+stale revision) and receives the MCP validate shape with
+`mode:"human"`, `persisted:false`, indexed `errors`, `error_collection`,
+`before_duration_ms`, `write_blockers` (`job_running`), `resets_approval`
+and the shared `montage_batch.report` (projected duration, changed ranges,
+word intersections, missing assets, caption collisions), rendered by
+`library_validation_ui.js`. **Applica** is enabled only for an `ok` report
+whose batch and revision are unchanged, and posts the same commands to the
+existing `command-batch` mutation at that revision. `command-batch` now runs
+`studio_command_editor.build` → `montage_batch.build_candidate` (previously it
+accepted only ≤18 `video.transform.add`), so dry run and apply cannot drift.
+The write is atomic (all or nothing); each command remains one undo step.
+
+Human authority: the creator's batch uses the same v11 allowlist as agents
+(`MONTAGE_EDIT_TYPES`) with all session takes, composition assets and text;
+`timeline.approve` is not batchable and a batch may not end by restoring
+final approval (explicit "Conferma montaggio" only). Unchanged: the
+single-command `command` path for the specialised panels. Not done: a dry
+run for the specialised panels' single edits, a rate limit on the human
+dry run, and real-footage usability testing of the generated forms.
 
 ## AI Director workflow (single initial authorization)
 
@@ -336,6 +378,104 @@ replay: zero-length or <100 ms clips, overlapping captions within a source,
 and image/video/audio overlays or scenes past the output end. Output caption
 overlaps across clips are impossible by construction.
 
-**Gap:** Studio has the endpoint but no readiness panel yet; linking each
-issue to the timeline (seek to `output_range.start_ms`) is a follow-up UI
-ticket in a focused `studio_static` module with Playwright coverage.
+**Studio UI.** `studio_static/library_readiness_ui.js` (+ `library_readiness_ui.css`)
+adds a collapsed *Pronto per pubblicare?* section under *Genera anteprima*
+in the montage review flow (no new primary panel). *Verifica ora* fetches the
+endpoint for the current session/variant/revision; once requested, the open
+section re-reads after each edit (new revision) and when a preview/review
+render finishes. It shows render status (current with measured integrated
+LUFS, target, true peak and LRA; stale/absent with a prompt to generate a
+preview), counts per severity, the blocked/needs-review verdict, and issues
+grouped by severity with Italian labels and hints per code, readable
+measured values and the evidence source (IDs omitted). It always states that
+listening and black frames are not verified and that final approval/export
+stay manual. Each issue with `output_range` is a keyboard-operable button:
+with a current preview it seeks `#assembly-player` to `start_ms` (edited
+output time); otherwise it seeks the source take at the projected source
+time of the containing clip and says so. Intersecting timeline clips are
+highlighted until the revision changes. The UI never edits, renders,
+approves or applies a `candidate_command`, and text is set via `textContent`
+only (the endpoint returns no caption text). Playwright
+(`tests/browser/test_readiness_playwright.py`) drives the real flow (UI
+session, upload, clips, readiness vs endpoint JSON, source seek, real FFmpeg
+preview → `current` with real LUFS, keyboard seek of the preview, trim →
+`stale`) and checks 1440/390/320 px without horizontal overflow.
+
+**Remaining gaps:** issue hints are Italian copies keyed by code (the server
+`suggestion` is English and only used for unknown future codes); clip-level
+ranges are highlighted per clip, not as a sub-clip range marker; no
+`candidate_command` shortcut (deliberately: edits stay explicit); screen
+reader and Safari behaviour are not verified.
+
+## Compare drafts (D4)
+
+`pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})`
+and `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}`
+call the same `montage_compare.compare` service and return identical JSON for
+the same text consent (Studio is the local creator and always uses text-aware
+word checks; neither returns text). Decision record: DECISIONS.md "D4".
+
+**Drafts are history positions, not snapshots.** A draft is position `k` of
+the variant's existing command history (`0` = empty, `cursor` = active, `>
+cursor` = redo tail), replayed read-only. A reference is
+`{history_index, digest}`; `digest` is a SHA-256 chain over the media header
+and `commands[:k]` (event IDs are unique), so it resolves to exactly the same
+state or is rejected (`nonexistent`/`stale`, e.g. after a new edit truncated
+the redo tail). `pausio_get_montage` returns `draft_history {cursor, length,
+omitted_older, points[≤40] {history_index, digest, position:
+past|active|redo_tail, command_type}}` and every comparison echoes it.
+Omitting `baseline` (or `null`) means `cursor-1`; omitting `candidate` means the
+active position. Nothing is written: no snapshot, cursor, revision, redo tail,
+render, proposal or Director budget changes. `revision` must equal the current
+project revision (like every other montage tool).
+
+**Scope.** MCP uses the `pausio_get_montage` grant checks for the variant
+(other variants are rejected; grants are single-variant, so cross-variant
+comparison is not possible). Each side must also pass the take allowlist: a
+historical draft using a take outside the current grant is rejected.
+Composition-layer changes whose asset is not consented are omitted
+(`layers_omitted_unauthorized`). 12/min per grant on top of 60 reads/min.
+
+**Response.** `schema_version`, `variant`, `revision`, `timebase:"edited_output"`,
+`identical`, `baseline` / `candidate` sides, `deltas`, `matched_frames`,
+`history`, `text_included:false`, `read_only:true`, `persisted:false`. Each side:
+`history_index`, `digest`, `position`, `command_type`, `revision` (current
+revision for the active side, null otherwise: history does not record past
+revision tokens), `duration_ms`, `clip_count`, `approved`, `joins {count,
+inside_words (null without text consent), word_check, caption_cut_at_join,
+clip_very_short}`, `captions {cue_count, cue_overlaps, scene_template_overlaps,
+issues{caption_* counts}}`, `readiness {summary, status, issue_codes{code:count},
+issues_omitted}` (D3 `assess` run on that draft), `render {status:
+current|matched_digest|stale|absent|unknown, kind, matched_revision}` and
+`loudness {status: measured|unknown, reason, measured_on, integrated_lufs,
+true_peak_dbtp, loudness_range_lu, master_target_status}`. Deltas (candidate −
+baseline): `duration_ms`; `clips {added, removed, changed, moved}` by stable
+clip ID; `changed_ranges` (D2 `changed_ranges`); `joins {count, added, removed,
+added_output_ms, new_boundaries_inside_words}` (D2 `word_intersections`
+without the word text; `unknown` without text consent); `captions {cue_count,
+cue_overlaps, cues_added, cues_removed}` (IDs only); `issues {code: delta}`;
+`loudness {status, integrated_lu, true_peak_db}` only when both sides are
+measured.
+
+**Loudness evidence.** Renders are content-addressed by the full tape document
+(including the monotonic revision and redo tail) and Studio keeps only the
+latest render per kind and variant. A side is `measured` only from the
+existing D3-validated sidecar of a render whose digest equals an exactly
+reconstructed document: the current tape, or the position's tip-time document
+`{commands[:k], cursor k, revision r}` for r in the last 4096 revisions. To
+compare two measured drafts, render the baseline as `review` and the candidate
+as `preview` (or vice versa); `measured_on` says which. Everything else is
+`unknown`; the tool never renders.
+
+**Matched frames.** Up to 6 `matches {asset_id, source_ms,
+baseline_output_ms, candidate_output_ms, baseline_clip_id, candidate_clip_id}`
+where both drafts show the same source instant, plus `shared_source_ms`. No
+pixels: fetch with `pausio_get_take_frame` at `source_ms` (Director + frames
+consent) or `pausio_get_montage_frame` at the output time for the side that is
+the current revision with a current preview (`fetch.edited_output`).
+
+**Gaps:** no Studio UI (endpoint only; a focused `studio_static` module with
+Playwright coverage is a follow-up). No comparison against a pending staged
+proposal, across variants, or with drafts lost when Undo + new edit truncated
+the redo tail. Historical loudness exists only while that exact render is the
+latest of its kind. Black frames and listening remain unmeasured.

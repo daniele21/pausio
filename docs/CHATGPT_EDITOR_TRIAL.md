@@ -178,7 +178,7 @@ applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.
 
 ## AI Director (v11, single initial authorization)
 
-In the main Monta con AI card select a draft or leave Nuovo montaggio selected, review the disclosed permission summary (customize only if needed), then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Before each write the client may call `pausio_validate_montage_edits` with the same arguments to get indexed errors, projected duration and risk checks without changing the draft (20/min, no Director budget). Refresh the actual connector after installing a version with the 45-tool catalog.
+In the main Monta con AI card select a draft or leave Nuovo montaggio selected, review the disclosed permission summary (customize only if needed), then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Before each write the client may call `pausio_validate_montage_edits` with the same arguments to get indexed errors, projected duration and risk checks without changing the draft (20/min, no Director budget). Refresh the actual connector after installing a version with the 46-tool catalog.
 
 ## Check publication readiness
 
@@ -190,6 +190,20 @@ is absent or stale, then read readiness again for measured loudness and true
 peak. Black frames and listening are never measured by Pausio; inspect frames
 and listen (with granted modalities) or hand those checks to the creator.
 `candidate_command` is only a hint; stage or apply your own validated batch.
+
+## Compare drafts
+
+To judge whether a batch improved the draft, call
+`pausio_compare_montage_drafts({scope,variant,revision})`: by default it
+compares the position before the latest edit with the active one. Pick other
+drafts from `pausio_get_montage` → `draft_history.points` (pass
+`{history_index, digest}`; redo-tail drafts after Undo are allowed). Read the
+duration, clip, join, caption and issue deltas; loudness compares only when
+both drafts have a measured render of that exact state (render the baseline as
+`review` before editing and the candidate as `preview`). Use `matched_frames`
+timestamps with `pausio_get_take_frame` / `pausio_get_montage_frame` to look
+at the same moment in both drafts. The tool never restores a draft; use
+`history.undo`/`history.redo` through apply/stage if you decide to go back.
 
 ## Discover command payloads first
 

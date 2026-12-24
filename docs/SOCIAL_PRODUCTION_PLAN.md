@@ -83,7 +83,7 @@ These names are design proposals, unavailable until the catalog, Studio and
 runtime tests land (D2 has landed locally; see its status note). Prefer extending discovery and reusing batch edits over
 adding a separate tool for each effect.
 
-1. [x] **D1 · Discover usable commands.** *Implemented server-side (branch feat/mcp-capabilities-discovery): protocol_version, tools_fingerprint, scoped feature flags, paged descriptors for all 40 types replayed through the real stage handler, explicit pause-analysis branches. Not yet verified: real client tools/list after refresh; Studio advanced controls reusing descriptors is deferred.* Original scope: Extend get_capabilities with protocol
+1. [x] **D1 · Discover usable commands.** *Implemented server-side (branch feat/mcp-capabilities-discovery): protocol_version, tools_fingerprint, scoped feature flags, paged descriptors for all 40 types replayed through the real stage handler, explicit pause-analysis branches. Not yet verified: real client tools/list after refresh. Studio: the collapsed **Comandi avanzati** editor now generates its forms from the same descriptors (`POST /api/library/command-descriptors`, tested equal to the MCP pages); the specialised Studio panels still hard-code their forms.* Original scope: Extend get_capabilities with protocol
    version, per-operation argument shapes and scoped feature flags. Expose
    payload schemas, examples, units, bounds and clock for allowed commands
    via paged lookup by type. Today the batch payload is a generic object.
@@ -106,18 +106,20 @@ adding a separate tool for each effect.
    projected duration, changed output ranges, word intersections from caption
    word timing (text consent only), missing files (presence/size, not
    re-hashed) and caption cue overlaps / scene co-occurrence (geometry
-   unknown). Studio shows the same report on staged AI proposals. Not done:
-   a Studio dry run for human-authored batches, layout-geometry caption
+   unknown). Studio shows the same report on staged AI proposals and, since
+   the advanced command editor, on human-authored batches via
+   `POST /api/library/command-dry-run` (same builder as the widened
+   `command-batch`; tests prove no state/revision/history/proposal change and
+   identical errors and projection on apply). Not done: layout-geometry caption
    collisions, ASR-transcript (non-caption) word checks, and real ChatGPT/Claude
-   client discovery of the 45-tool catalog.
+   client discovery of the 46-tool catalog.
 3. **D3 · Inspect publication readiness.** Proposed pausio_get_montage_readiness
    takes scope, variant and revision. Return render revision, measured values,
    issue codes, severity, output ranges, evidence availability and suggested
    fixes. Studio links each issue to its timeline location. Reuse preview jobs
    for expensive measures. A stale render or absent listening check stays
    unknown. Never return private text without grant or auto-approve.
-   *Status (D3): server + Studio backend implemented,
-   Studio UI pending.* `pausio_get_montage_readiness` and
+   *Status (D3): server, Studio backend and Studio UI implemented.* `pausio_get_montage_readiness` and
    `POST /api/library/montage-readiness` share `montage_readiness.collect` and
    return identical JSON (tested over real HTTP). It reads only, binds to the
    revision, is limited to 12/min, and never returns text. Its timeline checks
@@ -126,14 +128,37 @@ adding a separate tool for each effect.
    outside the trial size, and muted/absent audio. Integrated LUFS and true
    peak come only from the measured sidecar of a preview of the exact current
    tape. A stale or absent render, black frames (not detected by the renderer)
-   and listening stay `unknown`. Not done: the Studio panel linking issues to
-   the timeline (the endpoint exists, the UI gap is recorded in
-   UI_MCP_PARITY.md), black-frame detection, and a real-client tools/list
-   check after refresh. Contract: UI_MCP_PARITY.md § Publication readiness.
+   and listening stay `unknown`. Studio shows a collapsed *Pronto per
+   pubblicare?* section in the review flow (`library_readiness_ui.js`): render
+   status with measured LUFS, severity counts, Italian issue labels, and
+   keyboard-operable issues that seek the current preview (output time) or the
+   source take, with timeline highlight; covered by a real Playwright flow.
+   Not done: black-frame detection, a sub-clip range marker on the timeline,
+   and a real-client tools/list check after refresh. Contract: UI_MCP_PARITY.md § Publication readiness.
 4. **D4 · Compare drafts.** Design scoped snapshots and comparison only after
    D1–D3. Bind baseline and candidate to immutable revisions within authorized
    scope. Compare duration, join risk, captions, loudness and matched frames.
    Disallow cross-variant access outside the grant. Keep original history intact.
+   *Status (D4): server + Studio backend implemented, local tests only, Studio
+   UI pending.* No snapshot store was needed: `pausio_compare_montage_drafts`
+   and `POST /api/library/montage-compare` (shared `montage_compare.compare`,
+   identical JSON, tested over real HTTP/MCP) compare two positions of the
+   variant's existing undo/redo history, replayed read-only and referenced as
+   `{history_index, digest}` (hash chain over the command prefix, so a
+   reference is immutable or rejected as stale). `pausio_get_montage` lists
+   the last 40 positions as `draft_history`. Scope is the single granted
+   variant; other variants and drafts using takes outside the grant are
+   rejected. It reports per side duration, clips, joins (word cuts with text
+   consent), caption cue counts/overlaps/issue counts and D3 issue counts, plus
+   deltas, and up to 6 matched source instants to fetch with the existing
+   frame tools. Loudness is reported only from the existing measured sidecar
+   of a render whose digest equals an exactly reconstructed draft (current
+   tape or the position's tip-time document); otherwise `unknown`. Never text,
+   pixels, renders or history/proposal changes; 12/min. Not done: Studio UI,
+   comparing a pending proposal, cross-variant comparison (grants are
+   single-variant), drafts lost to redo-tail truncation, and historical
+   loudness once Studio has replaced that render (one per kind is kept).
+   Contract: UI_MCP_PARITY.md § Compare drafts.
 
 ## Phase 1 · P0 publication-ready baseline
 
