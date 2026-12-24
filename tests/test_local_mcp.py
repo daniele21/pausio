@@ -375,6 +375,26 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertTrue({"clip_id", "assets", "engine", "level", "preset"} <= vad["properties"].keys())
         self.assertIn("compare", vad["properties"]["preset"]["enum"])
 
+    def test_d1_capabilities_version_lookup_and_pause_branches(self):
+        from unittest.mock import Mock
+        from pausio.montage_access import MONTAGE_EDIT_TYPES
+        report = call_tool("pausio_get_capabilities", {}, FakeStudio())
+        self.assertEqual(report["protocol_version"], "pausio.capabilities/2")
+        self.assertEqual(report["tool_count"], len(TOOLS))
+        self.assertEqual({row["type"] for row in report["multi_take"]["command_discovery"]["index"]}, set(MONTAGE_EDIT_TYPES))
+        page = call_tool("pausio_get_capabilities", {"command_types": ["caption.retime"]}, FakeStudio())
+        self.assertEqual(page["command_descriptors"][0]["clock"], "source")
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_capabilities", {"command_types": ["timeline.approve"]}, FakeStudio())
+        base = dict(scope="1"*32, variant="a", revision=1)
+        studio = Mock()
+        call_tool("pausio_analyze_montage_pauses", {**base, "assets": ["a"*64]}, studio)
+        self.assertEqual(studio.request.call_count, 1)
+        for bad in ({**base, "assets": ["a"*64], "clip_id": "2"*32}, base):
+            with self.assertRaises(MCPToolError):
+                call_tool("pausio_analyze_montage_pauses", bad, studio)
+        self.assertEqual(studio.request.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

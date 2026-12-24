@@ -6,6 +6,8 @@ human timeline approval stays in Studio.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 from .local_asr import ASR_MODELS, LANGUAGES
 
@@ -82,6 +84,8 @@ SESSION_TOOLS = [
 
 
 from .montage_access import MONTAGE_EDIT_TYPES
+from .montage_command_catalog import (CAPABILITIES_PROTOCOL, CONSENTS, REQUIREMENTS, CommandLookupError, discovery_summary,
+                                      lookup as command_lookup)
 
 _VARIANT = {"type": "string", "minLength": 1, "maxLength": 80}
 MONTAGE_TOOLS = [
@@ -108,12 +112,14 @@ MONTAGE_TOOLS = [
                   data_base64={"type":"string","maxLength":699052,"minLength":4}), read_only=False),
     _tool("pausio_suggest_montage_visual_fx", "Suggest bounded motion based on actual montage cut and caption boundaries. Read-only and revision-bound; stage selected commands for user review.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, preset={"type":"string","enum":["naturale","educativo","dinamico"]})),
-    _tool("pausio_analyze_montage_pauses", "Supply assets alone with scope/variant/revision for full-source seven-setting benchmark (10 min total), or clip_id with preset compare and optional engine+level pair (webrtc 0-3, silero 35/50/65 percent). Default compare detector WebRTC 1. Energy presets default natural. Poll montage job for word protection, raw and ASR-guarded potential, and revision-bound proposals. Silero reconciliation reports bounded source-time conflicts, model scores and optional boundary listening candidates; these are read-only evidence, never automatic splits. Never apply blocked splits.",
-          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, clip_id={"type":"string","pattern":"^[a-f0-9]{32}$"},
-                     assets={"type":"array","items":_ASSET,"minItems":1,"maxItems":32,"uniqueItems":True},
-                     engine={"type":"string","enum":["webrtc","silero"]},
-                     level={"type":"integer","enum":[0,1,2,3,35,50,65]},
-                     preset={"type":"string","enum":["natural","balanced","dynamic","compare"]}),
+    _tool("pausio_analyze_montage_pauses", "Two mutually exclusive argument branches (see pausio_get_capabilities tool_argument_branches). BENCHMARK: scope, variant, revision and assets only (1-32 authorized take SHA-256s, 10 min total) for the full-source seven-setting VAD benchmark. CLIP: scope, variant, revision and clip_id, optional preset (default natural); engine and level only together and only with preset compare (webrtc 0-3, silero 35/50/65 percent); default compare detector WebRTC 1. Sending both assets and clip_id, or neither, is rejected. Poll montage job for word protection, raw and ASR-guarded potential, and revision-bound proposals. Silero reconciliation reports bounded source-time conflicts, model scores and optional boundary listening candidates; these are read-only evidence, never automatic splits. Never apply blocked splits.",
+          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
+                     clip_id={"type":"string","pattern":"^[a-f0-9]{32}$","description":"CLIP branch only; exclusive with assets."},
+                     assets={"type":"array","items":_ASSET,"minItems":1,"maxItems":32,"uniqueItems":True,
+                             "description":"BENCHMARK branch only; exclusive with clip_id, preset, engine and level."},
+                     engine={"type":"string","enum":["webrtc","silero"],"description":"CLIP branch, preset compare, together with level."},
+                     level={"type":"integer","enum":[0,1,2,3,35,50,65],"description":"webrtc 0-3 or silero 35/50/65; together with engine."},
+                     preset={"type":"string","enum":["natural","balanced","dynamic","compare"],"description":"CLIP branch only."}),
            "required":["scope","variant","revision"]}, read_only=False),
     _tool("pausio_analyze_montage_face", "Request optional offline stable single-face crop analysis in one authorized clip, not dynamic tracking. Poll montage job for a validated punch proposal or a skip; never mutate timeline.",
           _object(scope=_SCOPE,variant=_VARIANT,revision=_TIME,clip_id={"type":"string","pattern":"^[a-f0-9]{32}$"},start_ms=_TIME,end_ms=_TIME,zoom_pct={"type":"integer","minimum":105,"maximum":130}),read_only=False),
@@ -128,12 +134,62 @@ MONTAGE_TOOLS = [
 ]
 
 
+# Machine-readable either/or for pausio_analyze_montage_pauses. The declared
+# inputSchema stays a flat object (no top-level oneOf) because some connected
+# chat clients reject or drop top-level combinators; call_tool and the Studio
+# handler enforce exactly one branch. Tests assert all three agree.
+_BASE = {"scope": _SCOPE, "variant": _VARIANT, "revision": _TIME}
+PAUSE_ANALYSIS_BRANCHES = {
+    "benchmark": {"type": "object", "additionalProperties": False,
+                  "required": ["scope", "variant", "revision", "assets"],
+                  "properties": {**_BASE, "assets": {"type": "array", "items": _ASSET, "minItems": 1,
+                                                     "maxItems": 32, "uniqueItems": True}}},
+    "clip": {"type": "object", "additionalProperties": False,
+             "required": ["scope", "variant", "revision", "clip_id"],
+             "properties": {**_BASE, "clip_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                            "preset": {"type": "string", "enum": ["natural", "balanced", "dynamic", "compare"]},
+                            "engine": {"type": "string", "enum": ["webrtc", "silero"]},
+                            "level": {"type": "integer", "enum": [0, 1, 2, 3, 35, 50, 65]}},
+             "dependentRequired": {"engine": ["level", "preset"], "level": ["engine", "preset"]},
+             "x-rules": ["engine/level require preset compare",
+                         "level must be 0-3 for webrtc or 35/50/65 for silero"]},
+}
+
+
+def pause_analysis_branch(arguments: dict) -> str:
+    """Return the matching branch name or raise ValueError (mirrors Studio)."""
+    keys = set(arguments)
+    base = {"scope", "variant", "revision"}
+    if not base <= keys:
+        raise ValueError("scope, variant and revision are required")
+    if "assets" in keys:
+        if keys != base | {"assets"}:
+            raise ValueError("assets (benchmark) cannot be combined with clip_id, preset, engine or level")
+        return "benchmark"
+    if "clip_id" not in keys or keys - base - {"clip_id", "preset", "engine", "level"}:
+        raise ValueError("Send either assets (benchmark) or clip_id (clip analysis)")
+    if ("engine" in keys) != ("level" in keys):
+        raise ValueError("engine and level must be sent together")
+    if "engine" in keys and arguments.get("preset") != "compare":
+        raise ValueError("engine and level require preset compare")
+    return "clip"
+
+
 TOOLS: list[dict[str, Any]] = [
     *SESSION_TOOLS,
     *MONTAGE_TOOLS,
     _tool("pausio_get_capabilities",
           "Discover exactly which local editing operations this MCP connector supports, "
-          "what must be prepared in Studio and what is not implemented."),
+          "what must be prepared in Studio and what is not implemented. Includes "
+          "protocol_version and tools_fingerprint (compare with your cached tools/list), "
+          "scoped feature flags and a compact index of multi-take commands. For full "
+          "payload schemas, units, bounds, clock and a minimal example, pass "
+          "command_types (1-8 types) OR cursor ('0', then next_cursor). No arguments "
+          "returns the bounded summary only.",
+          {"type": "object", "additionalProperties": False, "properties": {
+              "command_types": {"type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": True,
+                                "items": {"type": "string", "enum": sorted(MONTAGE_EDIT_TYPES)}},
+              "cursor": {"type": "string", "pattern": "^[0-9]{1,3}$"}}}),
     _tool("pausio_list_assets",
           "List only images and audio clips already attached to the active project. "
           "Return IDs, digest, start, duration and availability, not local paths, "
@@ -305,9 +361,48 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
-def capabilities_report() -> dict[str, Any]:
-    """Truthful current capabilities; never claim browser ChatGPT is connected."""
-    return {
+def tools_fingerprint() -> str:
+    """Stable digest of the declared tools; a different value means a stale client cache."""
+    return hashlib.sha256(json.dumps(TOOLS, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+# Flags describe what this build implements and which Studio grant each needs.
+# They never claim that the current session holds that grant.
+FEATURE_FLAGS = {
+    "multi_take_stage": {"available": True, "requires": ["studio_grant.edit"]},
+    "multi_take_apply": {"available": True, "requires": ["studio_grant.edit", "ai_director_grant"]},
+    "caption_edits": {"available": True, "requires": ["studio_grant.edit", "studio_grant.text"]},
+    "graphic_scene_text_edits": {"available": True, "requires": ["studio_grant.edit", "studio_grant.text"]},
+    "composition_asset_edits": {"available": True, "requires": ["studio_grant.edit", "composition_asset_consent"]},
+    "asset_upload": {"available": True, "requires": ["studio_grant.asset_upload"]},
+    "preparation_jobs": {"available": True, "requires": ["studio_grant.prepare"]},
+    "source_observation": {"available": True, "requires": ["ai_director_grant", "modality.frames|audio"]},
+    "preview_observation": {"available": True, "requires": ["ai_director_grant|revision_consent", "modality.frames|audio"]},
+    "command_descriptors": {"available": True, "requires": []},
+    "dry_run_validation": {"available": False, "requires": []},
+    "publication_readiness": {"available": False, "requires": []},
+    "final_approval_export": {"available": False, "requires": ["human_in_studio"]},
+}
+
+
+def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
+    """Truthful current capabilities; never claim browser ChatGPT is connected.
+
+    ``arguments`` may hold exactly one of ``command_types`` or ``cursor`` to
+    page full multi-take command descriptors; raises CommandLookupError.
+    """
+    if arguments:
+        # Lookup mode returns only descriptors so each page stays small.
+        page = command_lookup(arguments)
+        return {"protocol_version": CAPABILITIES_PROTOCOL, "tools_fingerprint": tools_fingerprint(),
+                "command_descriptors": page["descriptors"], "next_cursor": page["next_cursor"],
+                "clocks": discovery_summary()["clocks"], "requirements": REQUIREMENTS, "consents": CONSENTS}
+    report = {
+        "protocol_version": CAPABILITIES_PROTOCOL,
+        "tools_fingerprint": tools_fingerprint(),
+        "tool_count": len(TOOLS),
+        "feature_flags": FEATURE_FLAGS,
+        "tool_argument_branches": {"pausio_analyze_montage_pauses": PAUSE_ANALYSIS_BRANCHES},
         "transport": "local_stdio_only",
         "tool_names": [item["name"] for item in TOOLS],
         "allowed_edit_commands": sorted(EDIT_TYPES),
@@ -318,7 +413,8 @@ def capabilities_report() -> dict[str, Any]:
                        "director": "One scoped initial grant; bounded source and preview observations; iterative draft editing/rendering; no final approval or export",
                        "composition": "Image PIP, silent video B-roll, source graphics, music/riser/SFX buses, per-placement gains/mutes/source offsets/fades",
                        "face_reframe": "Optional local stable-face crop proposal; skips ambiguity, no dynamic tracking",
-                       "not_supported": ["dynamic face tracking", "semantic auto-editing", "remote asset retrieval", "MCP source video import"]},
+                       "not_supported": ["dynamic face tracking", "semantic auto-editing", "remote asset retrieval", "MCP source video import"],
+                       "command_discovery": discovery_summary()},
         "source_video_import": "Studio UI only",
         "image_broll": "Image overlays can be imported from <=512 KiB base64 "
                        "provided by the connected client, duplicated from current "
@@ -361,3 +457,4 @@ def capabilities_report() -> dict[str, Any]:
                         "External material must be cleared for usage rights.",
         "model_inference": "No internal ChatGPT/Claude/API model: client decides edits",
     }
+    return report

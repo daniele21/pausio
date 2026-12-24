@@ -19,7 +19,8 @@ from urllib.parse import quote, urlencode
 from typing import Any, TextIO
 
 from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, MONTAGE_TOOLS, TOOLS, capabilities_report,
-                                      project_projection)
+                                      pause_analysis_branch, project_projection)
+from pausio.montage_command_catalog import CommandLookupError
 from pausio.scene_templates import catalog as scene_template_catalog
 from pausio.mcp_observation import VisualContextError, observe, mcp_image_result
 from pausio.mcp_audio_observation import AudioContextError, observe_audio, mcp_audio_result
@@ -212,14 +213,22 @@ def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
             schema = tool["inputSchema"]
             if not set(schema.get("required", schema["properties"])) <= set(arguments) <= set(schema["properties"]):
                 raise MCPToolError("Invalid session arguments")
+            if name == "pausio_analyze_montage_pauses":
+                try:
+                    pause_analysis_branch(arguments)
+                except ValueError as exc:
+                    raise MCPToolError(str(exc)) from None
             return studio.request("POST", "/api/library/session-tools", {"operation": name, "arguments": arguments})
-    if name in {"pausio_get_scene_templates", "pausio_list_assets", "pausio_get_capabilities", "pausio_get_project",
+    if name in {"pausio_get_scene_templates", "pausio_list_assets", "pausio_get_project",
                 "pausio_get_transcript", "pausio_get_job_status",
                 "pausio_start_pause_analysis", "pausio_start_transcription",
                 "pausio_render_preview", "pausio_render_approved_video"} and arguments:
         raise MCPToolError("This tool does not accept arguments")
     if name == "pausio_get_capabilities":
-        return capabilities_report()
+        try:
+            return capabilities_report(arguments)
+        except CommandLookupError as exc:
+            raise MCPToolError(str(exc)) from None
     if name == "pausio_get_scene_templates":
         return {"templates": scene_template_catalog(), "timebase": "output",
                 "min_duration_ms": 900, "max_duration_ms": 12000,
