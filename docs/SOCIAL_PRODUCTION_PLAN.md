@@ -1,10 +1,12 @@
 # Social post-production roadmap
 
-Planning baseline 2026-12-24, main 3336def. This is a backlog. Consult
-[UI/MCP parity](UI_MCP_PARITY.md), [tool catalog](TOOL_CATALOG.md),
+Planning review 2026-12-24 against main `db3a012` (#107) and the open
+caption/range-preview PRs #108 and #109 at the heads recorded below.
+This is the canonical cross-format delivery backlog, not a feature announcement.
+Consult [UI/MCP parity](UI_MCP_PARITY.md), [tool catalog](TOOL_CATALOG.md),
 [Director](AI_DIRECTOR.md) and [components](SOCIAL_COMPOSITION_COMPONENTS.md)
 for implemented behavior. Keep the existing Studio project, typed reducer and
-FFmpeg renderer authoritative. Creative reasoning lives in the connected client.
+FFmpeg/libass renderer authoritative. Creative reasoning lives in the connected client.
 
 ## Product outcome and priorities
 
@@ -13,7 +15,8 @@ modalities, gives a brief, reviews an editable preview, then approves and export
 in Studio. Manual editing stays available throughout. Rank work by cross-format
 reach, cost of visible or audible defects and ability to validate via MCP.
 A private pilot can expose failures. Require a second format before making a
-pilot-specific choice a shared default.
+pilot-specific choice a shared default. The first release is a polished,
+intelligible, credible social video, not a maximal catalogue of effects.
 
 | Format | Reference candidates | First acceptance example |
 | --- | --- | --- |
@@ -24,7 +27,41 @@ pilot-specific choice a shared default.
 | Tutorial | Ali Abdaal, Kevin Stratvert | Screen detail legible with face inset |
 | Personal story | On-location creator monologues | Continuous voice across changing backgrounds |
 
-## Phase 0 · Reference Lab and baseline
+## Delivery status and evidence
+
+Status vocabulary: **main** = merged implementation; **PR** = proposed, not
+released; **partial** = existing foundation with specified gaps; **planned** =
+no implementation promised. Separately record server contract, connected-client
+execution, synthetic render/CI and human quality review. A green Mac run is
+not proof that a private production is ready to publish.
+
+| Increment | Status and implemented scope | Remaining |
+| --- | --- | --- |
+| [#95](https://github.com/daniele21/pausio/pull/95)–[#97](https://github.com/daniele21/pausio/pull/97) | Main: v11 multi-take timeline, composition, one reversible Director grant and simplified primary Studio UX | Continue real-client and manual export tests; no approval per edit in Director mode |
+| [#98](https://github.com/daniele21/pausio/pull/98)–[#101](https://github.com/daniele21/pausio/pull/101) | Main: configurable WebRTC/Silero analysis, seven-profile source comparison, real word clocks, protected pause cuts and disagreement review | Speech listen checks, measured quality on multiple formats; do not replace the VAD stack |
+| [#102](https://github.com/daniele21/pausio/pull/102)–[#105](https://github.com/daniele21/pausio/pull/105) | Main: roadmap, reference metadata catalogue, D1 discovery, D2 dry run and D3 readiness UI, D4 comparison backend | Reference observations, visual QC, D4 UI; no claim that installed client schema always matches |
+| [#106](https://github.com/daniele21/pausio/pull/106) | Main: bounded per-digest measured audio history, retained independently of the replaced preview | Historical pixels/audio are not retained by the numeric ledger; comparison needs exact report, otherwise unknown |
+| [#107](https://github.com/daniele21/pausio/pull/107) | Main: cut-local caption timing coverage and repeated-join multiplicity | Coverage is not phoneme safety or ASR-independent proof; incomplete coverage is partial, not a mandatory structural rejection |
+| [#108](https://github.com/daniele21/pausio/pull/108) / [#64](https://github.com/daniele21/pausio/issues/64) | PR: opt-in timing-preserving correction, one key-term emphasis style, static/kinetic ASS, Studio controls, D1 descriptor (41 edit types) | Combined integration gate, real client and phone QA, full preview/export equivalence, grouping/layout/brand controls, legacy v10 emphasis UI gap |
+| [#109](https://github.com/daniele21/pausio/pull/109) / [#65](https://github.com/daniele21/pausio/issues/65) | PR: 0.5–8 s cached range preview, same compiler, shared Studio/MCP, current range observations; 46 tools unchanged | Combined integration gate, effect shortcut, processed-audio plan cache, VFR/29.97/denoise/video B-roll parity, dynamic loudnorm caveat, job recovery/cancel |
+
+Native gate evidence (PR-head status recorded in PR discussion; central run
+jobs for #107–#109 checked as completed/success on 2026-12-24). These are
+independent heads, not a test of their eventual combined merge.
+
+| PR | Tested head | Central Mac run | Status / reported local tests |
+| --- | --- | --- | --- |
+| #106 | `4f732ab` | [51555604463](https://github.com/daniele21/local-runner-infra/actions/runs/51555604463) | Success recorded; 356 unit, 40 browser |
+| #107 | `d673da01df0321144c9c031619fde109e9c40a8a` | [51571917467](https://github.com/daniele21/local-runner-infra/actions/runs/51571917467) | Success; 358 OK, 1 skipped reported |
+| #108 | `b44c646561fdf0c9a5596af976b6ba30ba979b65` | [51582651907](https://github.com/daniele21/local-runner-infra/actions/runs/51582651907) | Success; 380 OK, 1 skipped, 41/41 Chrome reported |
+| #109 | `0b17bf56719a9716246d66036d6987737e782c11` | [51582718733](https://github.com/daniele21/local-runner-infra/actions/runs/51582718733) | Success; 366 OK, 1 skipped, 41/41 Chrome, 38/38 isolated E2E reported |
+
+Both open PRs report a local combined test (388 unit OK and 42/42 browser);
+the combined native gate must still be recorded on the exact integrated head,
+resolving overlapping docs/catalog changes. Re-query PRs before implementation:
+do not restart work already in flight or close #64/#65 on partial acceptance.
+
+## Phase 0 · Reference Lab and baseline (P0, parallel with stabilization)
 
 Working files live in [reference-lab/](reference-lab/README.md): the
 [catalog](reference-lab/catalog.csv), the
@@ -33,27 +70,29 @@ Working files live in [reference-lab/](reference-lab/README.md): the
 [research queue check](reference-lab/research-queue.md).
 
 - [x] Inventory server declarations and compare the connected client surface.
-- [x] Sample 20–30 public videos across the six formats, at least three each.
-  Start with [YC](https://www.youtube.com/watch?v=esvgwME4NyI) and
-  [IBM Technology](https://www.youtube.com/playlist?list=PLOspHqNVtKAB6AzNie7BrFhbg4dv4Gfz8).
-  Record canonical URL, creator, language, date, format, length, selection
-  reason and access available. Record public views at observation time and
-  compare within similar channel, age and format where available. Include
-  ordinary performers as controls. Never infer causal retention or invent views.
-  *2026-12-24: 29 videos verified via oEmbed and the public page, at least four
-  per format with five ordinary-performer controls. Metadata only (`M`). Views
-  dated, no playback.*
-- [ ] For each accessible video log timecodes for first promise, first answer,
-  evidence and close. Sample shot lengths, cuts, movement, graphics dwell,
-  subtitle group size, contrast, safe area, voice continuity and sound cues.
-  Distinguish metadata, sampled frames, continuous playback and actual listening.
-  Link references without redistributing footage. Mark inaccessible evidence unknown.
-  *Template only. Chapter markers recorded as metadata. No playback or listening
-  evidence yet.*
-- [ ] Turn recurring patterns into original, adjustable presets. A/B one variable
-  on two different sources. Save the observation, counterexample, proposed
-  default and acceptance test. Avoid fixed zoom schedules and copied branding.
-  *Template and five unvalidated seed hypotheses drafted. No A/B run.*
+- [x] Catalogue 29 public reference videos across six formats (at least four
+  each, five ordinary-performer controls). Metadata checked via oEmbed/public
+  pages, not video playback. Record canonical URL, creator, language, date,
+  format, duration, access, reason and public views at observation time.
+- [ ] **RL-01:** Do the actual reference observation. Start with two accessible
+  examples per format, including controls, then extend to the catalogue.
+  Log timecodes of first promise, first answer, evidence, closing; shot duration,
+  cut/movement frequency, graphic type/dwell, caption words/lines/contrast,
+  safe margins, voice continuity and sound cues only where legitimately
+  observable. Label metadata (M), sampled visual evidence, continuous viewing
+  and listening separately; inaccessible data stays unknown. Use lawful public
+  viewing for analysis, authorized or compatible-licensed media for local
+  processing, never download protected music or redistribute reference footage.
+  Do not equate public views with retention or causal success.
+- [ ] **RL-02:** Translate recurring observed patterns into original, adjustable
+  style profiles and modular layout recipes. Record observation + counterexample,
+  hypothesis, setting, rationale and A/B result on two source formats, varying
+  one variable. Existing five hypotheses are unvalidated. No imitation of
+  distinctive creator branding, no forced jump-cut or zoom schedule.
+- [ ] **RL-03:** Maintain reusable evidence cards (reference URL/time, visual
+  pattern, applicability, constraints, rights and acceptance check), and
+  extend the Director's local skills with reviewed examples, not copies of
+  upstream skill text. Record unavailable evidence explicitly.
 
 Research queue, subject to licence, offline, Apple Silicon, latency and footprint review
 (desk check of licence, offline use, platform and footprint in
@@ -66,16 +105,32 @@ Research queue, subject to licence, offline, Apple Silicon, latency and footprin
 | [MediaPipe](https://github.com/google-ai-edge/mediapipe), [Auto-Editor](https://github.com/WyattBlue/auto-editor), [WhisperX](https://github.com/m-bain/whisperX) | Which crop or timing failures remain after native analysis? |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas), [Manim](https://github.com/ManimCommunity/manim), [OpenTimelineIO](https://github.com/AcademySoftwareFoundation/OpenTimelineIO) | Which animation and timeline concepts fit existing typed commands? |
 
-## MCP inventory and first engineering tickets
+### Additional public code and design references (candidate research)
 
-At baseline there are 43 server tools, including 13 montage tools. The 40
-multi-take edit types are carried inside batches. The connected client listed
-43 tools but described pause analysis with required clip_id alone alongside
-scope, variant and revision. The server also accepts assets for a full-source
-benchmark. A successful benchmark in one connection cannot establish portable
-client support. Track three independent results per feature: server declaration,
-client schema visibility and end-to-end execution. Compare against
-src/pausio/mcp_tool_catalog.py and src/pausio/montage_access.py.
+Use these as design references; no dependency, vendoring or licence approval
+is implied. Inspect the precise version, licence(s), assets, offline behavior,
+Apple Silicon support and benchmarks before adopting anything. A public repo
+does not grant rights to sample videos, fonts, images or music.
+
+| Reference | Useful idea, adoption decision and target |
+| --- | --- |
+| [WeftCut MCP](https://github.com/WeftCut/WeftCut/blob/main/docs/mcp.md), [motifs](https://github.com/WeftCut/WeftCut/blob/main/docs/motifs.md), [captions](https://github.com/WeftCut/WeftCut/blob/main/docs/captions.md) | Style/taste guidance, reusable time-based motifs, editable annotations and word groups. Adapt the concepts in SP-02/SP-03/SP-04; not its HTML/JS renderer or runtime. |
+| [MakeMyClip gallery](https://github.com/MakeMyClip/editor/blob/main/docs/gallery.md), [editor skill](https://github.com/MakeMyClip/editor/blob/main/skills/editor/SKILL.md), [agent reference](https://github.com/MakeMyClip/editor/blob/main/llms.txt) | Learn composition recipes, punch/push/pull, lower thirds, contact sheets, J/L separation. Reference existing public visual examples; use original typed equivalents (SP-03/04/05, EX-02). |
+| [FableCut analyzer](https://github.com/jcpsimmons/fablecut/blob/main/analyze.js), [PySceneDetect detectors](https://www.scenedetect.com/docs/latest/api/detectors.html) | Candidate read-only shot/pacing metrics on authorized sources (EX-01). No harvesting/copying of footage, edit or soundtrack. |
+| [Cutline](https://github.com/Aepzie/cutline), [OpenTimelineIO](https://github.com/AcademySoftwareFoundation/OpenTimelineIO) | Compare transaction/timebase and interchange ideas; investigate licence of Cutline before any reuse. Not a second source of truth. |
+| [Vega-Lite](https://vega.github.io/vega-lite/), [vl-convert](https://github.com/vega/vl-convert) | Optional offline, bounded static chart assets from verified structured data (EX-03). Reject external data URLs and executable expressions; evaluate package footprint and attribution. No second motion renderer. |
+| [Inter](https://github.com/rsms/inter), [Lucide](https://github.com/lucide-icons/lucide) | Candidate modern legible font/icons: check and ship required notices for pinned versions only after approval, verify font fallback and contrast locally (SP-03/04). |
+| [FFmpeg filters](https://ffmpeg.org/ffmpeg-filters.html), [Netflix VMAF](https://github.com/Netflix/vmaf) | Use existing blackdetect/freezedetect/signalstats for measured technical QC (SP-05). VMAF is optional only for reference-aligned codec experiments, never an editorial score. |
+
+## MCP inventory and Director contracts
+
+At reviewed main the server declares 46 tools (43 before D2/D3/D4) and 40
+v11 edit types; #108 adds one edit type, not a tool, and #109 extends existing
+preview/observation arguments. The prior 46-tool connected-client verification
+does not establish that either new PR's argument schema is usable after deployment.
+Track three independent results: server declaration, client schema visibility,
+and end-to-end execution. Compare against `src/pausio/mcp_tool_catalog.py`
+and `src/pausio/montage_access.py`. Do not hard-code the numbers into agents.
 
 Existing calls below use the pausio_ prefix. Read permissions and active
 variant first. Never send local paths, raw filters, credentials or arbitrary URLs.
@@ -91,127 +146,318 @@ variant first. Never send local paths, raw filters, credentials or arbitrary URL
 | Review | prepare_montage_preview, get_montage_job, get_montage_frame, get_montage_audio | Inspect the current rendered revision at output times. Check each join and longest caption. Missing audio playback stays unreviewed. |
 | Recover | get_montage, history.undo, history.redo | After timeout read state before retrying. Undo only own changes at expected revision. Replan on concurrent edits. |
 
-### Proposed contracts, in delivery order
+### D1–D4 status and remaining work
 
-These names are design proposals, unavailable until the catalog, Studio and
-runtime tests land (D2 has landed locally; see its status note). Prefer extending discovery and reusing batch edits over
-adding a separate tool for each effect.
+- **D1, discover (main):** `pausio_get_capabilities` protocol version,
+  tools_fingerprint, scoped feature flags, paged typed command descriptors
+  (8/page), including units, clocks, bounds, permissions and examples.
+  Shared Studio advanced command editor. Flat pause tool with exclusive
+  clip/assets branches. Remaining: real client fingerprint and argument smoke
+  for each release, specialized panels and descriptor parity when schema evolves;
+  if a client cannot express an argument branch, fix schema/adapter first.
+- **D2, validate (main):** `pausio_validate_montage_edits` and Studio advanced
+  dry run/staged review use the shared candidate builder, never persist or
+  consume undo history. Includes indexed errors, changed ranges, duration,
+  caption-clock intersections, presence/size checks and cue overlap/
+  scene co-occurrence (not actual layout). #107 detects partial per-cut timing.
+  Remaining: join safety also from authorized cached ASR words when captions
+  absent/corrected; coverage and evidence reason; layout geometry; explicit
+  unknowns. Keep source ASR evidence distinct from corrected display text.
+- **D3, readiness (main):** `pausio_get_montage_readiness` and collapsed
+  Studio review use revision-bound issues with timeline navigation, text-free
+  response, actual LUFS/dBTP when an exact preview/review exists. Never claim
+  publication readiness automatically. Missing: black/freeze, visible geometry,
+  platform safe areas, source/output timing/sync evidence, actual listening and
+  full-view review. Range previews do not supply full-render measurements.
+- **D4, compare (main backend only):** `pausio_compare_montage_drafts`
+  and Studio backend compare same-variant history positions
+  `{history_index,digest}`; `get_montage.draft_history` lists up to 40.
+  #106 retains newest 64 measured audio reports per kind, #107 counts duplicate
+  joins correctly. Exact digest only; up to 6 matched source instants, not
+  historical pixels. Remaining: Studio comparison UI (SP-06), pending proposal
+  comparison, preserving A/B references across a discarded redo tail,
+  bounded visual evidence for two authorized renders. Cross-variant comparison
+  deliberately deferred until an explicit scope design; no implicit grant widening.
 
-1. [x] **D1 · Discover usable commands.** *Implemented server-side (branch feat/mcp-capabilities-discovery): protocol_version, tools_fingerprint, scoped feature flags, paged descriptors for all 40 types replayed through the real stage handler, explicit pause-analysis branches. Not yet verified: real client tools/list after refresh. Studio: the collapsed **Comandi avanzati** editor now generates its forms from the same descriptors (`POST /api/library/command-descriptors`, tested equal to the MCP pages); the specialised Studio panels still hard-code their forms.* Original scope: Extend get_capabilities with protocol
-   version, per-operation argument shapes and scoped feature flags. Expose
-   payload schemas, examples, units, bounds and clock for allowed commands
-   via paged lookup by type. Today the batch payload is a generic object.
-   Studio uses the same descriptors for advanced controls. Test stale clients,
-   denied modalities and unsupported command versions. Compare actual tunnel
-   tools/list after refresh. If a client cannot express the assets branch,
-   evaluate a narrow benchmark alias backed by the same handler.
-2. **D2 · Validate before writing.** Proposed pausio_validate_montage_edits
-   accepts the same scope, variant, revision and commands as apply. Run the
-   shared candidate builder without persisting, staging, rendering or consuming
-   undo history. Return indexed errors, projected duration, changed ranges,
-   word intersections, missing assets and caption collisions. Show identical
-   issues in Studio. Reject stale revisions. Test that state and pending
-   proposals are unchanged on both success and failure.
-   **Status (D2 implemented, local tests
-   only):** `pausio_validate_montage_edits` runs `montage_batch.build_candidate`,
-   the builder stage/apply now share, under proposal or Director grants, with
-   its own 20/min limiter and no Director batch budget. It reports indexed
-   errors (all state-independent rejections, else the first failing index),
-   projected duration, changed output ranges, word intersections from caption
-   word timing (text consent only), missing files (presence/size, not
-   re-hashed) and caption cue overlaps / scene co-occurrence (geometry
-   unknown). Studio shows the same report on staged AI proposals and, since
-   the advanced command editor, on human-authored batches via
-   `POST /api/library/command-dry-run` (same builder as the widened
-   `command-batch`; tests prove no state/revision/history/proposal change and
-   identical errors and projection on apply). Not done: layout-geometry caption
-   collisions, ASR-transcript (non-caption) word checks, and real ChatGPT/Claude
-   client discovery of the 46-tool catalog.
-3. **D3 · Inspect publication readiness.** Proposed pausio_get_montage_readiness
-   takes scope, variant and revision. Return render revision, measured values,
-   issue codes, severity, output ranges, evidence availability and suggested
-   fixes. Studio links each issue to its timeline location. Reuse preview jobs
-   for expensive measures. A stale render or absent listening check stays
-   unknown. Never return private text without grant or auto-approve.
-   *Status (D3): server, Studio backend and Studio UI implemented.* `pausio_get_montage_readiness` and
-   `POST /api/library/montage-readiness` share `montage_readiness.collect` and
-   return identical JSON (tested over real HTTP). It reads only, binds to the
-   revision, is limited to 12/min, and never returns text. Its timeline checks
-   cover empty timeline, missing/changed sources and composition assets, short
-   clips, captions cut at joins, short/long/fast cues, flicker gaps, font
-   outside the trial size, and muted/absent audio. Integrated LUFS and true
-   peak come only from the measured sidecar of a preview of the exact current
-   tape. A stale or absent render, black frames (not detected by the renderer)
-   and listening stay `unknown`. Studio shows a collapsed *Pronto per
-   pubblicare?* section in the review flow (`library_readiness_ui.js`): render
-   status with measured LUFS, severity counts, Italian issue labels, and
-   keyboard-operable issues that seek the current preview (output time) or the
-   source take, with timeline highlight; covered by a real Playwright flow.
-   Not done: black-frame detection, a sub-clip range marker on the timeline,
-   and a real-client tools/list check after refresh. Contract: UI_MCP_PARITY.md § Publication readiness.
-4. **D4 · Compare drafts.** Design scoped snapshots and comparison only after
-   D1–D3. Bind baseline and candidate to immutable revisions within authorized
-   scope. Compare duration, join risk, captions, loudness and matched frames.
-   Disallow cross-variant access outside the grant. Keep original history intact.
-   *Status (D4): server + Studio backend implemented, local tests only, Studio
-   UI pending.* No snapshot store was needed: `pausio_compare_montage_drafts`
-   and `POST /api/library/montage-compare` (shared `montage_compare.compare`,
-   identical JSON, tested over real HTTP/MCP) compare two positions of the
-   variant's existing undo/redo history, replayed read-only and referenced as
-   `{history_index, digest}` (hash chain over the command prefix, so a
-   reference is immutable or rejected as stale). `pausio_get_montage` lists
-   the last 40 positions as `draft_history`. Scope is the single granted
-   variant; other variants and drafts using takes outside the grant are
-   rejected. It reports per side duration, clips, joins (word cuts with text
-   consent), caption cue counts/overlaps/issue counts and D3 issue counts, plus
-   deltas, and up to 6 matched source instants to fetch with the existing
-   frame tools. Loudness is reported only from the existing measured sidecar
-   of a render whose digest equals an exactly reconstructed draft (current
-   tape or the position's tip-time document); otherwise `unknown`. Never text,
-   pixels, renders or history/proposal changes; 12/min. Not done: Studio UI,
-   comparing a pending proposal, cross-variant comparison (grants are
-   single-variant), drafts lost to redo-tail truncation, and historical
-   loudness once Studio has replaced that render (one per kind is kept).
-   Contract: UI_MCP_PARITY.md § Compare drafts.
+## Phase 1 · P0: baseline good enough to publish
 
-## Phase 1 · P0 publication-ready baseline
+Deliver the following slices; status is intentionally granular even where an
+older umbrella issue is still open. IDs are plan work packages, not new GitHub
+issue numbers. Each write is a typed replayable event; prefer extending
+existing capability/command/observation tools, not adding a tool per effect.
+Every slice includes shared UI/MCP execution, synthetic regression, native gate
+when applicable and actual review evidence. Work in dependency order; reference
+observations and independent renderer/UI improvements may proceed concurrently.
 
-Deliver vertical slices through Studio and MCP. For each, save a baseline,
-apply one change, render, inspect, undo and replay. Existing primitives
-are starting points. Check actual renderer support before promising a preset.
+### SP-00 · Integrate and verify the current PRs (in flight)
 
-| Slice | Work | Acceptance |
+- Complete #108 and #109 integration without duplicating implementation; rebase
+  the second on the accepted first, reconcile ADR, tool catalog, 41 descriptors
+  across six pages, schemas and UI matrix. Keep backwards-compatible defaults.
+- Run hosted regression, native exact-head Mac CI and real ChatGPT tunnel
+  discovery; test page refresh/reconnect, pause benchmark and range arguments,
+  corrected word timing and emphasis using validate/apply/get/read/undo.
+  Verify grant expiry, forbidden scope and stale revisions, no automatic approval,
+  and manual export only. Verify Claude separately if it is available.
+- Acceptance: both feature branches reviewed and integrated; exact tested SHA,
+  run links and connected client evidence recorded, no untested release claim.
+  Do not close the parent issues until the remaining SP-01/SP-02/SP-05 tests pass.
+
+### SP-01 · Speech integrity, natural pacing and audio (partial; after #107)
+
+- Reuse seven VAD profiles and the existing ASR guard. Compare untouched source,
+  WebRTC/Silero potential and guarded savings, uncertain boundaries and two
+  neighboring takes. Protect complete real aligned words, whole partial
+  phrases/manual cues and acoustic padding; offer conservative correction only
+  if bounded listening supports it. Keep breaths where editorially useful.
+- Extend D2/D3 with source-hash-bound ASR coverage (under text grant), per edge
+  evidence/provenance, clipped first/last word, duplicate phrase/joins and
+  unknown status if not observed. Semantic repetition/technical spelling checks
+  belong to Director, never an unreviewed local model. Don't treat ASR silence
+  or a low VAD score as certainty.
+- Reuse clip gain, two-pass master, denoise and output reports. A/B one change
+  (leveling, light noise reduction, EQ/compression/de-ess if needed), compare
+  original speech and adjoining noise floor. Reuse typed `audio.*` controls,
+  master and layer/mixer primitives; only add bounded optional processing if
+  measurable audible benefit. Target trial −14 LUFS integrated, ≤ −1 dBTP
+  ceiling; adjustable according to platform/brief, judge decoded output.
+- Studio: pause trials, join focus/listen, audio/master panel/readiness.
+  MCP: evidence, pause compare, source/preview audio, validate and apply,
+  readiness/draft comparison; no new grant between draft steps.
+- Acceptance: synthetic cut-crossing and partial/absent-caption clocks,
+  repeated joins, rate/offset/gain/silence/no-audio/denoise tests; identical
+  UI/MCP reports; no *known* unsafe cuts; uncertain cuts marked and listened
+  or kept. Real A/B across Rattle plus another format; no truncated word,
+  clipped peak, audible click, pumping or unintentional silence accepted.
+  Save duration/audio measures and reviewer verdict, not fabricated listening.
+
+### SP-02 · Readable word-aware captions (#64 / #108 partial)
+
+- Finish integration of `caption.correct` optional `keep_word_timing:true`
+  and `caption.emphasis.set` (0–4 keyword indexes, one key style). The PR
+  preserves clock slots on same-count replacements and drops timing on
+  insertion/split/merge; old correction behavior still drops timing. A
+  preserved slot is not fresh acoustic alignment of the replacement text.
+  Test arbitrary substitutions versus spelling fixes, mark uncertain speech
+  coverage rather than certifying an invented word clock. Untimed cues must
+  remain readable static text. Never animate guessed clocks.
+- Add editable grouping by semantic phrase, punctuation and verified word
+  boundaries with safe reflow after trims. Start with Minimal (sentence/
+  short group) and Editorial (selective color); allow restrained word focus/
+  kinetic pulse when verified. Caption correction must not require new ASR.
+  Keep native script/glyphs, fonts/weights, background/outline, position,
+  accent and max grouping length configurable and reusable (SP-03).
+- Studio caption panel: quick group split/merge, corrections, per-word emphasis,
+  clear timing status, style picker; hide technical controls by default.
+  MCP: existing `caption.*` descriptors and typed validate/apply; extend
+  descriptor/renderer for group edits and brand tokens only when implemented.
+  Maintain equivalent v11 human/agent editing; decide whether to extend v10
+  or explicitly keep legacy gap documented (no silent parity claim).
+- Acceptance: short 1–2 line readable chunks, trial 60–72 px at 1080×1920
+  with bounded overrides; reading speed/dwell/contrast and face/safe area
+  checks; Italian/English technical terms, emoji/glyph fallback, cut/retime/
+  correction/undo/reimport; frame-by-frame preview/export comparison on
+  representative cue states, real phone/A56 QA; no word lost or focus pulse
+  outside vetted timing. Review at actual phone size including platform chrome.
+
+### SP-03 · Reusable brand/style profile (planned; depends on RL-01/02)
+
+- Define a portable, versioned profile of palette, primary/secondary type,
+  font weights, caption treatment, margins/safe-area profile, graphic anchors,
+  spacing, corner radius, motion easing/duration, density and audio preferences.
+  Keep preset and overrides separate; preview before applying; old histories
+  unchanged. Use tokens or typed commands, not freeform HTML, SVG or ASS input.
+- Start with three hypotheses: Clean Tech (speaker-led, minimal understated
+  typography), Editorial Explainer (short evidence cards + key terms, selective
+  framing), Dynamic Social (stronger hook and occasional controlled emphasis).
+  Voice-only/static visual falls back gracefully. Do not select by platform
+  alone or apply visual noise on every cut. Defaults require two formats.
+- Studio: one style choice in Director/review flow with compact customization.
+  MCP: discover profiles/version and allowed overrides in capabilities;
+  request a bounded recipe/dry-run resulting in normal typed events. If a
+  profile changes rendering, persist its version/values in canonical project.
+- Acceptance: a shared profile yields consistent typography/colors/spacing on
+  two independent videos, all manual overrides survive replay, undo/import
+  and renderer parity; no arbitrary font path or unlicensed bundled asset.
+  Font fallback, invalid values, 320/390 px Studio and real 9:16 checks.
+
+### SP-04 · Editorial graphics and picture composition (partial; #63/#39)
+
+- Reuse eight scene templates, `graphic.overlay.*`, `scene.template.*`,
+  image PIP/silent B-roll, `video.transform.*` and existing motion suggestions.
+  Audit actual visual output before adding primitives: remove always-on split
+  and generic cards from defaults. Support original hook/headline, keyword
+  callout, lower-third, source/evidence screenshot, one-stat/comparison,
+  takeaway/end card. Optional media where there is evidence; show realistic
+  original graphic design, never claim a reconstructed mock is a screenshot.
+- Add bounded reusable layout/motion recipes: speaker only, speaker + corner
+  evidence, short full-frame evidence then speaker, intentional split only
+  when beneficial. Versioned tokenized text/image slots, consistent typography,
+  explicit layer order and anchors, hold/entrance/exit, bounded pan/scale/
+  opacity if needed, static fallback. Plan a short list of editorial beats,
+  with explanation and local evidence, not a periodic effect schedule.
+- First solve geometry: aspect ratio, crop, safe areas, face and caption
+  clearance, text fit/wrap, dwell, missing media fallback, excessive motion.
+  Face-aware recommendations remain optional static crop; skip uncertain
+  tracking. Source cards identify date/source and verified values. Asset
+  permissions/rights and bounded existing hash IDs apply; no arbitrary URLs.
+- Studio: existing graphic/FX/scene/composition panels and one scene recipe
+  picker in advanced settings, timeline selection, edit/delete, preview.
+  MCP: `get_scene_templates`, typed overlay/scene/asset/transform descriptors,
+  suggest/validate/apply; report actionable properties and bounds. Do not
+  introduce a second compositor.
+- Acceptance: fixture and real examples with entry/mid/exit rendered and
+  reviewed; speaker, captions and evidence never unintentionally obscure one
+  another; no unsupported glyph clipping, stale timing, audio interruption,
+  garbled or fabricated chart/screenshot. Check crop on portrait/landscape and
+  re-edit after cuts; same output for UI/MCP. Audit #63/#39 remaining items
+  individually; importing assets or rendering a static zoom alone does not close
+  the larger issues.
+
+### SP-05 · Fast iteration and visual/audio QC (#65/#109 partial, D3 partial)
+
+- Finish #109: `kind:"range"` 500–8000 ms, effective 100 ms quantized window
+  on rendered preview clock, `render:"range"` observations, cache identity
+  and stale invalidation. Explicit source/editor/render time mapping, no
+  confusion near cuts. Measure cold/warm latency vs full render on identical
+  inputs; do not declare speed gain before measuring. Add go-to-caption/
+  effect/issue range shortcut (2/5/8 s), progress and clear stale/error state.
+  Full timeline mastering plan reused; cache it only by exact processing
+  fingerprint. Dynamic loudnorm range approximation must be visible.
+  Range is not proof of full-draft loudness, never writes the ledger.
+- Implement bounded contact sheet/keyframe review from current rendered digest
+  (join before/after, hook, evidence, longest caption, ending and flagged
+  regions); use current frame/audio permissions and budgets, existing
+  observations where possible. If batch observation added, cap frames and
+  dimensions, include clock/source provenance, no full media transfer.
+- Add actual local measured FFmpeg black/freeze interval and signal diagnostics
+  to D3, with configured thresholds and intentional black/dip exceptions;
+  distinguish an engineering error from editorial warning. Layout collision
+  preflight computes bounding geometry/overlaps with caption, graphic, face
+  and platform-safe rectangles, or declares unknown. Reuse layout data,
+  do not infer occlusion from simultaneous timing alone. Review physical
+  pixels for font, contrast, safe area and color; check A/V sync and transitions.
+- Studio: range + visually focused QA in existing review, issue seeks.
+  MCP: existing preview/job/observations/readiness; extend results with issue
+  codes, numeric evidence, source/output times, severity and safe fix hints.
+  No automatic final approval when the checker is green.
+- Acceptance: full-vs-range decoded video/audio tests across cuts, VFR/29.97,
+  animation, image/video B-roll, denoise, mix/mastering incl. fallback, clocks
+  and cache invalidation; stale observations/permissions fail closed. Detect
+  synthetic unintended black/freeze/layout violations, intentional dip not
+  falsely classified, missing metrics unknown. Measure exact full render,
+  integrate technical checks with human phone-size visual/listening review.
+
+### SP-06 · Experimental Director loop and comparison UI (D4 partial)
+
+- Use a single authorized variant: observe source, make creative brief/storyboard
+  with time and evidence, capture baseline digest, dry-run, apply small batch,
+  render range, inspect and compare, accept or undo/replan; repeat with one
+  editorial variable at a time. Full preview only for cross-timeline QA/final
+  review. Enforce current limits, cap experiment count and render budget,
+  stop if repeated failures/uncertain word loss or no improvement. No second
+  manual consent for authorized draft writes; no approval/export tool.
+- Add collapsed D4 comparison UI with two history selections, duration,
+  repeated joins, word coverage, caption and QC deltas, exact measured
+  loudness/evidence status. Matched instants seek the available current
+  preview/source; historical measurements are not historical images.
+  For durable A/B within the variant, design capped immutable refs or private
+  preview cache; preserve undo behavior, eviction explicit. Initially support
+  baseline/candidate history, then assess pending proposal/durable snapshot
+  equivalence without widening grant to other variants.
+- MCP: existing `get_montage.draft_history`, dry run, apply, undo, compare,
+  range/full review; expose any later bounded snapshots via shared catalog
+  only after ADR/consent. Save local experiment results (digest, settings,
+  tested variable, measures, qualitative judgment, evidence unavailable and
+  selected draft); keep private text/assets out of repo and CI. Make human
+  comparison equivalent, with a simple continue/revert choice.
+- Acceptance: reproducible baseline → candidate → measure → compare →
+  undo/new edit, identical reported deltas in real Studio/MCP; preserve
+  previous measurements and mark evicted/pixel-unavailable evidence unknown.
+  Test stale history, redo truncation, duplicate joins, unconsented source,
+  interrupted job/retry and no hidden scope expansion. Compare two options
+  for each pilot where meaningful; no auto-selection based only on duration.
+
+### SP-07 · Controlled publishing pilot (P0 release gate)
+
+- Prepare two end-to-end samples with suitable rights: Rattle (multi-take
+  opinion) plus a different format (tech explainer or data/screen demo).
+  Start with unedited/reference baseline, choose a brief, storyboard, validate
+  speech, captions, visual recipes, source evidence, audio, iterative review.
+  Preserve local editable project and originals. Compare unchanged and
+  candidate using the same inputs/settings. Technical QA, complete local
+  playback/listening and explicit creator acceptance before export.
+- Capture tool schema/fingerprint, installation/FFmpeg/model/font versions,
+  Mac CI runs, latency, hidden regressions and time/manual corrections.
+  Validate no missing/truncated words, coherent first promise and answer,
+  legible mobile captions, intelligible voice, consistent visual style, source
+  factual check, ending, actual render and export properties. Record unknowns;
+  creator can reject, revise or leave unpublished. Do not report audience
+  success without actual platform analytics.
+
+## Phase 2 · P1: creative breadth and faster production
+
+Only after a baseline slice is reliable; continue with independent, small
+vertical increments. Same acceptance, parity and native requirements as P0.
+
+| ID / focus | Scope | Acceptance and MCP integration |
 | --- | --- | --- |
-| Editorial | Compare two openings, choose takes, remove duplicate claims and false starts, check technical names and primary sources | First useful answer timed, evidence traceable, intentional breaths and final words intact |
-| Speech | Compare untouched audio with WebRTC and Silero, protected presets and joins | No automatic split across protected words. Inspect uncertain boundaries and preserve original on ambiguity |
-| Voice | Match clip gains, test denoise, EQ, compression and de-essing individually, master and limit peaks | Measure rendered output. Trial target -14 LUFS integrated, ceiling -1 dBTP, configurable. Check intelligibility and artifacts by listening |
-| Picture | Match exposure and white balance, evaluate stable crop, selective push and stabilization | Compare matched frames, preserve eyes and chin, skip ambiguous faces and excessive crop |
-| Captions | Correct text without repeating ASR. Start with Minimal and Editorial. Group by meaning, remap through trims and highlight selected terms | Trial two lines, 60–72 px at 1080×1920, adjustable safe area. Verify Italian/English terms, font fallback, timing and contrast on phone |
-| Brand | Reusable palette, fonts, accent, margins, motion duration and easing. Hook, keyword, lower third, callout, source card, takeaway and image | Typed placement, edit and removal. Static fallback. Inspect entry, midpoint and exit against face, captions and platform controls |
-| QA | Report failures, warnings and unknowns with timecodes and remediation | Block broken media, invalid timings and stale render claims. Review sync, unintended black frames, audio, facts and ending before manual approval |
+| EX-01 · Reference analysis | Offline opt-in shot sampling, shot lengths/scene changes via existing FFmpeg or evaluate PySceneDetect; local style metrics and annotated reference cards, no music harvesting | RL methodology, human-labelled control, precision/latency/footprint on lawful fixtures; read-only evidence through bounded scope; UI same report |
+| EX-02 · Natural motion / joins / B-roll | Smooth bounded keyframes, J/L audio continuity with validated handles, selective transitions, source-time screenshots/highlights, full/split/PIP clips, optional limited tracking | Explicit separate A/V time mapping, no phoneme lost or lip-sync surprise; compare hard cut and chosen alternative; shared typed transforms, layer and audio commands; resolve remaining #39/#63 |
+| EX-03 · Data and technical storytelling | Original comparison, charts, counters, diagrams, code/screen zoom and callouts; units/source/date/axes, safe structured inputs, locally imported assets | Inspect readability on phone, source accuracy, same renderer; optional static chart renderer only after offline/licence review, no remote URL or executable code input; get templates and typed placements |
+| EX-04 · Sound design | Improve voice isolation if SP-01 exposes need; owned/authorized audio library, balance/sidechain duck, fades and optional sparse SFX; voice-only remains first-class | Compare voice-only and mix via measured full-render reports and listening, no masking speech, clicks, clipping or rights ambiguity; use same audio.* and asset consent. Evaluate DeepFilterNet only if benefit outweighs dependency/latency |
+| EX-05 · Delivery and recurring formats | Platform profiles (safe areas/export dimensions/color/fps/audio, caption file if supported), cover frame/title, portable style assets and reusable project recipes | Verify local final properties and common platform UI-safe margins on current docs/devices; user controls final export and posting; no embedding protected music/assets |
+| EX-06 · Durable jobs and review | Persistent bounded job queue, cancel/retry/progress, deterministic cache/recovery and eviction, render plan reuse | Restart/backpressure tests, no partial artifact served, budgets and revision checks identical in UI/MCP; resource benchmark on Mac |
+| EX-07 · Coordinated suggestions [#66](https://github.com/daniele21/pausio/issues/66) | Evidence-based recipe planning, per-candidate rationale, density/conflict checking, reuse user decisions | External AI decides semantics and uses discovered typed operations; deterministic suggestions only for available evidence. A/B on two formats, no auto approval; no embedded LLM |
+| EX-08 · Legacy and interchange | Review v10/v11 feature matrix and #32 umbrella, explicit legacy gaps; assess optional OTIO/export adapters only if useful | Preserve existing projects and single canonical timeline; document unsupported effects/loss, no mandatory second renderer. |
 
-## Phases 2 and 3
+## Phase 3 · P2: selective research, not blockers
 
-**P1 creative expansion.** Contextual owned B-roll, dated screenshots,
-screen highlights, picture-in-picture, comparison cards, counters, diagrams,
-charts with units and progress indicators. Test music ducking, fades, selective
-transitions and SFX against voice-only. Add Karaoke, Dynamic and Bold caption
-variants, cover selection and comparison of alternative drafts.
+Dynamic tracking beyond stable crop, phonetic realignment beyond current ASR,
+complex multilayer animation, locally generated inserts, advanced sound/visual
+effects and optional codec benchmarking only in response to repeated evidence
+of user need. Assess privacy, model/data rights, compatible licensing,
+offline/cached dependencies, memory, latency and maintainability first.
+Do not connect a public Studio server or public runners; the independent
+[#38 security gate](https://github.com/daniele21/pausio/issues/38) remains for
+Internet-facing MCP or any future private-media CI/ASR workflow.
+Never expand authorization just to increase automation.
 
-**P2 selective investment.** Dynamic tracking, phonetic realignment, generated
-inserts, complex typography and cinematic effects only after recording a
-repeated defect or user need. For autonomous direction, compare one variable
-at a time, cap iterations and resource use, stop on regressions, preserve user
-preferences explicitly and leave publication under human control.
+## Agent skills and execution guidance
 
-## Agent guidance backlog
+Extend existing repo guidance alongside each shipped feature, not wholesale
+imported third-party skills. Use `AGENTS.md` routing and
+`scripts/validate_skills.py`; keep tool examples aligned with current
+descriptors, not speculative payloads.
 
-Extend existing ai-director, social-retention, social-motion-design, subtitles,
-speech-aware-editing and visual-qa guidance for briefs, hooks, pacing, motion,
-caption layout and review. Add reference analysis, editorial review, brand
-system and publish readiness where distinct procedures justify them. Fold audio
-engineering, color grading and B-roll direction into focused guides as their
-controls ship. Include positive and abstention examples and validate references.
+| Guide responsibility | Needed procedural update and examples |
+| --- | --- |
+| AI Director and UI/MCP parity | Observe > storyboard > validate > bounded edits > range review > compare > report > human final. Include partial evidence, retries/revision, one initial grant and undo examples. |
+| Speech-aware editing / subtitles | VAD comparison, ASR vs display slots, safe cuts and uncertainty, semantic grouping, correction, word emphasis/untimed fallback. |
+| Social retention / reference analysis | Concrete hook, answer, evidence, close; distinguish metadata/observation/outcome; RL-01/02 recipe and abstention example. |
+| Social motion design / brand system | Token profiles, evidence layouts, safe area, moderate motion and visual density; show original recipes and poor counterexamples. |
+| Visual QA and publish readiness | Contact sheet and exact range/full-clock review, geometry, black/freeze, phone checks, issue triage, quality status vs final human approval. |
+| Audio engineering and B-roll direction | Voice-first experiments, actual meters/listening, asset licensing/provenance, composed source/output clocks, intentional cutaway and sync. |
+
+## Delivery sequence and definition of done
+
+1. **Now**: SP-00 (existing PRs), RL-01 sample observations; SP-01 regression
+   and listening design. No duplicate caption/range implementation.
+2. **Next**: close SP-02/#64 and SP-05/#65 remaining quality gates, then
+   implement style profile SP-03 plus first reusable graphics SP-04 in
+   bounded slices. Run UI/MCP parity continuously. SP-06 comparison UI can
+   proceed independently once integrated D4/preview contracts are stable.
+3. **First publishable baseline**: SP-01–SP-06 demonstrated, SP-07 completed
+   with two private formats; creator reviews and explicitly approves. Ship
+   only completed features, keep remaining experimental controls labeled.
+4. **Next releases**: EX-01–EX-08 prioritized by pilot defects and measured
+   usefulness; do not block P0 on P2 or mass tool proliferation.
+
+For each slice record package/issue/PR, baseline commit, acceptance tests,
+actual UI/MCP path/scopes/commands, schema/reducer/renderer changes,
+native/hosted results and any human review unknowns. Open issues #64/#65/#63/
+#39/#66/#32/#38 are umbrella trackers; update their remaining scope when the
+corresponding slice passes, not based on feature names or a successful CI alone.
 
 ## Reproducible validation
 
