@@ -65,6 +65,10 @@ class LocalMCPProtocolTests(unittest.TestCase):
             self.assertEqual(tool["annotations"]["readOnlyHint"], "prepare" not in tool["name"])
             with self.assertRaises(MCPToolError):
                 call_tool(tool["name"], {"path":"/tmp"}, FakeStudio())
+        self.assertEqual(call_tool("pausio_get_capabilities",{},FakeStudio())["feature_flags"]["director_until_revoked"],
+                         {"available": True, "requires": ["human_in_studio"]})
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_list_sessions", {"director_until_revoked": True}, FakeStudio())
         for action in ("grant-session", "revoke-session"):
             with self.assertRaises(MCPToolError):
                 StudioClient(1).request("POST", "/api/library/"+action, {})

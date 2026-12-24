@@ -130,7 +130,7 @@ rendering, commands, observations, assets or preparation jobs.
   preparation and editing scopes. In AI Director the single initial Studio
   grant includes independently selected source/preview frame/audio permissions
   across draft revisions, bounded by quotas, exact source and current preview
-  revision checks, expiry and revocation. Proposal mode retains per-revision
+  revision checks, default timed expiry or explicit creator-selected process-lifetime access, and revocation. The process-lifetime grant is volatile, bounded by the same quotas and ended by revocation, replacement, final approval or shutdown. Proposal mode retains per-revision
   preview consent. Never share full source media.
 - An explicit agent edit allowlist and test must classify every v11 command.
   Do not auto-expose future commands or permit the agent to grant itself
