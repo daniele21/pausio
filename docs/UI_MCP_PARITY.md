@@ -958,8 +958,11 @@ truncated}` (silence: `intervals`, `silent_ms`, or `status:"no_audio"`).
 
 **Layout collision preflight** (`montage_layout.preflight`, pure, no render).
 Rectangles on the 1080×1920 libass canvas over output time: captions (font
-size, family width ratio, outline, position, wrap at the style margins —
-conservative estimates, no shaping), graphic overlays (incl. slide offset),
+size, family and weight widths from the libass-calibrated SP-04 `text_fit`
+table, outline, position, wrap at the style margins — conservative estimates,
+no shaping), graphic overlays (incl. slide offset; with an SP-03 style profile
+the card font/weight the renderer uses, and for `graphics_mapping:2` the
+rounded stat/code/tip panel from `graphic_overlays.card_box`),
 scene templates (fixed template rectangles; full-screen and split-screen
 backgrounds), PIP image/video (exact from asset width/height, otherwise the
 conservative max box, counted in `conservative_elements`) and full-frame

@@ -19,6 +19,8 @@ import math
 from .captions import validate_caption_config, default_caption_config
 from .project_commands import multi_output_captions, multi_output_graphics
 from .style_profiles import graphic_style
+from .graphic_overlays import _graphic_style as render_graphic_style, card_box
+from .text_fit import text_width
 
 LAYOUT_VERSION = 1
 CANVAS = (1080, 1920)
@@ -58,9 +60,14 @@ _SCENE_RECTS = {
 _FULLSCREEN = frozenset({"metric_spotlight", "stat_reveal", "permission_dialog", "code_highlight"})
 
 
-def _text_box(chars, font, size, x, y, outline, margin, *, wrap=True):
-    """Centered (\\an5) text block; returns rect and line count."""
-    width = chars * CHAR_WIDTH.get(font, 0.72) * size + 2 * outline
+def _text_box(text, font, size, x, y, outline, margin, *, wrap=True, weight=700):
+    """Centered (\\an5) text block; returns rect and line count.
+
+    Width uses the libass-calibrated ``text_fit`` estimate (SP-04, the same one
+    the renderer sizes card panels with); ``CHAR_WIDTH`` is only the fallback.
+    """
+    measured = text_width(text, font, size, weight=weight)
+    width = (measured if measured is not None else len(text) * CHAR_WIDTH.get(font, 0.72) * size) + 2 * outline
     usable = CANVAS[0] - 2 * margin
     lines = max(1, math.ceil(width / usable)) if wrap else 1
     w = min(width, usable)
@@ -90,19 +97,27 @@ def elements(tape, dims=None):
         if config is None:
             unknown.append({"kind": "caption", "id": cue["id"], "start": cue["start_ms"], "end": cue["end_ms"]})
             continue
-        rect, lines = _text_box(len(cue["text"]), config["font_family"], config["font_size"],
+        rect, lines = _text_box(cue["text"], config["font_family"], config["font_size"],
                                 config["x_pct"] * CANVAS[0] / 100, config["y_pct"] * CANVAS[1] / 100,
-                                config["outline_size"], CAPTION_MARGIN_X)
+                                config["outline_size"], CAPTION_MARGIN_X, weight=config.get("font_weight", 700))
         rows.append({"kind": "caption", "id": cue["id"], "start": cue["start_ms"], "end": cue["end_ms"],
                      "rect": rect, "layer": "ass_caption", "geometry": "estimated", "lines": lines})
     fonts = {"headline": ("Arial", 5), "stat": ("Impact", 10), "code": ("Courier New", 12), "tip": ("Avenir Next", 9)}
     brand = graphic_style(getattr(tape.view, "style_profile", None))
     if brand:  # SP-03: the renderer draws every non-code card in the profile's secondary family
         fonts = {k: (("Courier New" if k == "code" else brand["font_family"]), pad) for k, (_, pad) in fonts.items()}
+    weight = brand["font_weight"] if brand else 700
+    panel_style = render_graphic_style(brand) if brand and brand.get("mapping") == 2 else None
     for g in multi_output_graphics(tape):
         font, pad = fonts[g["kind"]]
         x, y = g["x_pct"] * CANVAS[0] / 100, g["y_pct"] * CANVAS[1] / 100
-        rect, lines = _text_box(len(g["text"]), font, g["font_size"], x, y, pad, GRAPHIC_MARGIN_X)
+        box = card_box(g["text"], g["kind"], g["font_size"], panel_style) if panel_style else None
+        if box is not None:  # SP-04 mapping 2: the rounded panel the renderer draws (\an5 at the card position)
+            w, h = box
+            rect, lines = (x - w / 2, y - h / 2, x + w / 2, y + h / 2), 1
+        else:
+            rect, lines = _text_box(g["text"], font, g["font_size"], x, y, pad, GRAPHIC_MARGIN_X,
+                                    weight=700 if g["kind"] == "code" else weight)
         if g["animation"] == "slide":  # \move from y+42 to y
             rect = (rect[0], rect[1], rect[2], rect[3] + 42)
         rows.append({"kind": "graphic", "id": g["id"], "start": g["start_ms"], "end": g["end_ms"],

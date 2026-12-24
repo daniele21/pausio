@@ -198,12 +198,21 @@ class LayoutPreflight(unittest.TestCase):
                                                                    text="x = 1"), "kind": "code"}})
         def rects(t):
             return {r["id"]: r["rect"] for r in ml.elements(t)[0] if r["kind"] == "graphic"}
+        overrides = {"type.secondary_family": "Verdana", "type.secondary_weight": 700}
         styled = p.append("style.profile.apply", sp.request_payload(
-            {"profile_id": "clean_tech", "version": 1, "overrides": {"type.secondary_family": "Verdana"}}))
+            {"profile_id": "clean_tech", "version": 1, "overrides": overrides, "graphics_mapping": 1}))
         before, after = rects(p), rects(styled)
         width = lambda r: r[2] - r[0]
-        self.assertGreater(width(after["f" * 32]), width(before["f" * 32]))   # Verdana wider than Arial
+        self.assertGreater(width(after["f" * 32]), width(before["f" * 32]))   # Verdana bold wider than Arial bold
         self.assertEqual(after["c" * 32], before["c" * 32])                   # code cards keep Courier New
+        # SP-04 graphics_mapping 2: boxed kinds are measured as the renderer's rounded panel.
+        from pausio import graphic_overlays as go
+        v2 = p.append("style.profile.apply", sp.request_payload(
+            {"profile_id": "clean_tech", "version": 1, "overrides": overrides}))
+        gs = go._graphic_style(sp.graphic_style(v2.view.style_profile))
+        w, h = go.card_box("x = 1", "code", 48, gs)
+        self.assertEqual(rects(v2)["c" * 32], (540 - w / 2, 960 - h / 2, 540 + w / 2, 960 + h / 2))
+        self.assertEqual(rects(v2)["f" * 32], after["f" * 32])                # headline: no panel, same text box
 
     def test_safe_area_violation_and_clean_layout(self):
         p = self.base()
