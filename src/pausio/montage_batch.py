@@ -301,7 +301,7 @@ def merge_recipe(result, recipe):
 
 
 REPORT_KEYS = ("projected_duration_ms", "changed_ranges", "word_intersections", "missing_assets",
-               "caption_collisions", "speech_integrity", "style_changes")
+               "caption_collisions", "speech_integrity", "style_changes", "recipe")
 
 
 def report(access, lib, base, candidate, *, duration):
@@ -314,4 +314,6 @@ def report(access, lib, base, candidate, *, duration):
             "caption_collisions": caption_collisions(candidate),
             # SP-01: per-edge clipped/tight/ok/unknown, duplicates and word-timing coverage.
             "speech_integrity": speech_integrity.collect(lib, access.session, candidate, text=access.text, base=base),
-            "style_changes": style_changes(base, candidate, duration_ms=projected)}
+            "style_changes": style_changes(base, candidate, duration_ms=projected),
+            # SP-04: set by merge_recipe when the request was a recipe; null for plain commands.
+            "recipe": None}

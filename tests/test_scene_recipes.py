@@ -476,6 +476,24 @@ class DryRunSurfaces(unittest.TestCase):
         undone = self.command(applied, "history.undo", {})
         self.assertEqual(undone["graphic_overlays"], [])
 
+    def test_recipe_dry_run_keeps_speech_integrity_and_style_changes(self):
+        # Integration SP-01/SP-03/SP-04: one REPORT_KEYS set; recipe requests get the same facts.
+        from pausio.montage_batch import REPORT_KEYS
+        self.assertTrue({"speech_integrity", "style_changes", "recipe"} <= set(REPORT_KEYS))
+        result = self.post("command-dry-run", self.body(req("speaker_only", "hook", SLOTS["hook"], start=200,
+                                                            duration=1200)))
+        self.assertTrue(result["ok"], result)
+        self.assertIsInstance(result["speech_integrity"], dict)
+        self.assertIn("style_changes", result)  # null: the recipe changes no style profile
+        plain = self.post("command-dry-run", {"session": "shoot", "variant": "angle-a", "revision": self.p["revision"],
+                                              "commands": result["recipe"]["commands"]})
+        self.assertIsNone(plain["recipe"])
+        self.assertEqual(plain["speech_integrity"], result["speech_integrity"])
+        crossing = self.post("command-dry-run", self.body(req("speaker_only", "hook", SLOTS["hook"], start=1000,
+                                                              duration=1200)))
+        self.assertFalse(crossing["ok"])
+        self.assertIsInstance(crossing["recipe"], dict)  # geometry issues stay visible next to the facts
+
     def test_geometry_errors_join_errors_and_bad_requests_fail(self):
         crossing = self.post("command-dry-run", self.body(req("speaker_only", "hook", SLOTS["hook"], start=1000,
                                                               duration=1200)))
