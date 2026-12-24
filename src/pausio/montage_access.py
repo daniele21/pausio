@@ -141,7 +141,7 @@ class MontageAccess:
             if not studio._ready(lib, access.session, access.variant, tape, "preview"):
                 raise LibraryError("Anteprima non disponibile.")
             from .montage_readiness import collect
-            issues = collect(studio, lib, access.session, access.variant, tape)["issues"]
+            issues = collect(studio, lib, access.session, access.variant, tape, text=access.text)["issues"]
             frames = len(montage_contact.plan(tape, issues)["instants"])
             access.limit(self.frame_reads, 13 - frames)  # needs `frames` free slots of 12/min
             for _ in range(frames - 1):

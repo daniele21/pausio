@@ -954,7 +954,9 @@ exact revision, no job running). MCP: `pausio_get_montage_frame` with
 same frame consent (Director `frames` or legacy per-revision), the sheet needs
 as many free slots of the 12 frames/min quota and of the Director frame
 budget as thumbnails, otherwise it is refused whole. The MCP result keeps per
-frame reasons/provenance in `structuredContent.frames` (no base64 there).
+frame reasons/provenance in `structuredContent.frames` (no base64 there). Flagged-issue instants come from
+readiness for the caller's text consent (SP-01 speech edges need it), so
+Studio and MCP sheets match for the same consent.
 
 **Range shortcuts.** Readiness issues with a range offer *Intervallo 2 s /
 5 s / 8 s* (centred on the issue) that open *Anteprima intervallo* and request

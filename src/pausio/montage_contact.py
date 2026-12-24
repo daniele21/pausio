@@ -84,15 +84,18 @@ def extract(path, instants) -> list[dict]:
     return frames
 
 
-def sheet(studio, lib, session, variant, tape, *, issues=None, max_frames=MAX_FRAMES) -> dict:
-    """Contact sheet of the current full preview; fails closed otherwise."""
+def sheet(studio, lib, session, variant, tape, *, issues=None, max_frames=MAX_FRAMES, text=True) -> dict:
+    """Contact sheet of the current full preview; fails closed otherwise.
+
+    ``text`` is the caller's text consent for the SP-01 speech evidence that
+    readiness uses to locate flagged cuts (Studio: always; MCP: the grant)."""
     from .montage_range import tape_digest
     from .montage_readiness import collect
     if not studio._ready(lib, session, variant, tape, "preview"):
         raise LibraryError("Anteprima completa non disponibile per questa versione: generala prima.")
     path = studio._artifact(lib, session, variant, tape, "preview")
     if issues is None:
-        issues = collect(studio, lib, session, variant, tape)["issues"]
+        issues = collect(studio, lib, session, variant, tape, text=text)["issues"]
     chosen = plan(tape, issues, max_frames)
     return {"schema_version": CONTACT_VERSION, "revision": tape.revision, "digest": tape_digest(tape),
             "render": "preview", "timebase": "edited_output", "clock": "rendered_preview",
