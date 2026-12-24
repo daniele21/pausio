@@ -96,6 +96,10 @@ MONTAGE_TOOLS = [
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
                   commands={"type":"array", "minItems":1, "maxItems":24, "items":
                             _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}), read_only=False),
+    _tool("pausio_validate_montage_edits", "Dry-run the exact stage/apply checks and candidate builder for 1–24 commands at the current revision under a proposal or AI Director grant. Never saves, stages, renders or uses undo/director budget (20/min). Returns ok, indexed errors (index, type, code, message), projected_duration_ms, changed output ranges, word intersections from caption word timing (text consent), missing assets (presence/size, not re-hashed), caption overlaps and write_blockers. Stale revisions are rejected; unknown facts are null or marked unknown.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
+                  commands={"type":"array", "minItems":1, "maxItems":24, "items":
+                            _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})})),
     _tool("pausio_get_take_frame", "AI Director only: read one bounded real JPEG of an authorized take at SOURCE time, under initial frame consent. Shared source/preview rate and grant budgets.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, asset_id=_ASSET, at_ms=_TIME)),
     _tool("pausio_get_take_audio", "AI Director only: read 0.5–6 seconds of real mono WAV at SOURCE time from an authorized take, under initial audio consent. Shared source/preview rate and grant budgets.",

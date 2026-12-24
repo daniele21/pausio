@@ -80,7 +80,7 @@ variant first. Never send local paths, raw filters, credentials or arbitrary URL
 ### Proposed contracts, in delivery order
 
 These names are design proposals, unavailable until the catalog, Studio and
-runtime tests land. Prefer extending discovery and reusing batch edits over
+runtime tests land (D2 has landed locally; see its status note). Prefer extending discovery and reusing batch edits over
 adding a separate tool for each effect.
 
 1. **D1 · Discover usable commands.** Extend get_capabilities with protocol
@@ -98,6 +98,18 @@ adding a separate tool for each effect.
    word intersections, missing assets and caption collisions. Show identical
    issues in Studio. Reject stale revisions. Test that state and pending
    proposals are unchanged on both success and failure.
+   **Status (D2 implemented on feat/mcp-validate-montage-edits, local tests
+   only):** `pausio_validate_montage_edits` runs `montage_batch.build_candidate`,
+   the builder stage/apply now share, under proposal or Director grants, with
+   its own 20/min limiter and no Director batch budget. It reports indexed
+   errors (all state-independent rejections, else the first failing index),
+   projected duration, changed output ranges, word intersections from caption
+   word timing (text consent only), missing files (presence/size, not
+   re-hashed) and caption cue overlaps / scene co-occurrence (geometry
+   unknown). Studio shows the same report on staged AI proposals. Not done:
+   a Studio dry run for human-authored batches, layout-geometry caption
+   collisions, ASR-transcript (non-caption) word checks, and real ChatGPT/Claude
+   client discovery of the 44-tool catalog.
 3. **D3 · Inspect publication readiness.** Proposed pausio_get_montage_readiness
    takes scope, variant and revision. Return render revision, measured values,
    issue codes, severity, output ranges, evidence availability and suggested

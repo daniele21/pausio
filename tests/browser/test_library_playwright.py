@@ -178,8 +178,17 @@ class SessionWorkbenchAudit(unittest.TestCase):
                            "content":{f["key"]:f["default"] for f in fmt["fields"]}}
                     commands=[{"type":"scene.template.add","payload":{"scene":scene}},
                               {"type":"clip.audio.gain","payload":{"clip_id":state["clips"][0]["clip_id"],"gain_db":-2}}]
+                    checked=call_tool("pausio_validate_montage_edits",{**params,"revision":state["revision"],"commands":commands},client)
+                    self.assertTrue(checked["ok"])
                     call_tool("pausio_stage_montage_edits",{**params,"revision":state["revision"],"commands":commands},client)
                     page.locator("#agent-proposal").wait_for(state="visible",timeout=20000)
+                    # Studio shows the same shared validation report the MCP dry run returned.
+                    shown=page.locator("#agent-proposal-validation").inner_text()
+                    self.assertIn(f"durata prevista {checked['projected_duration_ms']/1000:.2f} s",shown)
+                    for overlap in checked["caption_collisions"]["scene_template_overlaps"]:
+                        self.assertIn("Sottotitoli durante scena "+overlap["layout"],shown)
+                    page.locator("#agent-proposal").scroll_into_view_if_needed()
+                    page.screenshot(path=str(ARTIFACTS/"agent-proposal-validation.png"))
                     self.assertFalse(call_tool("pausio_get_montage",params,client)["scene_templates"])
                     page.once("dialog",lambda d:d.accept())
                     page.locator("#agent-proposal-apply").click()

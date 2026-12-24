@@ -22,6 +22,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
 | Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Director: direct source frame/audio tools; legacy: evidence-pack review/consent; motion clips local/file handoff |
+| Validate a batch before writing (D2) | Staged AI proposal panel shows the same report (projected duration, changed range, word intersections, missing assets, caption overlaps) | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.build_candidate` shared with stage/apply; nothing saved, staged, rendered or added to history. Gap: no Studio form to dry-run a human-authored batch; Studio only displays the report for agent proposals |
 | Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
 | Final approval/export | Human Studio UI | Human-only | Explicit final confirmation revokes Director; export stays local |
 | JSON project import/export | UI | Agent reads scoped projection and submits typed edits | File-level transfer remains human-controlled |
@@ -42,6 +43,7 @@ In the primary **Monta con AI** panel select an unapproved variant (or leave **N
 - Direct draft apply: `pausio_apply_montage_edits({scope,variant,revision,commands})`; same 1–24 command validation and reducer as stage, max 60 batches/grant. Illegal commands, stale revisions and unauthorized assets fail atomically.
 - Source observation: `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`, `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`; source time and verified hash, real bounded JPEG/WAV. Source and preview share rate limits and grant totals.
 - Preview observation: existing montage frame/audio tools reuse the selected Director modality permissions across draft revisions, not a stale artifact.
+- Dry run: `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
 - Proposal-only mode below remains supported, without any implicit upgrade.
 
 ## Multi-take proposal-only workflow and exact contract
@@ -71,7 +73,8 @@ In the primary **Monta con AI** panel select an unapproved variant (or leave **N
    `caption.sources.generate` = `{style,transcripts:{sha256:cache_key}}`).
    History commands use empty payload. No `timeline.approve`, arbitrary filters,
    export, or late-binding file paths. A staged batch leaves SQLite unchanged.
-5. Creator reviews exact typed edits and before/after duration in Studio and
+5. Creator reviews exact typed edits, before/after duration and the shared
+   validation report (identical to `pausio_validate_montage_edits`) in Studio and
    applies/discards using same-origin controls. Apply rechecks the full base
    fingerprint, revision, scope and candidate; writes atomically. Stale
    proposals cannot overwrite later manual edits. Undo/redo remains per event,

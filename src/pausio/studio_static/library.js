@@ -275,6 +275,7 @@
     if(!p||!active)return;
     const stale=p.revision!==data.project?.revision;
     $('agent-proposal-summary').textContent=stale?'Il montaggio è cambiato: scarta e chiedi una nuova proposta.':p.commands.length+' modifiche · durata '+seconds(p.before_ms)+' → '+seconds(p.after_ms)+' s. Nessuna modifica applicata.';
+    renderMontageValidation($('agent-proposal-validation'),stale?null:p.validation);
     const list=$('agent-proposal-commands');list.replaceChildren();
     for(const c of p.commands){
       const item=element('li'), detail=element('details'), label=element('summary','',c.type);
