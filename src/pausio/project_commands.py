@@ -664,14 +664,14 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                     updated = [row for row in scene_templates if row["id"] != ident]
                 else:
                     _object(payload, {"scene"}, kind)
-                    scene = validate_scene(payload["scene"], total)
+                    scene = validate_scene(payload["scene"], total, profile_accent=True)
                     if kind.endswith(".add"):
                         updated = [*scene_templates, scene]
                     else:
                         if not any(row["id"] == scene["id"] for row in scene_templates):
                             raise ProjectFormatError("Scena non trovata.")
                         updated = [scene if row["id"] == scene["id"] else row for row in scene_templates]
-                validate_scenes(updated, total)
+                validate_scenes(updated, total, profile_accent=True)
             except ValueError as exc:
                 raise ProjectFormatError(str(exc)) from exc
             scene_templates = updated
@@ -881,7 +881,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
         if total > MAX_MULTI_DURATION_MS:
             raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
         try:
-            validate_scenes(scene_templates, total)
+            validate_scenes(scene_templates, total, profile_accent=True)
             validate_image_overlays(image_overlays, total)
             validate_video_overlays(video_overlays, total)
             _validate_multi_audio_clips(audio_clips, total)

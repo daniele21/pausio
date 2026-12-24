@@ -60,17 +60,30 @@ def build(studio, lib, session, base, commands):
 
 
 def dry_run(studio, body):
-    """Read-only twin of ``command-batch`` for the current session/variant/revision."""
-    studio._keys(body, ("session", "variant", "revision", "commands"))
-    commands = body["commands"]
-    montage_batch.check_batch_shape(commands)
+    """Read-only twin of ``command-batch`` for the current session/variant/revision.
+
+    SP-04: ``recipe`` instead of ``commands`` expands a scene recipe into
+    existing typed commands first; the result carries ``recipe`` (commands,
+    layers, geometry, issues) and those commands go through the same checks.
+    """
+    keys, commands = montage_batch.request_commands(body, ("session", "variant", "revision"))
+    studio._keys(body, keys)
+    if commands is not None:
+        montage_batch.check_batch_shape(commands)
     with studio.library() as lib:
         base = studio._tape(lib, body["session"], body["variant"])
         if type(body["revision"]) is not int or body["revision"] != base.revision:
             raise LibraryError("Versione non aggiornata; ricarica il montaggio.")
         access = HumanAccess(lib, body["session"])
-        candidate, errors, collection = montage_batch.validate_batch(
-            access, studio, lib, base, commands, allowed=HUMAN_BATCH_TYPES, check_tape=_check_tape, actor="human")
+        recipe = None
+        if commands is None:
+            recipe = montage_batch.plan_recipe(body["recipe"], base, composition_assets.catalog(lib, body["session"]))
+            commands = recipe["commands"]
+        if commands:
+            candidate, errors, collection = montage_batch.validate_batch(
+                access, studio, lib, base, commands, allowed=HUMAN_BATCH_TYPES, check_tape=_check_tape, actor="human")
+        else:
+            candidate, errors, collection = None, [], "none"
         result = {"ok": not errors, "persisted": False, "variant": body["variant"], "revision": base.revision,
                   "commands": len(commands), "errors": errors, "error_collection": collection,
                   "before_duration_ms": _duration(base),
@@ -81,7 +94,7 @@ def dry_run(studio, body):
             result.update(montage_batch.report(access, lib, base, candidate, duration=_duration))
         else:
             result.update({k: None for k in montage_batch.REPORT_KEYS})
-        return result
+        return montage_batch.merge_recipe(result, recipe) if recipe is not None else result
 
 
 def descriptors(studio, body):

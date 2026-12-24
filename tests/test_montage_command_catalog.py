@@ -300,6 +300,8 @@ class ExamplesReplayThroughRealStaging(unittest.TestCase):
             "caption.behavior": "word_focus", "caption.treatment": "box", "caption.y_pct": 78,
             "graphics.anchor": "upper_left", "motion.duration_ms": 300,
             "density.max_graphics_per_minute": 1}.items()},
+        # SP-04: explicit request for the SP-03 v1 token mapping (2 is the default).
+        ("style.profile.apply", "graphics_mapping"): 1,
     }
 
     def test_every_optional_field_is_accepted_by_the_reducer(self):

@@ -436,16 +436,30 @@ class MontageAccess:
         return result
 
     def validate(self, access, studio, args):
-        """Dry run of stage/apply: same checks and builder, nothing persisted or staged."""
-        studio._keys(args, ("scope", "variant", "revision", "commands"))
-        commands = args["commands"]
-        montage_batch.check_batch_shape(commands)
+        """Dry run of stage/apply: same checks and builder, nothing persisted or staged.
+
+        SP-04: ``recipe`` instead of ``commands`` expands a scene recipe into
+        existing commands (only composition assets in the grant are visible).
+        """
+        keys, commands = montage_batch.request_commands(args, ("scope", "variant", "revision"))
+        studio._keys(args, keys)
+        if commands is not None:
+            montage_batch.check_batch_shape(commands)
         access.limit(self.validations, VALIDATE_PER_MINUTE)
         with studio.library() as lib:
             base = self.bound(access, studio, lib, args)
             self.revision(base, args)
-            candidate, errors, collection = montage_batch.validate_batch(
-                access, studio, lib, base, commands, allowed=MONTAGE_EDIT_TYPES, check_tape=self.check_tape)
+            recipe = None
+            if commands is None:
+                from . import composition_assets
+                granted = [a for a in composition_assets.catalog(lib, access.session) if a["sha256"] in access.composition]
+                recipe = montage_batch.plan_recipe(args["recipe"], base, granted)
+                commands = recipe["commands"]
+            if commands:
+                candidate, errors, collection = montage_batch.validate_batch(
+                    access, studio, lib, base, commands, allowed=MONTAGE_EDIT_TYPES, check_tape=self.check_tape)
+            else:
+                candidate, errors, collection = None, [], "none"
             blockers = []
             if access.director is not None:
                 if base.view.approved:
@@ -463,6 +477,8 @@ class MontageAccess:
                                                    duration=lambda t: describe(t)["duration_ms"]))
             else:
                 result.update({k: None for k in montage_batch.REPORT_KEYS})
+            if recipe is not None:
+                montage_batch.merge_recipe(result, recipe)
         if not access.summary().get("active"):
             raise LibraryError("Consenso scaduto.")
         return result

@@ -61,9 +61,10 @@ def video_two():
     return timeline(B, "2" * 32, 9000, cues, graphic)
 
 
-def apply(tape, profile_id="clean_tech", version=1, **overrides):
+def apply(tape, profile_id="clean_tech", version=1, mapping=1, **overrides):
+    """SP-03 tests pin the v1 token mapping; SP-04 mapping 2 is covered in test_scene_recipes."""
     return tape.append("style.profile.apply", sp.request_payload(
-        {"profile_id": profile_id, "version": version, "overrides": overrides}))
+        {"profile_id": profile_id, "version": version, "overrides": overrides, "graphics_mapping": mapping}))
 
 
 def render(tape):
@@ -138,7 +139,10 @@ class ProfileValidation(unittest.TestCase):
 
     def test_request_payload_is_canonical_and_rejects_client_resolved(self):
         payload = sp.request_payload({"profile_id": "dynamic_social", "version": 1, "overrides": {}})
-        self.assertEqual(set(payload), {"profile_id", "version", "overrides", "resolved"})
+        # SP-04: new applications default to graphics_mapping 2; 1 keeps the SP-03 canonical shape.
+        self.assertEqual(set(payload), {"profile_id", "version", "overrides", "resolved", "graphics_mapping"})
+        v1 = sp.request_payload({"profile_id": "dynamic_social", "version": 1, "overrides": {}, "graphics_mapping": 1})
+        self.assertEqual(set(v1), {"profile_id", "version", "overrides", "resolved"})
         with self.assertRaises(sp.StyleProfileError):
             sp.request_payload({**payload})  # clients never send resolved tokens
         with self.assertRaises(sp.StyleProfileError):
@@ -329,7 +333,8 @@ class PreviewAndDiscovery(unittest.TestCase):
         candidate = apply(base, "editorial_explainer", **{"caption.font_size": 60})
         report = style_changes(base, candidate, duration_ms=6000)
         self.assertEqual(report["profile"], {"before": None, "after": {
-            "profile_id": "editorial_explainer", "version": 1, "overrides": {"caption.font_size": 60}}})
+            "profile_id": "editorial_explainer", "version": 1, "overrides": {"caption.font_size": 60},
+            "graphics_mapping": 1}})
         fields = {row["field"]: (row["before"], row["after"]) for row in report["fields"]}
         self.assertEqual(fields["caption.font_size"], (64, 60))
         self.assertEqual(fields["caption.background"], (False, True))

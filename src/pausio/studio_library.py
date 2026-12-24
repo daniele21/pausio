@@ -34,6 +34,7 @@ from pausio.media import MediaError, detect_silences, probe, render
 from pausio import montage_range
 from pausio import style_profiles
 from pausio import montage_signal_qc as signal_qc
+from pausio import scene_recipes
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
@@ -189,6 +190,7 @@ class SessionStudio:
                                          "video_transitions": list(tape.view.video_transitions),
                                          "scene_templates": list(tape.view.scene_templates),
                                          "scene_catalog": scene_template_catalog(),
+                                         "recipe_catalog": scene_recipes.catalog(),
                                          "sharing": self.access.montage.share_state(tape, self.access) if access.get("edit") and
                                                     access.get("session")==session and access.get("variant")==variant else {"frames":False,"audio":False},
                                          "preview_audio": self._audio_report(lib, session, variant, tape, "preview"),

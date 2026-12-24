@@ -20,6 +20,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Manual video FX / dips | FX panel | `pausio_stage_montage_edits` | Shared source-time transform/transition validators |
 | Suggested motion | Naturale / Educativo / Dinamico | `pausio_suggest_montage_visual_fx` then stage | Same deterministic cut/caption-boundary engine; no semantic/face/energy claims |
 | Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eight existing templates; same libass/FFmpeg output-time composition |
+| Scene recipes (SP-04) | Collapsed **Ricette scena** inside *Scene grafiche* (`library_recipe_ui.js`): layout + momento, typed slots, **Anteprima (verifica)** (dry run) then **Applica ricetta**; result edited/removed in the existing scene/graphic/image panels; shared ↶ Annulla | `pausio_get_scene_templates` (`recipes`) → `pausio_validate_montage_edits {recipe}` (`recipe.commands`, geometry, issues) → stage/apply those commands unchanged | `scene_recipes.expand` (pure) via `montage_batch.plan_recipe` in both dry runs; output is existing `graphic.overlay.add` / `scene.template.add` / `image.overlay.add`; see contract below |
 | Voice mastering / clip gain | Audio panel | `pausio_stage_montage_edits` | Same typed v11 audio events, existing real loudness reports |
 | Undo / redo | UI | Stage history operation | Same history cursor; agent may not restore final approval |
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
@@ -209,11 +210,45 @@ Contract (v11 multi-take only; see the v10 gap at the end):
   `no_graphics_defaults_for_new_cards`. Studio enables **Applica stile** only
   for the exact previewed draft and revision.
 - **Not applied** (stored tokens, hints only): audio LUFS/true peak (use
-  `audio.master.configure`), density (reported, not enforced), easing, corner
-  radius, spacing, safe-area side margin and graphic defaults for new cards
-  (SP-04 recipes will consume them). Tests: `tests/test_style_profiles.py`,
+  `audio.master.configure`) and density (reported, not enforced). Since SP-04,
+  easing, corner radius, spacing and the accent render under
+  `graphics_mapping: 2`, and safe area/anchors/graphic defaults drive scene
+  recipes (see the scene recipe contract). Tests: `tests/test_style_profiles.py`,
   `tests/browser/test_style_profiles_playwright.py`. Gaps: real-phone 9:16 QA,
   installed-font weight fallback per Mac, the legacy single-take Studio.
+
+## Scene recipe contract (SP-04)
+
+- **Discovery**: `pausio_get_scene_templates` → `recipes` (format
+  `pausio.scene_recipe`, `recipe_version` 1, layouts with allowed beats and
+  duration bounds, beats with typed slots, `motions`, an example request);
+  Studio reads the same catalog from `project.recipe_catalog`.
+- **Request** (exactly one of `commands`/`recipe` in
+  `pausio_validate_montage_edits` and Studio `command-dry-run`):
+  `{recipe_version:1, layout, beat, start_ms (output), duration_ms, slots,
+  motion?: "standard"|"static"}`. Slots are one-line bounded text, dates
+  `AAAA[-MM[-GG]]` and an optional existing image asset SHA (only assets in
+  the MCP composition grant are visible). Evidence/stat/comparison require
+  source and date. Unknown fields fail closed (400 / MCP error).
+- **Result**: the normal D2 report for the expanded commands plus
+  `recipe = {request, ok, commands, layer_order, layers[{command_index, layer,
+  z, anchor, box_px, start_ms, end_ms}], geometry{safe_area_px,
+  safe_area_source, captions{status, band_px, overlapping_command_indexes},
+  face{status:"unknown"}, text_fit[], motion_overlaps, density, timing{entrance,
+  hold, exit, dwell_needed}}, fallbacks, issues[{code, severity, message}],
+  style, static_fallback}`. Error issues are also in `errors` as
+  `recipe_<code>` (index = command index or null). No caption text is read.
+- **Apply**: `recipe.commands` unchanged via `command-batch` (Studio) or
+  stage/apply (MCP; text consent needed for graphic/scene rows, composition
+  consent for images). No recipe state is stored: replay/undo/import are
+  those of the commands; IDs are deterministic, a second apply fails closed.
+- **Profile tokens**: with an SP-04 profile event (`graphics_mapping: 2`,
+  default for new applications) cards render a rounded profile panel, eased
+  fades and scene accent `profile`; v1 events and no profile are
+  byte-identical to before. Tests: `tests/test_scene_recipes.py`,
+  `tests/browser/test_scene_recipes_playwright.py`. Gaps: face clearance
+  (no face data), real-footage/phone review, live ChatGPT/Claude client run,
+  legacy single-take Studio (recipes are multi-take only).
 
 ## Command discovery (D1, server-side)
 

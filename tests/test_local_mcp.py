@@ -391,7 +391,11 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertTrue(next(t for t in TOOLS if t["name"] == "pausio_validate_montage_edits")["annotations"]["readOnlyHint"])
         for action in ("stage", "apply", "validate"):
             batch = schemas[f"pausio_{action}_montage_edits"]
-            self.assertTrue({"scope", "variant", "revision", "commands"} <= set(batch["required"]))
+            # validate accepts exactly one of commands or (SP-04) recipe; stage/apply require commands.
+            required = {"scope", "variant", "revision"} | ({"commands"} if action != "validate" else set())
+            self.assertTrue(required <= set(batch["required"]))
+            if action == "validate":
+                self.assertIn("recipe", batch["properties"])
             commands = batch["properties"]["commands"]
             self.assertEqual(commands["maxItems"], MAX_BATCH_EDITS)
             types = commands["items"]["properties"]["type"]["enum"]

@@ -126,6 +126,8 @@ BUILTINS: dict[tuple[str, int], dict[str, Any]] = {
 }
 PROFILE_IDS = tuple(sorted({ident for ident, _ in BUILTINS}))
 MAX_VERSION = max(version for _, version in BUILTINS)
+# Token -> renderer mapping used for NEW applications (1 = SP-03, 2 = SP-04).
+GRAPHICS_MAPPING = 2
 
 
 class StyleProfileError(ValueError):
@@ -224,13 +226,27 @@ def resolve(profile_id: Any, version: Any, overrides: Any) -> dict:
 
 
 def request_payload(raw: Any) -> dict:
-    """Expand a client request ``{profile_id, version, overrides}`` to the canonical payload."""
-    if not isinstance(raw, dict) or set(raw) != {"profile_id", "version", "overrides"}:
+    """Expand a client request ``{profile_id, version, overrides[, graphics_mapping]}``.
+
+    ``graphics_mapping`` (SP-04) defaults to 2 for NEW applications: the
+    renderer then also consumes easing, corner radius, spacing and the palette
+    accent (see ``graphic_style``). ``1`` keeps the SP-03 v1 mapping. The
+    canonical payload stores ``graphics_mapping: 2`` only for mapping 2, so a
+    stored v1 event (no key) keeps rendering exactly as before.
+    """
+    keys = {"profile_id", "version", "overrides"}
+    if not isinstance(raw, dict) or not keys <= set(raw) <= keys | {"graphics_mapping"}:
         raise StyleProfileError("style.profile.apply: usa esattamente profile_id, version e overrides "
                                 "(i valori risolti li calcola Pausio).")
+    mapping = raw.get("graphics_mapping", GRAPHICS_MAPPING)
+    if type(mapping) is not int or mapping not in (1, 2):
+        raise StyleProfileError("style.profile.apply: graphics_mapping deve essere 1 o 2.")
     overrides = validate_overrides(raw["overrides"])
-    return {"profile_id": raw["profile_id"], "version": raw["version"], "overrides": overrides,
-            "resolved": resolve(raw["profile_id"], raw["version"], overrides)}
+    payload = {"profile_id": raw["profile_id"], "version": raw["version"], "overrides": overrides,
+               "resolved": resolve(raw["profile_id"], raw["version"], overrides)}
+    if mapping == 2:
+        payload["graphics_mapping"] = 2
+    return payload
 
 
 def validate_applied(raw: Any) -> dict:
@@ -240,8 +256,11 @@ def validate_applied(raw: Any) -> dict:
     override, so a saved history replays identically even if a future build
     changes or drops that built-in version.
     """
-    if not isinstance(raw, dict) or set(raw) != {"profile_id", "version", "overrides", "resolved"}:
+    keys = {"profile_id", "version", "overrides", "resolved"}
+    if not isinstance(raw, dict) or not keys <= set(raw) <= keys | {"graphics_mapping"}:
         raise StyleProfileError("style.profile.apply: campi obbligatori o sconosciuti.")
+    if "graphics_mapping" in raw and (type(raw["graphics_mapping"]) is not int or raw["graphics_mapping"] != 2):
+        raise StyleProfileError("style.profile.apply: graphics_mapping non valido.")
     ident, version = raw["profile_id"], raw["version"]
     if not isinstance(ident, str) or not re.fullmatch(r"[a-z][a-z0-9_]{1,39}", ident):
         raise StyleProfileError("style.profile.apply: profile_id non valido.")
@@ -253,7 +272,10 @@ def validate_applied(raw: Any) -> dict:
         group, field = key.split(".")
         if resolved[group][field] != value:
             raise StyleProfileError("style.profile.apply: valori risolti in disaccordo con le personalizzazioni.")
-    return {"profile_id": ident, "version": version, "overrides": overrides, "resolved": resolved}
+    out = {"profile_id": ident, "version": version, "overrides": overrides, "resolved": resolved}
+    if "graphics_mapping" in raw:
+        out["graphics_mapping"] = 2
+    return out
 
 
 # --------------------------------------------------------------- v1 mappings
@@ -273,14 +295,26 @@ def caption_config(resolved: dict) -> dict:
 
 
 def graphic_style(state: dict | None) -> dict | None:
-    """Card typography/backdrop/motion the renderer applies; None = legacy fixed styles."""
+    """Card typography/backdrop/motion the renderer applies; None = legacy fixed styles.
+
+    v1 (SP-03, no ``graphics_mapping`` in the event): family, weight, backdrop
+    and fade timing. v2 (SP-04, ``graphics_mapping: 2``) adds the stored
+    easing, corner radius, spacing and the palette accent/text, consumed by
+    the rounded card panels and the profile accent of scene templates.
+    """
     if not state:
         return None
     resolved = state["resolved"]
-    return {"font_family": resolved["type"]["secondary_family"],
-            "font_weight": resolved["type"]["secondary_weight"],
-            "panel_color": resolved["palette"]["background"],
-            "motion_ms": resolved["motion"]["duration_ms"]}
+    style = {"font_family": resolved["type"]["secondary_family"],
+             "font_weight": resolved["type"]["secondary_weight"],
+             "panel_color": resolved["palette"]["background"],
+             "motion_ms": resolved["motion"]["duration_ms"]}
+    if state.get("graphics_mapping") == 2:
+        style.update(mapping=2, easing=resolved["motion"]["easing"],
+                     corner_radius_px=resolved["layout"]["corner_radius_px"],
+                     spacing_px=resolved["layout"]["spacing_px"],
+                     accent_color=resolved["palette"]["accent"], text_color=resolved["palette"]["text"])
+    return style
 
 
 def graphic_defaults(resolved: dict) -> dict:
@@ -339,7 +373,9 @@ def catalog() -> dict:
         "fonts": "Allowlisted families resolved by libass from fonts installed on this Mac; the nearest "
                  "installed weight is used. No font files, paths or downloads.",
         "applies": "caption_config (custom, with behavior/emphasis_color/font_weight), graphic card type/backdrop/"
-                   "fade timing in the ASS renderer, defaults for new cards. Audio and density are hints only.",
+                   "fade timing in the ASS renderer, defaults for new cards. graphics_mapping 2 (default for new "
+                   "applications) also renders easing, corner radius, spacing and the palette accent of scene "
+                   "templates with accent 'profile'. Audio and density are hints only.",
         "fallback": "Without captions or graphics the tokens are stored and apply when they are added; kinetic/"
                     "word_focus degrade to static text with key-term colour where word timing is not verified.",
     }
@@ -374,7 +410,8 @@ def changes(base_view, candidate_view, *, duration_ms: int, cue_count: int, time
 
     def ident(state):
         return None if not state else {"profile_id": state["profile_id"], "version": state["version"],
-                                       "overrides": dict(state["overrides"])}
+                                       "overrides": dict(state["overrides"]),
+                                       "graphics_mapping": state.get("graphics_mapping", 1)}
     old = {**_flat("caption", base_view.caption_config), **_flat("graphic", graphic_style(before))}
     new = {**_flat("caption", candidate_view.caption_config), **_flat("graphic", graphic_style(after))}
     fields = [{"field": k, "before": old.get(k), "after": new.get(k)}

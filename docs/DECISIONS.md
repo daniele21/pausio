@@ -670,3 +670,95 @@ measured technical QC and a fast visual pass without a second renderer.
 footage; very short dips (<100 ms of near-black) are below the black threshold;
 text extents and the safe-area profile are estimates; face clearance stays
 unknown; a sidecar is integrity-bound to the file signature, not signed.
+
+## SP-04: editorial recipes are read-only expansions into existing commands; profile tokens render via graphics_mapping 2
+
+**Audit first (synthetic 1080×1920 fixture, entry/mid/exit frames of all eight
+scene templates and four graphic kinds, captions at the social preset).**
+Findings that shaped the package:
+
+1. *Cards on the face.* `graphic.overlay` suggestions from the editorial
+   planner were placed at `y_pct` 20–24 (≈ 385–460 px), i.e. on the forehead/
+   eyes of a centred talking head; `floating_insight` is a 948 px wide card at
+   168–568 px that covers the top of the head. → planner suggestions now use
+   `y_pct` 12 (suggestions only, no replay impact); recipes place cards in the
+   upper safe band with source/date as an eyebrow above the main line.
+2. *Generic cards.* Legacy cards are an opaque black rectangle (libass
+   BorderStyle 3), Impact for stats, a fixed peach/mint palette and a fixed
+   "INSIGHT"/"EVIDENZA" badge regardless of brand.
+3. *SP-03 tokens partly not rendered.* Verified with a red
+   `palette.background` override: the v1 `panel_color` reaches only the ASS
+   BackColour, but a BorderStyle-3 box is painted with OutlineColour, so cards
+   stayed black (0 red pixels). Easing, corner radius, spacing, anchors and the
+   accent were stored only. Scene templates ignore the profile entirely
+   (`mint`/`orange` only).
+4. *Takeovers and late reveals.* Classic `permission_dialog`/`code_highlight`
+   cover the speaker for the whole scene and reveal their last line at
+   +1.5–2 s; `stat_reveal` shows its verified detail only at +2 s, so a 3 s
+   scene shows it for ~1 s. `metric_spotlight` puts its source note at
+   y = 1638, just under the caption band (captions are drawn on top).
+5. *No always-on split in automatic suggestions.* Neither `visual_fx_auto`
+   nor `editorial_planner` emits `dashboard_split` or any scene; the split is
+   only reachable explicitly. Kept as is; recipes expose it only as
+   `intentional_split` (percentage + three points, 5–7 s, reported as
+   `split_crops_speaker`).
+6. *No geometry facts.* Nothing measured text width, safe area or caption
+   clearance; the D2 report had `caption_collisions.geometry: "unknown"`.
+
+**Decision: recipes.** `scene_recipes.py` is a pure, versioned
+(`recipe_version: 1`) expansion `request -> [existing typed commands] +
+report`. Layouts `speaker_only`, `speaker_corner_evidence`,
+`fullframe_evidence_then_speaker` (≤ 3.5 s), `intentional_split`; beats hook,
+keyword, lower_third, takeaway, evidence (source + date required, optional
+existing image asset; without it a text source card, never labelled or styled
+as a screenshot), stat, comparison (source + date required). Every slot is
+typed and bounded; unknown fields fail closed. The output is only
+`graphic.overlay.add`, `scene.template.add` (`metric_spotlight`,
+`dashboard_split`) and `image.overlay.add`; IDs are a hash of the normalized
+request, so the same request yields the same commands and a double apply fails
+closed in the reducer. **No new command and no new tool**: a recipe is not
+stored; replay, undo, import and rendering are exactly those of the expanded
+commands, and Studio/MCP edit or delete the result in the existing panels.
+`video.transform.add` is deliberately not emitted (one motion at a time;
+existing zooms in the window are reported as `motion_overlap`).
+
+Discovery reuses `pausio_get_scene_templates` (`recipes`) and Studio state
+(`project.recipe_catalog`). Preview reuses the D2 dry run:
+`pausio_validate_montage_edits` / Studio `command-dry-run` accept exactly one
+of `commands` or `recipe`; the result adds `recipe` (commands, explicit layer
+order, layers with anchors and boxes, timing entrance/hold/exit, geometry,
+fallbacks, issues) and recipe issues with severity `error` join `errors`
+(`recipe_<code>`), so `ok` stays one verdict. Applying sends `recipe.commands`
+unchanged through `command-batch` / stage / apply. MCP sees only composition
+assets in its grant. Rejected: a `scene.recipe.apply` command (would duplicate
+reducer/renderer semantics and freeze layout decisions in histories), a
+separate recipe tool (tool proliferation).
+
+**Geometry first.** Single-line text fit at the real font size from a
+per-family glyph-class table measured from libass itself (`text_fit.py`,
++8 % safety; a test re-measures real libass output and requires
+estimate ≥ actual ≤ 1.3×); cards shrink to ≥ 40 px, then `text_overflow`.
+Safe area from the active profile (else the clean_tech defaults), anchors slid
+inside the side margins, caption clearance against a 2-line band at the active
+`caption_config` position (cue timing only, never text; `no_captions` /
+`no_cues_in_window` / `checked`), overlap between the recipe's own boxes,
+scene overlap, cut crossing for source-anchored cards, dwell (500 ms +
+50 ms/char), entrance+exit ≤ half the beat, profile density against at least
+one minute. Face clearance is `unknown` (no face data; the optional static
+face crop stays in Video FX).
+
+**Decision: profile tokens.** A new canonical field
+`style.profile.apply.graphics_mapping: 2` (server-set; clients may request 1)
+selects the v2 token→renderer mapping; a stored event without it keeps the
+SP-03 v1 mapping, so SP-03 histories render as before. v2 adds to
+`graphic_style` the easing, corner radius, spacing, palette accent and text:
+boxed cards (stat/code/tip) get a rounded vector panel in the profile backdrop
+(sized from the calibrated estimate, padding from spacing, radius token) and
+eased `\t` opacity/scale; editorial-card panels use the radius token
+(large 2×, chips 1×), the secondary family and `motion.duration_ms`; scene
+rows may use the new accent value `profile` (v11 multi-take only; v10 keeps
+mint/orange) which renders the palette accent, or mint without a v2 profile.
+Recipes emit `accent: "profile"` only under a v2 profile. Oracle: a SHA-256 of
+the ASS for every template × accent and graphic kind without a profile and
+with each built-in profile at v1, computed on the SP-03 base commit, is
+asserted unchanged.
