@@ -42,6 +42,10 @@ class _Lib:
         return False
 
     @staticmethod
+    def list_media(session):
+        return []  # no cached transcript/audio-qc: speech integrity stays "unknown"
+
+    @staticmethod
     def transcript(session, sha, key):
         if key != EXAMPLE["transcript"] or sha not in TAKES:
             raise LibraryError("Derived asset not found.")
@@ -221,7 +225,7 @@ _DROP = object()
 
 class DescriptorCoverage(unittest.TestCase):
     def test_every_allowlisted_type_has_exactly_one_descriptor(self):
-        self.assertEqual(len(MONTAGE_EDIT_TYPES), 41)
+        self.assertEqual(len(MONTAGE_EDIT_TYPES), 44)
         self.assertSetEqual(set(COMMAND_TYPES), set(MONTAGE_EDIT_TYPES))
         for kind in COMMAND_TYPES:
             d = descriptor(kind)
@@ -284,6 +288,20 @@ class ExamplesReplayThroughRealStaging(unittest.TestCase):
         ("audio.update", "bus"): "sfx", ("audio.update", "source_start_ms"): 500,
         ("audio.update", "fade_in_ms"): 100, ("audio.update", "fade_out_ms"): 100,
         ("audio.mixer.configure", "buses"): {b: {"gain_db": -3, "muted": False} for b in ("music", "riser", "sfx")},
+        # Inside the verified silence between "Ciao" (ends 800) and "a" (starts 850).
+        ("caption.split", "split_ms"): 820,
+        # SP-03 opt-in caption keys (preset custom) and bounded style overrides.
+        ("caption.configure", "config.behavior"): "kinetic", ("caption.configure", "config.emphasis_color"): "#FFCD65",
+        ("caption.configure", "config.font_weight"): 600,
+        **{("style.profile.apply", "overrides." + key): value for key, value in {
+            "palette.primary": "#223344", "palette.secondary": "#556677", "palette.accent": "#FFCD65",
+            "palette.text": "#F5F5F5", "palette.background": "#101010", "type.primary_family": "Avenir Next",
+            "type.primary_weight": 700, "type.secondary_family": "Georgia", "type.secondary_weight": 400,
+            "caption.behavior": "word_focus", "caption.treatment": "box", "caption.y_pct": 78,
+            "graphics.anchor": "upper_left", "motion.duration_ms": 300,
+            "density.max_graphics_per_minute": 1}.items()},
+        # SP-04: explicit request for the SP-03 v1 token mapping (2 is the default).
+        ("style.profile.apply", "graphics_mapping"): 1,
     }
 
     def test_every_optional_field_is_accepted_by_the_reducer(self):
@@ -355,7 +373,8 @@ class CapabilityDiscovery(unittest.TestCase):
         names = set(report["tool_names"])
         for flag, tool in (("dry_run_validation", "pausio_validate_montage_edits"),
                            ("publication_readiness", "pausio_get_montage_readiness"),
-                           ("draft_comparison", "pausio_compare_montage_drafts")):
+                           ("draft_comparison", "pausio_compare_montage_drafts"),
+                           ("experiment_log", "pausio_record_montage_experiment")):
             self.assertEqual(report["feature_flags"][flag]["available"], tool in names, flag)
         self.assertFalse(report["feature_flags"]["final_approval_export"]["available"])
         for forbidden in ("/Users/", "granted\"", "session_id", "transcript\":"):

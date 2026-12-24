@@ -13,6 +13,7 @@ from pausio.media import require_binary
 
 MAX_JPEG_BYTES = 256 * 1024
 WIDTH, HEIGHT = 540, 960
+CONTACT_SIZE = (270, 480)  # contact-sheet thumbnails (SP-05)
 TIMEOUT_S = 25
 
 
@@ -20,8 +21,9 @@ class ObservationError(ValueError):
     """Public, non-sensitive media observation failure."""
 
 
-def frame_jpeg(path: Path, at_ms: int, *, library_input: bool = False) -> bytes:
-    if (type(at_ms) is not int or at_ms < 0 or
+def frame_jpeg(path: Path, at_ms: int, *, library_input: bool = False,
+               size: tuple[int, int] = (WIDTH, HEIGHT)) -> bytes:
+    if (type(at_ms) is not int or at_ms < 0 or size not in ((WIDTH, HEIGHT), CONTACT_SIZE) or
         path.is_symlink() or not path.is_file()):
         raise ObservationError("Frame locale non disponibile.")
     ffmpeg = require_binary("ffmpeg")
@@ -30,7 +32,7 @@ def frame_jpeg(path: Path, at_ms: int, *, library_input: bool = False) -> bytes:
         ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
         "-ss", f"{at_ms / 1000:.3f}", *(_INPUT_FLAGS if library_input else []), "-i", str(path),
         "-map", "0:v:0", "-frames:v", "1", "-threads:v", "1",
-        "-vf", f"scale=w={WIDTH}:h={HEIGHT}:force_original_aspect_ratio=decrease",
+        "-vf", f"scale=w={size[0]}:h={size[1]}:force_original_aspect_ratio=decrease",
         "-q:v", "10", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
     ]
     try:

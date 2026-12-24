@@ -51,6 +51,12 @@ CAPTION_CONFIG_RANGES = {
     "font_size": (32, 100), "outline_size": (0, 10),
 }
 _COLOR_RE = re.compile(r"^#[0-9A-F]{6}$")
+# Opt-in keys (SP-03 style profiles), accepted only with preset "custom".
+# Absent keys keep the legacy rendering exactly: behaviour from the preset,
+# fixed key-term colour, bold (700) caption weight.
+CAPTION_BEHAVIORS = ("static", "kinetic", "word_focus")
+CAPTION_WEIGHTS = (400, 500, 600, 700, 800)
+CAPTION_OPTIONAL_FIELDS = frozenset({"behavior", "emphasis_color", "font_weight"})
 
 
 def validate_caption_config(raw: object) -> dict[str, Any]:
@@ -59,10 +65,18 @@ def validate_caption_config(raw: object) -> dict[str, Any]:
     # Normalize only this known legacy omission. Other unknown/missing fields
     # remain rejected; replay of older .pausio.json stays deterministic.
     old_fields = CAPTION_CONFIG_FIELDS - {"font_family"}
-    if not isinstance(raw, dict) or set(raw) not in (
+    optional = set(raw) - CAPTION_CONFIG_FIELDS if isinstance(raw, dict) else set()
+    if not isinstance(raw, dict) or (set(raw) - optional) not in (
         CAPTION_CONFIG_FIELDS, old_fields
-    ):
+    ) or not optional <= CAPTION_OPTIONAL_FIELDS or (optional and raw.get("preset") != "custom"):
         raise ValueError("Configurazione sottotitoli incompleta o non valida.")
+    if "behavior" in raw and (not isinstance(raw["behavior"], str) or raw["behavior"] not in CAPTION_BEHAVIORS):
+        raise ValueError("Animazione sottotitoli non supportata.")
+    if "emphasis_color" in raw and (not isinstance(raw["emphasis_color"], str)
+                                    or not _COLOR_RE.fullmatch(raw["emphasis_color"])):
+        raise ValueError("emphasis_color: usa un colore esadecimale #RRGGBB.")
+    if "font_weight" in raw and (type(raw["font_weight"]) is not int or raw["font_weight"] not in CAPTION_WEIGHTS):
+        raise ValueError("font_weight: usa 400, 500, 600, 700 o 800.")
     config = {"font_family": DEFAULT_CAPTION_FONT, **raw}
     preset = config["preset"]
     if not isinstance(preset, str) or preset not in (*CAPTION_STYLES, "custom"):
@@ -354,6 +368,12 @@ def remap_captions(
                         })
             if aligned and not clipped_words:
                 continue
+            # Safe reflow after trims (SP-02): a timed fragment whose kept words
+            # are only punctuation (e.g. an ASR "," word left between two cuts)
+            # is not readable text; drop it like a fragment without words.
+            if clipped_words and all(unicodedata.category(ch).startswith("P") or ch.isspace()
+                                     for w in clipped_words for ch in w["text"]):
+                continue
             mapped = {
                 "id": cue["id"], "start_ms": mapped_start, "end_ms": mapped_end,
                 "text": _text([w["text"] for w in clipped_words])
@@ -448,6 +468,10 @@ def ass_document(
     foreground = _ass_color(config["text_color"])
     stroke = _ass_color(config["outline_color"])
     background = _ass_color(config["background_color"], alpha="30")
+    # Legacy configs: behaviour = preset, bold (-1), fixed key colour.
+    behavior = config.get("behavior", config["preset"])
+    weight = config.get("font_weight", 700)
+    bold = "-1" if weight == 700 else "0" if weight == 400 else str(weight)
     header = (
         "[Script Info]\nScriptType: v4.00+\n"
         "PlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\n"
@@ -458,13 +482,14 @@ def ass_document(
         "ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
         "MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Caption,{font_family},{font_size},{foreground},{foreground},"
-        f"{stroke},{background},-1,0,0,0,100,100,0,0,"
+        f"{stroke},{background},{bold},0,0,0,100,100,0,0,"
         f"{border_style},{outline},1,5,105,105,0,1\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, "
         "MarginV, Effect, Text\n"
     )
-    key = _ass_color(KEY_EMPHASIS_COLOR if config["text_color"] != KEY_EMPHASIS_COLOR
+    key = _ass_color(config["emphasis_color"] if "emphasis_color" in config else
+                     KEY_EMPHASIS_COLOR if config["text_color"] != KEY_EMPHASIS_COLOR
                      else _KEY_EMPHASIS_FALLBACK)
     focus = _ass_color(_FOCUS_COLOR)
     position = f"{{\\an5\\pos({x},{y})}}"
@@ -503,7 +528,7 @@ def ass_document(
         # This is a phrase entrance, not synthesized per-word alignment.
         # Source times remain authoritative and ASS tags are allowlisted.
         up = down = 0
-        if config["preset"] == "kinetic":
+        if behavior == "kinetic":
             up = min(180, max(50, (end - start) // 3))
             down = min(110, max(30, (end - start) // 5))
             motion = (f"\\fscx86\\fscy86\\fad({up},{down})"
@@ -517,12 +542,12 @@ def ass_document(
             f"Caption,,0,0,0,,{{\\an5\\pos({x},{y}){motion}}}{base}\n"
         )
         overlays = []
-        if config["preset"] == "word_focus":
+        if behavior == "word_focus":
             # Highlight only timed, verified words. Full-phrase base text
             # remains stable in gaps; overlays use a fixed local ASS
             # template and exact word starts/ends, never estimated timing.
             overlays = [(a, b, line(tokens, emphasis, active=token)) for token, a, b in timed]
-        elif config["preset"] == "kinetic":
+        elif behavior == "kinetic":
             # Animated emphasis pulse only for an emphasized token with a
             # verified clock, after the phrase entrance and before its fade.
             overlays = [(max(a, start + up), min(b, end - down), line(tokens, emphasis, pop=token))
@@ -534,3 +559,85 @@ def ass_document(
                     f"Caption,,0,0,0,,{position}{text}\n"
                 )
     return header + "".join(events)
+
+
+# ---------------------------------------------------------------- grouping
+# v11 ``caption.split`` / ``caption.merge`` (SP-02). Pure helpers used by the
+# reducer; bounds are re-validated there by ``_captions``. Word indexes are
+# the whitespace tokens of the source cue text (same address as emphasis).
+MIN_CAPTION_PART_MS = 100
+
+
+def split_caption(cue: dict, at_word: int, new_id: str, split_ms: int | None = None) -> tuple[dict, dict]:
+    """Split ``cue`` before token ``at_word`` into (head, tail with ``new_id``).
+
+    Verified cue (words rebuild the text): both sides keep their exact word
+    clocks; the split instant defaults to the first tail word's start and an
+    explicit ``split_ms`` must lie in the silent gap between the two words.
+    Untimed cue: ``split_ms`` is required strictly inside the cue (each part
+    >= MIN_CAPTION_PART_MS); both parts stay untimed, no clock is invented.
+    Emphasis follows its tokens. Raises ValueError (no partial result).
+    """
+    tokens = caption_tokens(cue["text"])
+    if type(at_word) is not int or not 1 <= at_word < len(tokens):
+        raise ValueError("Divisione: indica una parola interna del sottotitolo (non la prima).")
+    if split_ms is not None and type(split_ms) is not int:
+        raise ValueError("split_ms: intero in millisecondi.")
+    groups = word_token_groups(cue["text"], cue.get("words"))
+    head_words = tail_words = None
+    if groups is not None:
+        head_words = [dict(cue["words"][i]) for g in groups[:at_word] for i in g]
+        tail_words = [dict(cue["words"][i]) for g in groups[at_word:] for i in g]
+        low, high = head_words[-1]["end_ms"], tail_words[0]["start_ms"]
+        if split_ms is None:
+            split_ms = high
+        elif not low <= split_ms <= high:
+            raise ValueError("Divisione: con tempi parola verificati il punto deve cadere tra le due parole.")
+        if not cue["start_ms"] < split_ms < cue["end_ms"]:
+            raise ValueError("Divisione: punto fuori dal sottotitolo.")
+    else:
+        if split_ms is None:
+            raise ValueError("Divisione: senza tempi parola serve split_ms (nessun tempo viene inventato).")
+        if not cue["start_ms"] + MIN_CAPTION_PART_MS <= split_ms <= cue["end_ms"] - MIN_CAPTION_PART_MS:
+            raise ValueError(f"Divisione: split_ms dentro il sottotitolo, parti di almeno {MIN_CAPTION_PART_MS} ms.")
+    head = {"id": cue["id"], "start_ms": cue["start_ms"], "end_ms": split_ms, "text": " ".join(tokens[:at_word])}
+    tail = {"id": new_id, "start_ms": split_ms, "end_ms": cue["end_ms"], "text": " ".join(tokens[at_word:])}
+    if head_words is not None:
+        head["words"], tail["words"] = head_words, tail_words
+    emphasis = cue.get("emphasis") or ()
+    if any(i < at_word for i in emphasis):
+        head["emphasis"] = [i for i in emphasis if i < at_word]
+    if any(i >= at_word for i in emphasis):
+        tail["emphasis"] = [i - at_word for i in emphasis if i >= at_word]
+    return head, tail
+
+
+def merge_captions(first: dict, second: dict) -> dict:
+    """Join two adjacent cues of one source into ``first`` (keeps its id).
+
+    Tokens concatenate. Word clocks survive only when both cues are verified
+    and the concatenated words rebuild the merged text; otherwise the result
+    is untimed (static text). A merged cue longer than MAX_CAPTION_WORDS
+    tokens (or timed words), or whose emphasis would exceed
+    MAX_EMPHASIS_PER_CUE, is rejected.
+    """
+    left, right = caption_tokens(first["text"]), caption_tokens(second["text"])
+    if len(left) + len(right) > MAX_CAPTION_WORDS:
+        raise ValueError(f"Unione: massimo {MAX_CAPTION_WORDS} parole per sottotitolo leggibile.")
+    emphasis = list(first.get("emphasis") or ()) + [i + len(left) for i in second.get("emphasis") or ()]
+    if len(emphasis) > MAX_EMPHASIS_PER_CUE:
+        raise ValueError(f"Unione: al massimo {MAX_EMPHASIS_PER_CUE} parole chiave; riducile prima di unire.")
+    text = " ".join(left + right)
+    merged = {"id": first["id"], "start_ms": first["start_ms"], "end_ms": second["end_ms"], "text": text}
+    if (word_token_groups(first["text"], first.get("words")) is not None
+            and word_token_groups(second["text"], second.get("words")) is not None):
+        words = [dict(x) for x in first["words"]] + [dict(x) for x in second["words"]]
+        if len(words) > MAX_CAPTION_WORDS:
+            raise ValueError(f"Unione: oltre {MAX_CAPTION_WORDS} parole temporizzate; i tempi non possono restare.")
+        # Rare: a tail cue starting with an attached-punctuation word does not
+        # rebuild the joined text; the merged cue is then honestly untimed.
+        if word_token_groups(text, words) is not None:
+            merged["words"] = words
+    if emphasis:
+        merged["emphasis"] = emphasis
+    return merged

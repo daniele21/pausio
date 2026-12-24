@@ -316,6 +316,13 @@ class CompareStudioMCP(unittest.TestCase):
         self.assertEqual(remote["deltas"]["joins"]["new_boundaries_inside_words"]["status"], "partial")
         self.assertEqual(remote["candidate"]["joins"]["word_check"], "partial")
         self.assertEqual(remote["candidate"]["joins"]["inside_words"], 0)
+        # SP-01 counts: every cut edge gets one status; numbers only, same per-side contract.
+        joins = remote["candidate"]["joins"]
+        self.assertEqual(set(joins["speech_edges"]), {"ok", "clipped", "tight", "unknown"})
+        self.assertGreater(sum(joins["speech_edges"].values()), 0)
+        self.assertIn(joins["speech_check"], ("checked", "partial"))
+        self.assertEqual((joins["duplicate_source_spans"], joins["repeated_joins"]), (0, 0))
+        self.assertEqual(first["candidate"]["joins"]["speech_check"], "unknown")  # no text grant
         self.assertNotIn(SECRET, json.dumps(remote)); self.assertNotIn("Prima", json.dumps(remote))
         self.assertNotIn("Dopo", json.dumps(remote))
         self.post("montage-compare", {"session": "shoot", "variant": "angle-a", "revision": p["revision"] - 1}, 409)

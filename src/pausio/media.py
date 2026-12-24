@@ -310,6 +310,8 @@ def render(
     clip_gains: tuple[int, ...] | None = None,
     audio_report: dict | None = None,
     range_window: tuple[int, int] | None = None,
+    graphic_style: dict | None = None,
+    range_audio: dict | None = None,
 ) -> list[str]:
     """Render ordered intervals in one re-encode; preserve aspect ratio with padding.
 
@@ -421,7 +423,8 @@ def render(
     if has_text:
         compose_graphics_ass(captions or [], graphic_overlays or [],
                              style=caption_style, settings=caption_config,
-                             scenes=scene_templates, output_ms=output_ms)
+                             scenes=scene_templates, output_ms=output_ms,
+                             graphic_style=graphic_style)
         if not dry_run:
             compatible_ffmpeg = select_ffmpeg_for_filter("ass")
             if compatible_ffmpeg is None:
@@ -442,6 +445,12 @@ def render(
             raise MediaError("Processed multi-take audio requires real measurements; dry run is unavailable.")
         gain_plan, denoise, master_filter, diagnostics = prepare_master(
             render_ffmpeg, segments, clip_sources, manual_gains, master, effects=audio_fx or [], mix=mix)
+        if range_window is not None and isinstance(range_audio, dict):
+            # Not a measurement: the plan's method and predicted loudnorm mode,
+            # so a range can say when its loudness is only approximate.
+            from pausio.audio_master import loudnorm_mode
+            range_audio.update(method=diagnostics["method"] if diagnostics else "original",
+                               loudnorm=loudnorm_mode(diagnostics))
 
     # Process transforms BEFORE concat and captions; this maintains stable
     # subtitle/safe-zone coordinates and source-time mapping.
@@ -700,7 +709,8 @@ def render(
                 subtitle_file.write_text(
                     compose_graphics_ass(captions or [], graphic_overlays or [],
                                          style=caption_style, settings=caption_config,
-                                         scenes=scene_templates, output_ms=output_ms),
+                                         scenes=scene_templates, output_ms=output_ms,
+                                         graphic_style=graphic_style),
                     encoding="utf-8"
                 )
                 args = make_args(staged_output, subtitle_file)

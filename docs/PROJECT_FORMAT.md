@@ -287,6 +287,33 @@ reject unfamiliar commands rather than silently dropping edits.
   (optional in `caption.sources.set` cues, rejected in v10 `caption.set`),
   re-mapped through corrections and cuts, rendered as a fixed key colour
   (animated only from verified word clocks). See UI_MCP_PARITY.md.
+- `caption.split` `{caption_id, at_word, new_caption_id[, split_ms]}` and
+  `caption.merge` `{caption_id, next_caption_id}` regroup source cues
+  (SP-02). Split keeps verified word clocks on both sides (instant = next
+  word start, or `split_ms` within that silence); an untimed cue requires
+  `split_ms` (each part >= 100 ms) and stays untimed. Merge joins the next
+  cue of the same take, keeps words only if both are verified, rejects > 12
+  tokens/timed words or > 4 emphasized words. Emphasis re-maps. v11 only
+  (v10 rejects both). See UI_MCP_PARITY.md.
+- `style.profile.apply` `{profile_id, version, overrides, resolved}`
+  (SP-03, v11 only) stores a brand/style profile: id, version, the
+  bounded flat overrides and the complete resolved tokens (palette, type,
+  caption, safe_area, graphics, layout, motion, density, audio). Replay
+  validates `resolved` and its agreement with `overrides` and never reads
+  the built-in registry. It sets `caption_config` to a `custom` config
+  with the opt-in keys `behavior`, `emphasis_color`, `font_weight` (also
+  accepted by `caption.configure` with preset `custom`; absent = legacy
+  rendering) and the card typography/backdrop/fade the renderer uses.
+  Later caption commands replace the caption part (last writer wins).
+  See `style_profiles.py` and DECISIONS.md (SP-03).
+  Optional `graphics_mapping: 2` (SP-04; set by Pausio for new
+  applications, only value accepted) selects the v2 token mapping: rounded
+  profile card panels (radius/spacing/backdrop), eased fades and the
+  palette accent for scenes with `accent: "profile"`. Absent = SP-03 v1.
+- v11 `scene.template.*` rows also accept `accent: "profile"` (SP-04): the
+  active v2 profile accent, mint without one. v10 keeps mint/orange.
+  Scene recipes (SP-04) are not stored; they expand to ordinary
+  `graphic.overlay.add` / `scene.template.add` / `image.overlay.add`.
 - `video.transform.add/update/remove` and
   `video.transition.add/update/remove` reuse v10 shapes; segment IDs
   in this mode are **clip IDs**, not source asset IDs. Motion is on

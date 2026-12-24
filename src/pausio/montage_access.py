@@ -23,7 +23,9 @@ from .project_commands import multi_output_clips, multi_output_captions
 from .montage_readiness import for_mcp as readiness_for_mcp
 from . import montage_batch
 from . import montage_compare
+from . import montage_experiments
 from . import montage_range
+from . import montage_contact
 from .montage_batch import MAX_BATCH_EDITS, MAX_BATCH_BYTES
 
 # The only deliberately human-only canonical operation is final approval.
@@ -35,7 +37,8 @@ MONTAGE_EDIT_TYPES = frozenset({
     "video.overlay.add", "video.overlay.update", "video.overlay.remove",
     "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove",
     "caption.sources.set", "caption.sources.generate", "caption.correct", "caption.retime",
-    "caption.emphasis.set", "caption.style", "caption.configure", "caption.clear",
+    "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
+    "style.profile.apply",
     "video.transform.add", "video.transform.update", "video.transform.remove",
     "video.transition.add", "video.transition.update", "video.transition.remove",
     "scene.template.add", "scene.template.update", "scene.template.remove",
@@ -50,7 +53,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_get_take_frame", "pausio_get_take_audio",
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
-    "pausio_get_montage_readiness", "pausio_compare_montage_drafts",
+    "pausio_get_montage_readiness", "pausio_compare_montage_drafts", "pausio_record_montage_experiment",
 })
 
 
@@ -72,6 +75,7 @@ def describe(tape, *, text=False, composition=frozenset()):
         "video_overlays": [row for row in tape.view.video_overlays if row["asset_sha256"] in composition],
         "graphic_overlays": [row if text else {k:v for k,v in row.items() if k != "text"} for row in tape.view.graphic_overlays], "caption_style": tape.view.caption_style,
         "caption_config": tape.view.caption_config,
+        "style_profile": tape.view.style_profile,
         "caption_count": len(multi_output_captions(tape)),
         "source_captions": list(tape.view.source_captions) if text else [
             {"sha256": row["sha256"], "cues": [
@@ -92,6 +96,7 @@ class MontageAccess:
         self.readiness_reads = deque()
         self.validations = deque()
         self.comparisons = deque()
+        self.experiment_writes = deque()
 
     def clear(self):
         self.pending = None
@@ -121,7 +126,38 @@ class MontageAccess:
             return {"frames":False,"audio":False}
         return {k:grant[k] for k in ("frames","audio")}
 
+    def contact_sheet(self, access, studio, args):
+        """SP-05 bounded keyframe review of the current full preview: same frame
+        consent, 12/min quota and Director budget as single frames, one unit per
+        returned thumbnail; the whole sheet is refused if it does not fit."""
+        studio._keys(args, ("scope", "variant", "revision", "contact_sheet"))
+        if args["contact_sheet"] is not True:
+            raise LibraryError("contact_sheet deve essere true.")
+        with studio.mutation(), studio.library() as lib, lib._write():
+            tape = self.bound(access, studio, lib, args)
+            self.revision(tape, args)
+            if not self.share_state(tape, access)["frames"]:
+                raise LibraryError("Consenti la condivisione di questa modalità in Studio.")
+            if not studio._ready(lib, access.session, access.variant, tape, "preview"):
+                raise LibraryError("Anteprima non disponibile.")
+            from .montage_readiness import collect
+            issues = collect(studio, lib, access.session, access.variant, tape, text=access.text)["issues"]
+            frames = len(montage_contact.plan(tape, issues)["instants"])
+            access.limit(self.frame_reads, 13 - frames)  # needs `frames` free slots of 12/min
+            for _ in range(frames - 1):
+                self.frame_reads.append(self.frame_reads[-1])
+            if access.director is not None:
+                if access.director_reads["frames"] + frames > 120:
+                    raise LibraryError("Budget campioni AI Director esaurito.")
+                access.director_reads["frames"] += frames
+            result = montage_contact.sheet(studio, lib, access.session, access.variant, tape, issues=issues)
+            if not access.summary().get("active"):
+                raise LibraryError("Consenso scaduto.")
+            return {**result, "project_revision": tape.revision, "variant": access.variant}
+
     def observe(self, access, studio, op, args):
+        if op == "pausio_get_montage_frame" and isinstance(args, dict) and "contact_sheet" in args:
+            return self.contact_sheet(access, studio, args)
         source = op in ("pausio_get_take_frame", "pausio_get_take_audio")
         frame = op in ("pausio_get_montage_frame", "pausio_get_take_frame")
         keys = ("scope", "variant", "revision", "at_ms") if frame else ("scope", "variant", "revision", "start_ms", "duration_ms")
@@ -264,6 +300,8 @@ class MontageAccess:
             return readiness_for_mcp(self, access, studio, args)
         if op == "pausio_compare_montage_drafts":
             return montage_compare.for_mcp(self, access, studio, args)
+        if op == "pausio_record_montage_experiment":
+            return montage_experiments.for_mcp(self, access, studio, args)
         if op in ("pausio_get_montage_frame","pausio_get_montage_audio", "pausio_get_take_frame", "pausio_get_take_audio"):
             return self.observe(access,studio,op,args)
         if op == "pausio_suggest_montage_visual_fx":
@@ -398,16 +436,30 @@ class MontageAccess:
         return result
 
     def validate(self, access, studio, args):
-        """Dry run of stage/apply: same checks and builder, nothing persisted or staged."""
-        studio._keys(args, ("scope", "variant", "revision", "commands"))
-        commands = args["commands"]
-        montage_batch.check_batch_shape(commands)
+        """Dry run of stage/apply: same checks and builder, nothing persisted or staged.
+
+        SP-04: ``recipe`` instead of ``commands`` expands a scene recipe into
+        existing commands (only composition assets in the grant are visible).
+        """
+        keys, commands = montage_batch.request_commands(args, ("scope", "variant", "revision"))
+        studio._keys(args, keys)
+        if commands is not None:
+            montage_batch.check_batch_shape(commands)
         access.limit(self.validations, VALIDATE_PER_MINUTE)
         with studio.library() as lib:
             base = self.bound(access, studio, lib, args)
             self.revision(base, args)
-            candidate, errors, collection = montage_batch.validate_batch(
-                access, studio, lib, base, commands, allowed=MONTAGE_EDIT_TYPES, check_tape=self.check_tape)
+            recipe = None
+            if commands is None:
+                from . import composition_assets
+                granted = [a for a in composition_assets.catalog(lib, access.session) if a["sha256"] in access.composition]
+                recipe = montage_batch.plan_recipe(args["recipe"], base, granted)
+                commands = recipe["commands"]
+            if commands:
+                candidate, errors, collection = montage_batch.validate_batch(
+                    access, studio, lib, base, commands, allowed=MONTAGE_EDIT_TYPES, check_tape=self.check_tape)
+            else:
+                candidate, errors, collection = None, [], "none"
             blockers = []
             if access.director is not None:
                 if base.view.approved:
@@ -424,8 +476,9 @@ class MontageAccess:
                 result.update(montage_batch.report(access, lib, base, candidate,
                                                    duration=lambda t: describe(t)["duration_ms"]))
             else:
-                result.update({k: None for k in ("projected_duration_ms", "changed_ranges", "word_intersections",
-                                                 "missing_assets", "caption_collisions")})
+                result.update({k: None for k in montage_batch.REPORT_KEYS})
+            if recipe is not None:
+                montage_batch.merge_recipe(result, recipe)
         if not access.summary().get("active"):
             raise LibraryError("Consenso scaduto.")
         return result

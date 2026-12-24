@@ -15,14 +15,18 @@ effects and validation, not that remote clients can bypass user consent.
 | AI Natural pause analysis | Analyze pause button | `pausio_analyze_montage_pauses`, `pausio_get_montage_job` | Same revision-bound audio-QC job and clip.split proposal; quiet interval, not semantic speech detection |
 | Caption generation, correction, timing, style | Caption panel | `pausio_stage_montage_edits` | Source SHA cues, cached transcript selection; text permission |
 | Caption key-term emphasis (#64) | Caption panel → **Parole chiave** toggles per word (`aria-pressed`), plus timing status ("tempi parola verificati" / "senza tempi parola") | `caption.emphasis.set` via validate/stage/apply (text consent) | Same v11 reducer, `remap_captions` and ASS renderer; see contract below |
+| Caption grouping (SP-02) | Caption panel → per cue collapsed **Dividi o unisci** (timing status, *Dividi qui* per word, split instant field only for untimed cues, *Unisci al successivo*); **Raggruppamento automatico** (*Proponi raggruppamento* → *Verifica* → *Applica proposta*) | `caption.split` / `caption.merge` via validate/stage/apply (text consent); proposal in `pausio_get_montage_readiness` → `caption_grouping` | Same v11 reducer (`project_commands._group_captions`), `caption_grouping.propose`, readiness service and `command-dry-run`/`command-batch`; see contract below |
+| Brand/style profile (SP-03) | Collapsed **Stile** above *Genera anteprima* (`library_style_ui.js`): one profile choice, collapsed **Personalizza** (parole chiave/testo/riquadro colours, font, weight, caption size, contorno/riquadro), **Mostra modifiche** (dry run) then **Applica stile**; shared ↶ Annulla | `pausio_get_capabilities` (`feature_flags.style_profiles`, `multi_take.command_discovery.style_profiles`, descriptor `style.profile.apply` with `x-profiles` tokens) → `pausio_validate_montage_edits` (`style_changes`) → stage/apply | `style_profiles.request_payload` in `SessionStudio.edit_tape` → v11 reducer → `caption_config` + `graphic_style` in `_render_inputs` (preview/export/range); see contract below |
 | Manual video FX / dips | FX panel | `pausio_stage_montage_edits` | Shared source-time transform/transition validators |
 | Suggested motion | Naturale / Educativo / Dinamico | `pausio_suggest_montage_visual_fx` then stage | Same deterministic cut/caption-boundary engine; no semantic/face/energy claims |
 | Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eight existing templates; same libass/FFmpeg output-time composition |
+| Scene recipes (SP-04) | Collapsed **Ricette scena** inside *Scene grafiche* (`library_recipe_ui.js`): layout + momento, typed slots, **Anteprima (verifica)** (dry run) then **Applica ricetta**; result edited/removed in the existing scene/graphic/image panels; shared ↶ Annulla | `pausio_get_scene_templates` (`recipes`) → `pausio_validate_montage_edits {recipe}` (`recipe.commands`, geometry, issues) → stage/apply those commands unchanged | `scene_recipes.expand` (pure) via `montage_batch.plan_recipe` in both dry runs; output is existing `graphic.overlay.add` / `scene.template.add` / `image.overlay.add`; see contract below |
 | Voice mastering / clip gain | Audio panel | `pausio_stage_montage_edits` | Same typed v11 audio events, existing real loudness reports |
 | Undo / redo | UI | Stage history operation | Same history cursor; agent may not restore final approval |
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
 | Range preview (#65) | Collapsed **Anteprima intervallo** under *Genera anteprima* (`library_range_ui.js`): centre (s) or **Usa posizione del player**, 2/5/8 s, plays the range; undo/edit unloads it with an explicit message | `pausio_prepare_montage_preview({…,kind:"range",start_ms,duration_ms})`, `pausio_get_montage_job` | `SessionStudio.start_job("range")` → `montage_range.run` → `media.render(range_window=…)`, same compiler and render arguments as the full preview; fingerprint cache, current revision only, never measured. See [Range preview](#range-preview-65) |
 | Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` (optional `render:"range"`) | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
+| Contact sheet / keyframe review (SP-05) | Collapsed **Foglio provini** under *Pronto per pubblicare?* (`library_contact_ui.js`), `POST /api/library/montage-contact-sheet {session,variant,revision}`; a thumbnail click seeks the rendered preview | `pausio_get_montage_frame({scope,variant,revision,contact_sheet:true})` | `montage_contact.sheet`; ≤12 JPEG 270×480 of the current full preview (exact digest) with reasons and source provenance; one frame-quota/Director unit per thumbnail. See [Visual QC](#visual-qc-sp-05) |
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Director: direct source frame/audio tools; legacy: evidence-pack review/consent; motion clips local/file handoff |
 | Validate a batch before writing (D2) | Staged AI proposal panel shows the same report; **Comandi avanzati → Verifica** dry-runs a human-authored batch (`POST /api/library/command-dry-run`) with the same renderer and highlights the failing row | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.validate_batch`/`build_candidate` + `report` shared by MCP stage/apply/validate and Studio `command-batch`/`command-dry-run` (`studio_command_editor.py`); nothing saved, staged, rendered or added to history. Gap: the human dry run has no per-minute limiter (local CSRF-guarded Studio only) |
 | Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
@@ -32,8 +36,10 @@ effects and validation, not that remote clients can bypass user consent.
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
 | Discover command payloads (D1) | **Comandi avanzati** (collapsed, timeline panel) generates forms from the same descriptors via `POST /api/library/command-descriptors`; the existing specialised panels still hard-code their own forms | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
-| Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
-| Compare drafts (D4) | **Backend only:** `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}` (no UI yet — gap) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
+| Speech integrity per cut (SP-01) | Same readiness panel (Italian labels for `speech_*`, `duplicate_source_span`, `repeated_join`) and D2 *Verifica*/staged report list | `speech_integrity` in `pausio_validate_montage_edits` and `pausio_get_montage_readiness`; counts in `pausio_compare_montage_drafts` | `speech_integrity.analyze/collect`; identical JSON for the same text consent (tested with a cached ASR transcript). Word timing only under the text grant; no text returned; audio processing not included |
+| Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision[,caption_limits]}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision[,caption_limits]})` | `montage_readiness.collect`; identical JSON in both clients for the same text consent (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
+| Compare drafts (D4) | Collapsed **Confronta bozze** section under *Pronto per pubblicare?* (`library_compare_ui.js`), backed by `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}`; history selections, deltas, loudness evidence, matched instants, «Torna a questa bozza» (confirmed undo/redo batch) — see [SP-06](#compare-ui-and-experiment-log-sp-06) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
+| Experiment log (SP-06) | «Mantieni» / «Registra senza decidere» / «Torna a questa bozza» in **Confronta bozze** record via `POST /api/library/montage-experiment`; local list with notes via `POST /api/library/montage-experiments {session,variant}` | `pausio_record_montage_experiment(...)`; recent entries (no notes) in compare `experiment_log` | `montage_experiments.record` recomputes the D4 compare and appends to the variant's private `experiments.json` (newest 100, atomic, 0600); same grant as compare, never touches the tape |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
 The original v10 Studio at / retains legacy MCP operations documented in
@@ -90,6 +96,160 @@ only):
   choices beyond one "key" style are not implemented; the legacy single-take
   Studio (`app.js`) has no emphasis control.
 
+## Caption grouping and readability (SP-02)
+
+Contract (v11 multi-take only; see the v10 gap at the end):
+
+- **`caption.split`** `{caption_id, at_word, new_caption_id[, split_ms]}`.
+  `at_word` (1 … tokens−1) is the whitespace token that starts the new cue;
+  `new_caption_id` must be unused by every cue of the montage (≤ 500 cues).
+  A cue whose `words` rebuild its text keeps the exact verified clocks on both
+  sides; the split instant is the next word's start, or `split_ms` if given
+  and inside the silence between the two words. An untimed cue requires
+  `split_ms` with `start+100 ≤ split_ms ≤ end−100` and both parts stay
+  untimed — Pausio never invents or distributes word clocks.
+- **`caption.merge`** `{caption_id, next_caption_id}`: `next_caption_id` must
+  be the immediately following cue of the same take. Result keeps
+  `caption_id`, spans first start → second end, concatenates tokens. Words
+  survive only if both cues are verified and the concatenation rebuilds the
+  text (else static untimed text). Rejected above 12 tokens or 12 timed words
+  and above 4 emphasized words (no silent emphasis loss).
+- Emphasis indexes follow their tokens through split and merge (split →
+  merge restores the original cue exactly). Clock `source`, consent `text`,
+  approval reset, undo/redo/re-import through the same tape. Cuts after a
+  split use the unchanged `remap_captions`; a timed fragment left with only
+  punctuation words after a trim is no longer shown (safe reflow). An untimed
+  cue across a cut still repeats its text in each fragment (no clocks to
+  reflow by); readiness flags `caption_cut_at_join`, the fix is an explicit
+  `caption.split` with `split_ms` at the cut.
+- **Readability checks** (readiness, per output cue, IDs/numbers only):
+  `caption_too_short` (dwell < `min_duration_ms`, default 700),
+  `caption_reading_speed_high` (> `max_chars_per_second`, default 20),
+  `caption_too_many_lines` (estimated wrap > `max_lines`, default 2),
+  `caption_word_too_wide` (a word wider than the safe width, cannot wrap) and
+  one aggregated `caption_width_unknown` (`unknown`: emoji, CJK, combining
+  marks or other scripts whose advance is not estimated). Width estimate:
+  safe width = 1080 − 2×105 ASS margins − 2×outline (862 px at outline 4);
+  generous bold-sans advances (upper 0.74 em, lower 0.58, digit 0.62, space
+  0.30, narrow punctuation 0.34) × per-font factor (Arial 1.0 … Verdana 1.2,
+  Impact 0.92) × configured `font_size`; greedy wrap (libass smart wrap keeps
+  the line count). It errs towards "too wide" and is never a pixel
+  measurement. `caption_too_long` (> 46 chars) is unchanged.
+- **Limits** default to `caption_grouping.DEFAULT_LIMITS` and may be overridden
+  for one read with the optional strict `caption_limits` object
+  (`max_lines` 1–2, `max_words` 2–12, `max_duration_ms` 1000–8000,
+  `min_duration_ms` 300–1500, `max_chars_per_second` 10–30,
+  `max_chars_per_line` 12–42 — switches the wrap to a character count) on
+  both `pausio_get_montage_readiness` and `POST /api/library/montage-readiness`.
+  They are deliberately **not** added to `caption_config` (strictly validated,
+  replayed style state shared with the SP-03 style profiles); a later style
+  profile can pass them per read.
+- **Grouping proposal**: readiness returns `caption_grouping` (null without
+  captions) = `{version, limits, suggestions[{action, caption_id,
+  [next_caption_id], reasons, parts, commands, included}], commands,
+  omitted_commands, manual[{caption_id, reasons, needs:"split_ms"}],
+  manual_omitted, text_included:false, auto_applied:false}`. Splits only
+  verified cues of active takes, chosen by exhaustive dynamic programming over
+  word boundaries: each part must fit the limits and stay ≥ `min_duration_ms`;
+  cost = 3 per part − boundary gain (sentence punctuation 3, soft 2, verified
+  pause up to 3) + 1.5 for a line ending on an IT/EN article/preposition + 2
+  per one-word part + 1 per part above the reading speed. Merges a cue below
+  `min_duration_ms` with its neighbour when the gap ≤ 400 ms, the first does
+  not end a sentence, both share timing status and the result fits. New IDs
+  are derived from SHA-256 of (cue id, word index), so the same tape and limits
+  always give identical commands; `commands` (≤ 24, one atomic batch, splits
+  of one cue in descending `at_word`) can be passed unchanged to
+  `pausio_validate_montage_edits`/apply or Studio `command-dry-run`/
+  `command-batch`; re-reading after applying returns no new suggestion for
+  the touched cues. Untimed over-limit cues are listed in `manual` only.
+- **Studio** (`library_caption_group_ui.js` + `.css`): collapsed per cue, so
+  technical controls stay hidden by default; Italian strings; 320/390 px
+  without horizontal scroll. The automatic section only reads the readiness
+  service until *Applica proposta*; the proposal is dropped when the
+  revision/scope changes.
+- **v10 legacy gap (explicit):** the single-take v10 reducer and `app.js`
+  editor do not accept `caption.split`/`caption.merge` (unknown command, fail
+  closed) and have no grouping proposal; regrouping a v10 project means
+  replacing cues with `caption.set`. No parity is claimed for v10.
+- Tests: `tests/test_caption_grouping.py` (timed/untimed split, merge, strict
+  payloads, emphasis re-map, undo/redo/re-import, cut after split,
+  punctuation-only fragment, IT/EN technical terms and emoji, readability
+  codes text-free, proposal determinism/fixpoint/cap),
+  `tests/test_montage_readiness.py` (Studio/MCP parity with `caption_limits`,
+  text consent on validate, dry-run + batch apply),
+  `tests/browser/test_caption_grouping_playwright.py`. Gaps: width is an
+  estimate (no font metrics); real phone QA at actual size, listening and
+  frame-by-frame preview/export comparison of split cues are human tasks.
+
+## Brand/style profile contract (SP-03)
+
+- **Request** (Studio `command` / dry run, MCP validate/stage/apply):
+  `style.profile.apply {profile_id, version, overrides}`; `overrides` is a flat
+  object of at most 15 allowlisted `group.field` keys (palette ×5, primary and
+  secondary font family/weight, `caption.behavior|treatment|font_size|y_pct`,
+  `graphics.anchor`, `motion.duration_ms`, `density.max_graphics_per_minute`),
+  each bounded exactly as in the descriptor. A client never sends `resolved`
+  (rejected). No text consent: the command reads/writes no text.
+- **Canonical event** adds `resolved` (complete token set) computed by
+  `style_profiles.resolve`; the reducer re-validates it and its agreement with
+  the overrides but never re-reads the built-in registry, so replay/import is
+  independent of later built-in edits. v11 only (v10 fails closed).
+- **Effect**: `caption_config` becomes a `custom` config with the profile's
+  primary type/weight, size, position, palette text/box colour, outline and the
+  opt-in keys `behavior` (static/kinetic/word_focus), `emphasis_color` (key
+  terms = palette accent) and `font_weight`; the renderer uses the secondary
+  type/weight, a palette-background card backdrop and fade timing from
+  `motion.duration_ms` for every graphic card (code cards keep Courier New).
+  Last writer wins: a later `caption.style/configure/sources.set` replaces the
+  caption part (Studio shows "riapplica"); graphic tokens stay until undo.
+  No profile = byte-identical legacy ASS.
+- **Preview**: the D2 report has `style_changes` = `{profile:{before,after},
+  fields:[{field,before,after}], fallbacks, density, audio_hints,
+  graphic_defaults}` (IDs/numbers/enums only, never caption text). Fallback
+  codes: `no_captions_tokens_stored`, `untimed_cues_render_static`,
+  `no_graphics_defaults_for_new_cards`. Studio enables **Applica stile** only
+  for the exact previewed draft and revision.
+- **Not applied** (stored tokens, hints only): audio LUFS/true peak (use
+  `audio.master.configure`) and density (reported, not enforced). Since SP-04,
+  easing, corner radius, spacing and the accent render under
+  `graphics_mapping: 2`, and safe area/anchors/graphic defaults drive scene
+  recipes (see the scene recipe contract). Tests: `tests/test_style_profiles.py`,
+  `tests/browser/test_style_profiles_playwright.py`. Gaps: real-phone 9:16 QA,
+  installed-font weight fallback per Mac, the legacy single-take Studio.
+
+## Scene recipe contract (SP-04)
+
+- **Discovery**: `pausio_get_scene_templates` → `recipes` (format
+  `pausio.scene_recipe`, `recipe_version` 1, layouts with allowed beats and
+  duration bounds, beats with typed slots, `motions`, an example request);
+  Studio reads the same catalog from `project.recipe_catalog`.
+- **Request** (exactly one of `commands`/`recipe` in
+  `pausio_validate_montage_edits` and Studio `command-dry-run`):
+  `{recipe_version:1, layout, beat, start_ms (output), duration_ms, slots,
+  motion?: "standard"|"static"}`. Slots are one-line bounded text, dates
+  `AAAA[-MM[-GG]]` and an optional existing image asset SHA (only assets in
+  the MCP composition grant are visible). Evidence/stat/comparison require
+  source and date. Unknown fields fail closed (400 / MCP error).
+- **Result**: the normal D2 report for the expanded commands plus
+  `recipe = {request, ok, commands, layer_order, layers[{command_index, layer,
+  z, anchor, box_px, start_ms, end_ms}], geometry{safe_area_px,
+  safe_area_source, captions{status, band_px, overlapping_command_indexes},
+  face{status:"unknown"}, text_fit[], motion_overlaps, density, timing{entrance,
+  hold, exit, dwell_needed}}, fallbacks, issues[{code, severity, message}],
+  style, static_fallback}`. Error issues are also in `errors` as
+  `recipe_<code>` (index = command index or null). No caption text is read.
+- **Apply**: `recipe.commands` unchanged via `command-batch` (Studio) or
+  stage/apply (MCP; text consent needed for graphic/scene rows, composition
+  consent for images). No recipe state is stored: replay/undo/import are
+  those of the commands; IDs are deterministic, a second apply fails closed.
+- **Profile tokens**: with an SP-04 profile event (`graphics_mapping: 2`,
+  default for new applications) cards render a rounded profile panel, eased
+  fades and scene accent `profile`; v1 events and no profile are
+  byte-identical to before. Tests: `tests/test_scene_recipes.py`,
+  `tests/browser/test_scene_recipes_playwright.py`. Gaps: face clearance
+  (no face data), real-footage/phone review, live ChatGPT/Claude client run,
+  legacy single-take Studio (recipes are multi-take only).
+
 ## Command discovery (D1, server-side)
 
 `pausio_get_capabilities` (no arguments) returns `protocol_version`
@@ -97,7 +257,8 @@ only):
 tools; compare with the client's cached tools/list to detect a stale
 connector), `tool_count`, scoped `feature_flags`, `tool_argument_branches`
 and `multi_take.command_discovery` (batch limits, clock definitions,
-precondition/consent glossary and a compact index of the 41 v11 edit types).
+precondition/consent glossary, a compact index of the 44 v11 edit types and the
+`style_profiles` summary).
 Full descriptors are paged: pass exactly one of
 `command_types` (1–8 distinct allowlisted types) or `cursor` (`"0"`, then
 `next_cursor`; 8 per page, 6 pages). Each descriptor gives the JSON-Schema
@@ -430,7 +591,10 @@ No new consent, raw score trace, text, media or project schema.
 
 `pausio_get_montage_readiness({scope,variant,revision})` and the Studio
 endpoint `POST /api/library/montage-readiness {session,variant,revision}` call
-the same `montage_readiness.collect` service and return identical JSON. MCP
+the same `montage_readiness.collect` service and return identical JSON for the
+same text consent (Studio is the local creator and reads word timing; an MCP
+grant without text gets `speech_evidence_not_authorized` instead of per-edge
+speech issues, see [Speech integrity](#speech-integrity-sp-01)). MCP
 uses the same grant checks as `pausio_get_montage` (edit grant, exact variant,
 every timeline/caption take authorized) plus the exact revision, and is limited
 to 12 calls/min per grant on top of the shared 60 reads/min. Stale revisions
@@ -443,8 +607,9 @@ Response: `revision`, `timebase:"edited_output"`, `duration_ms`, `approved`,
 `render {kind, status: current|stale|absent, revision (null unless current),
 stale, job}`, `targets {integrated_lufs, true_peak_dbtp, tolerance_lu, source:
 project_master|plan_default}`, `measurements {measured_on, integrated_lufs,
-true_peak_dbtp, loudness_range_lu, master_target_status, black_frames:null,
-listening:null}`, `summary {error, warning, unknown, info, status:
+true_peak_dbtp, loudness_range_lu, master_target_status, black_frames,
+frozen_frames, silence, signal_thresholds, layout, listening:null}` (SP-05
+fields: see [Visual QC](#visual-qc-sp-05)), `summary {error, warning, unknown, info, status:
 blocked|needs_review, publication_ready_claimed:false}`, `issues[]` (max 120,
 `issues_omitted`), `text_included:false`, `auto_applied:false`.
 
@@ -452,21 +617,29 @@ Each issue: `code`, `severity` (error/warning/unknown/info), `output_range
 {start_ms,end_ms}` half-open in edited-output ms or null, `measured` (real
 value and threshold, or null), `evidence` (timeline, library_metadata,
 preview_report, stale_render, not_available, report_unavailable,
-not_measured), `suggestion` text, `candidate_command {type,target}` or null
+not_measured, signal_measured, layout_geometry), `suggestion` text, `candidate_command {type,target}` or null
 (a hint to stage/apply yourself; never auto-applied) and optional
 `suggested_tool`.
 
-Codes. Errors: `timeline_empty`, `source_missing`, `source_file_missing`
+Response also carries `speech_integrity` (SP-01 report, below). Codes.
+Errors: `speech_word_clipped` (only for a proven cut inside a verified word),
+`timeline_empty`, `source_missing`, `source_file_missing`
 (stored original absent or size changed; hash is not recomputed — render
 re-verifies), `source_metadata_mismatch`, `composition_asset_mismatch`.
 Warnings: `clip_very_short` (<600 ms), `audio_absent`, `voice_muted`,
 `caption_cut_at_join`, `caption_too_short` (<700 ms), `caption_too_long`
 (>46 chars, Pausio's own cue grouping limit), `caption_reading_speed_high`
 (>20 chars/s), `caption_emphasis_dense` (more than 2 emphasized words in an
-output cue, or every word of a cue of 2+ words; counts only), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
+output cue, or every word of a cue of 2+ words; counts only), `caption_too_many_lines`, `caption_word_too_wide` (SP-02 line estimates; dwell/speed/line thresholds follow optional `caption_limits`), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`,
+`speech_edge_tight`, `duplicate_source_span`, `repeated_join`,
+SP-05 `black_frames`/`frozen_frames` (error when engineering, warning when
+editorial), `audio_silence_long`, `layout_overlap`, `layout_occluded`,
+`layout_safe_area`.
 Unknown: `render_absent`, `render_stale`, `loudness_unmeasured`,
-`black_frames_not_measured` (always — the renderer runs no black detection),
-`listening_not_performed` (always). Info: `caption_flicker_gap` (<120 ms),
+`black_frames_not_measured` (no current full preview, or its signal record is
+missing/invalid; SP-05), `layout_geometry_unknown` (SP-05),
+`listening_not_performed` (always), `caption_width_unknown` (glyphs without a width estimate, aggregated), `speech_edge_unverified`,
+`speech_timing_coverage_partial`, `speech_evidence_not_authorized`. Info: `caption_flicker_gap` (<120 ms),
 `caption_font_outside_trial` (outside 60–72 px at 1080×1920),
 `captions_absent`, `caption_source_orphaned`, `final_approval_pending`.
 
@@ -492,8 +665,9 @@ LUFS, target, true peak and LRA; stale/absent with a prompt to generate a
 preview), counts per severity, the blocked/needs-review verdict, and issues
 grouped by severity with Italian labels and hints per code, readable
 measured values and the evidence source (IDs omitted). It always states that
-listening and black frames are not verified and that final approval/export
-stay manual. Each issue with `output_range` is a keyboard-operable button:
+listening is not verified, that black/frozen frames are measured only on the
+current full preview, that layout is an estimate, and that final
+approval/export stay manual (SP-05). Each issue with `output_range` is a keyboard-operable button:
 with a current preview it seeks `#assembly-player` to `start_ms` (edited
 output time); otherwise it seeks the source take at the projected source
 time of the containing clip and says so. Intersecting timeline clips are
@@ -510,6 +684,81 @@ preview → `current` with real LUFS, keyboard seek of the preview, trim →
 ranges are highlighted per clip, not as a sub-clip range marker; no
 `candidate_command` shortcut (deliberately: edits stay explicit); screen
 reader and Safari behaviour are not verified.
+
+## Speech integrity (SP-01)
+
+`speech_integrity.py` is one pure service used by D2 (`montage_batch.report`
+→ `pausio_validate_montage_edits`, Studio *Verifica* dry run and the staged
+proposal report), D3 (`montage_readiness.collect`) and D4 (per-side counts).
+Studio and MCP return identical JSON for the same text consent (tested with a
+real cached ASR transcript). It never returns caption or transcript text,
+never decodes media, never infers timing from text length and never treats
+ASR silence or a quiet interval as proof.
+
+**Evidence, bound to the take's SHA-256.** (1) caption word clocks that
+rebuild their cue text (`word_alignment.complete_words`, same rule as speech
+protection); (2) the cached local ASR transcript of the take
+(`asset_id` = source SHA-256; first present cache, like `pausio_get_take_evidence`),
+read **only under the text grant**; (3) only as context, the cached
+`audio-qc` quiet intervals (silencedetect −35 dB/450 ms), reported as
+`quiet_interval` and evidence `vad` when nothing else exists — they never
+decide a status. Unreadable caches are absent, not silence.
+
+**Edges.** Every clip start/end except source boundaries (0/duration) and
+seamless same-take continuations (`edges_skipped`). Per edge: `clip_id`,
+`asset_id`, `edge` (start|end), `source_ms`, `output_ms` (v11 clips play at
+rate 1.0: `output_start + source − start`), `status`, `evidence`
+(`caption_word_timing|asr_transcript|vad|none`), `nearest_word_boundary_ms`,
+`inside_word`, `quiet_interval` (true/false/null), `reason` and in D2 `new`
+(edge absent from the base tape). With padding `p = padding_ms` (60 ms,
+`EDGE_PADDING_MS`): `clipped` = inside a verified word by ≥ p on both sides;
+`tight` = inside by < p, or within p of a word boundary; `ok` = no word within
+p **and** verified words observed on both sides within `neighbor_window_ms`
+(3000) — an observed gap, not proven silence (`silence_proven:false`);
+`unknown` = no text grant (`text_consent_required`), no word timing
+(`no_word_timing`), one-sided/far timing (`no_word_timing_near_edge`) or inside
+a phrase without word clocks (`inside_phrase_without_word_timing`). A take
+without an audio stream is `ok` with reason `take_has_no_audio`.
+
+**Duplicates (no text).** `duplicates.source_spans[]`: two clips of the same
+take overlapping in source time (`asset_id`, `first_clip_id`, `clip_id`,
+`source_range`, `overlap_ms`, `first_output_range`, `output_range`).
+`duplicates.repeated_joins[]`: the same pair of source edges joined more than
+once (`from_asset_id`, `from_source_ms`, `to_asset_id`, `to_source_ms`, `count`,
+`output_ms[]`, `clip_ids[]`). Computed with or without text consent.
+
+**Coverage (text grant).** Per take: `used_ms`, `timed_ms`, `coverage_pct`,
+`untimed_spans`, `untimed_output_ranges` (≤ 8), `lanes {caption_word_timing,
+asr_transcript}`, `captions {cues, aligned_cues, fallback_cues}`, `asr
+{present, segments, aligned_segments, fallback_segments,
+word_timestamps_available, cache_key}`, `bound_to:"source_sha256"`. A
+transcript with aligned segments covers the whole take except segments without
+verified clocks; caption-only coverage is the verified cue spans. Without text:
+`status:"unknown"`; no-audio takes: `status:"no_audio"`.
+
+**Readiness issues.** `speech_word_clipped` (error, `candidate_command`
+`clip.trim`), `speech_edge_tight` (warning, `clip.trim`),
+`speech_edge_unverified` (unknown, `suggested_tool`
+`pausio_get_montage_audio`), one `speech_evidence_not_authorized` (unknown)
+instead of per-edge rows without text, `speech_timing_coverage_partial`
+(unknown, `caption.sources.generate`), `duplicate_source_span` (warning,
+`clip.trim` on the later clip), `repeated_join` (warning, `clip.remove` on the
+last occurrence). Edge ranges are the 500 ms inside the clip next to the edge;
+repeated joins ±500 ms around the last occurrence. `measured` holds the numeric
+fields above (IDs omitted in the UI). D4 sides add `joins.speech_check`,
+`joins.speech_edges {ok,clipped,tight,unknown}`, `joins.duplicate_source_spans`,
+`joins.repeated_joins`, and the issue-code deltas include the new codes.
+
+**Studio.** `library_readiness_ui.js` renders the new codes with Italian labels,
+hints, evidence sources and readable measures (unit test checks every
+`ISSUE_CODES` entry has a label); `library_validation_ui.js` lists clipped/tight
+edges, unverified-edge count, duplicates and repeated joins in the D2 report.
+
+**Gaps.** Padding is a named constant, not a request argument. No VAD is run
+by these reads (only the cached `audio-qc` context); Silero/WebRTC evidence
+stays in pause trials. Denoise/EQ/de-ess/leveling A/B is out of scope here (only
+the existing master/loudness reports are reused). Real listening is still
+required for every non-`clipped` edge.
 
 ## Compare drafts (D4)
 
@@ -547,7 +796,8 @@ Composition-layer changes whose asset is not consented are omitted
 revision for the active side, null otherwise: history does not record past
 revision tokens), `duration_ms`, `clip_count`, `approved`, `joins {count,
 inside_words (null without text consent), word_check, caption_cut_at_join,
-clip_very_short}`, `captions {cue_count, cue_overlaps, scene_template_overlaps,
+clip_very_short, speech_check, speech_edges, duplicate_source_spans,
+repeated_joins}`, `captions {cue_count, cue_overlaps, scene_template_overlaps,
 issues{caption_* counts}}`, `readiness {summary, status, issue_codes{code:count},
 issues_omitted}` (D3 `assess` run on that draft), `render {status:
 current|matched_digest|measured_report|stale|absent|unknown, kind, matched_revision}` and
@@ -583,9 +833,189 @@ pixels: fetch with `pausio_get_take_frame` at `source_ms` (Director + frames
 consent) or `pausio_get_montage_frame` at the output time for the side that is
 the current revision with a current preview (`fetch.edited_output`).
 
-**Gaps:** no Studio UI (endpoint only; a focused `studio_static` module with
-Playwright coverage is a follow-up). No comparison against a pending staged
+**Gaps:** (Studio UI shipped in SP-06, below.) No comparison against a pending staged
 proposal, across variants, or with drafts lost when Undo + new edit truncated
 the redo tail. Historical loudness needs a preview/review of that exact draft
 within the newest 64 per kind; drafts never rendered stay `unknown`. Black
 frames and listening remain unmeasured.
+
+## Compare UI and experiment log (SP-06)
+
+**Studio.** `studio_static/library_compare_ui.js` (+ `library_compare_ui.css`)
+renders a collapsed **Confronta bozze** section under *Pronto per pubblicare?*.
+Two selects list `draft_history` (newest first; labels `#k · command_type
+(attiva|precedente|annullata, ripristinabile)`), default previous vs active.
+**Confronta** posts `montage-compare` with both `{history_index, digest}`
+references and renders the same JSON the MCP tool returns (asserted in
+Playwright against the endpoint): per side duration, clips, joins/word check,
+cue counts, D3 counts and loudness with its evidence (`measured` — current or
+matched render, `measured_report` — ledger numbers only, `unknown` + reason);
+deltas for duration, clips added/removed/changed/moved, joins (repeated joins
+counted one by one at their own output time), word coverage
+(checked/partial/unknown), cues, QC issue codes and loudness. Matched instants
+seek the full preview when the side they belong to is the current revision
+with a current preview; otherwise they open the source take at `source_ms` and
+say that historical drafts have no retained pixels. The panel follows edits
+made elsewhere: if a selected reference was truncated (Undo + new edit), it
+resets to the defaults with an explicit message.
+
+**Decision.** «Torna a questa bozza» (side not active) asks for confirmation
+and sends ONE `command-batch` of `|k − cursor|` existing `history.undo` /
+`history.redo` commands (≤ 24, the batch limit; farther drafts are refused
+with an explanation) at the current revision — atomic, revision-checked,
+undoable with ↶/↷, and rejected if the target state is approved. It then logs
+`reverted` (baseline) or `kept` (candidate). «Mantieni» / «Registra senza
+decidere» only log `kept` / `undecided`. None of them approve, render or
+export. The Director does the same with `pausio_apply_montage_edits`
+(`history.undo`/`history.redo`) followed by `pausio_record_montage_experiment`.
+
+**Experiment log.** One shared service, `montage_experiments`:
+`record(...)` recomputes `montage_compare.compare` for the exact pair (measures
+are never accepted from the client) and appends `{id, recorded_at, actor
+(studio|mcp), revision, baseline, candidate, active_after, variable, verdict,
+note, measures, evidence_unavailable}` to
+`assemblies/<session>/<variant>/experiments.json` (0600, temp file + fsync +
+atomic replace under a lock, newest 100; malformed rows/files read as empty,
+never guessed). `variable` ∈ `cut_timing, pause_length, clip_order,
+clip_selection, captions, caption_emphasis, visual_fx, transitions, graphics,
+b_roll, audio_mix, loudness, other`; `verdict` ∈ `kept, reverted, undecided`.
+`measures` holds numbers/IDs only (duration, clip counts, joins + word check,
+cue deltas, issue deltas, both readiness summaries, loudness delta, per-side
+render/loudness evidence). `evidence_unavailable` ⊆
+`baseline_loudness_unknown, candidate_loudness_unknown, word_coverage_unknown,
+word_coverage_partial, baseline_pixels_unavailable,
+candidate_pixels_unavailable` (listening is never measured and D4 does not read
+the SP-05 black/freeze signal records, so they are not flags). The optional plain-text `note` (≤ 280, no control
+characters) is stored only in that local file: MCP responses and compare's
+`experiment_log` carry `has_note` instead; only the Studio list endpoint
+returns notes. The log is not part of the project export, never committed and
+never used in CI fixtures beyond synthetic temp dirs.
+
+**MCP.** `pausio_record_montage_experiment({scope, variant, revision,
+baseline?, candidate?, variable, verdict, note?})` (write, `readOnlyHint:
+false`) uses the compare grant path: edit grant for that variant, current
+revision, both drafts within the take allowlist, active grant, own 12/min
+limiter; no new consent, no Director batch budget. Returns `{schema_version,
+variant, revision, entry (no note), log {count, max_entries, by_verdict,
+recent[≤10]}, timeline_changed:false}`. Reads ride on compare:
+`experiment_log` is in every `pausio_compare_montage_drafts` /
+`montage-compare` result (identical in both clients). Capability flag
+`experiment_log` (requires `studio_grant.edit`). Tool count 47.
+
+**Tests.** `tests/test_montage_experiments.py` (bounds, crash-safe atomic
+write, malformed files, note validation, MCP/Studio parity of measures and
+compare JSON incl. log, no tape change, grant/revocation/rate limit, other
+variant, stale revision, redo-truncated reference, unconsented take,
+go-back batch reversibility); `tests/browser/test_compare_playwright.py`
+(panel vs endpoint JSON, repeated join, matched instants with and without a
+current preview, measured vs unknown loudness, cancelled and accepted
+«Torna a questa bozza», ↷ redo, «Mantieni» with local note, stale selection
+reset, 320/390/1440 px without horizontal overflow).
+
+**Gaps.** No durable A/B refs beyond history (see DECISIONS.md SP-06), no
+pending-proposal or cross-variant comparison, no pixels for historical
+drafts, no Director-side enforcement of experiment caps (documented guard
+rails only), notes are not shared with the Director.
+
+## Visual QC (SP-05)
+
+Engineering part of SP-05 on top of D3 readiness and #109 range preview.
+Decision record: DECISIONS.md "SP-05 visual QC".
+
+**Measured black/frozen frames and long silences.** Right after a full
+`preview` or `review` render is encoded (never a range or an export), the same
+job runs one FFmpeg decode pass of that file with `blackdetect`
+(d 100 ms, pic_th 0.98, pix_th 0.10), `freezedetect` (n −60 dB, d 1 s) and
+`silencedetect` (n −50 dB, d 2 s) and publishes
+`assemblies/<session>/<variant>/signal/<kind>-<tape digest>.json`: intervals in
+rendered-preview ms, thresholds and the encoded file signature
+(dev/inode/size/mtime). It is separate from the audio report and the D4
+ledger and only the current render of each kind keeps one. Readiness never
+decodes: it reads the record only for the exact current render (same digest,
+same file signature, same thresholds); a stale or absent render, a missing or
+mismatching record reports `black_frames_not_measured` (unknown) and
+`measurements.black_frames/frozen_frames/silence = {status:"unknown",
+reason: no_current_render|not_measured}`. A failed signal pass never fails the
+render. Classification (`montage_signal_qc.classify`, pure):
+
+- intentional windows (not issues, counted as `intentional`): every
+  `dip_black` transition (join ± half duration ± 150 ms), dark full-screen
+  scene templates (`stat_reveal`, `permission_dialog`, `code_highlight`) for
+  black and freeze, `metric_spotlight` for freeze; only the part of a
+  measured interval outside these windows (and ≥ the threshold) is reported;
+- `black_frames`: **error / engineering** when the measured stretch touches a
+  cut (±150 ms) or the start/end of the output, **warning / editorial** inside
+  a clip (dark source); `frozen_frames`: error when the freeze *ends* at a cut
+  or at the end without starting at one (repeated last frame), warning for a
+  static shot that starts with its clip or for full-frame B-roll content; a
+  freeze covered by a black stretch is reported once, as black;
+- `audio_silence_long`: warning, skipping video-only clips.
+Each issue carries `measured {duration_ms, threshold_ms, at_join, at_edge,
+class, in_full_frame_broll, measured_on, clock:"rendered_preview"}`, evidence
+`signal_measured` and a `clip.trim` hint. Measurement summaries:
+`{status:"measured", measured_on, unintended, intentional, unintended_ms,
+truncated}` (silence: `intervals`, `silent_ms`, or `status:"no_audio"`).
+
+**Layout collision preflight** (`montage_layout.preflight`, pure, no render).
+Rectangles on the 1080×1920 libass canvas over output time: captions (font
+size, family and weight widths from the libass-calibrated SP-04 `text_fit`
+table, outline, position, wrap at the style margins — conservative estimates,
+no shaping), graphic overlays (incl. slide offset; with an SP-03 style profile
+the card font/weight the renderer uses, and for `graphics_mapping:2` the
+rounded stat/code/tip panel from `graphic_overlays.card_box`),
+scene templates (fixed template rectangles; full-screen and split-screen
+backgrounds), PIP image/video (exact from asset width/height, otherwise the
+conservative max box, counted in `conservative_elements`) and full-frame
+B-roll. Pairs visible together whose rectangles intersect (≥24 px both sides
+and ≥1 % of the smaller) become `layout_overlap` (text/text, caption over
+card or PIP, PIP/PIP) or `layout_occluded` (graphic or PIP drawn under a scene,
+PIP image under full-frame B-roll); captions over full-screen/split scenes are
+by design. `layout_safe_area` uses the documented ASSUMED 9:16 profile
+`social_9x16_v1` (top 192 px, bottom 320 px, right rail x≥960 for y 960–1600,
+left 48 px; not verified per app/device). Unmodelled geometry →
+`layout_geometry_unknown`. `measured {a_kind,a_id,b_kind,b_id,overlap_px,
+overlap_ratio,geometry,canvas}` (IDs only, never text). `measurements.layout`
+summarises counts, `safe_area_profile`, `face_clearance:"unknown"` (Pausio
+stores no face geometry). Timing alone never implies occlusion.
+
+**Contact sheet.** `montage_contact.plan` picks ≤12 instants: hook (1 s),
+ending, the longest caption, up to 4 localized error/warning readiness ranges
+(whole-timeline issues skipped), before/after each join (±200 ms); instants
+within 120 ms merge their reasons. Each frame: `at_ms`, `reasons[]`,
+`clip_id`, `asset_id` (take SHA-256), `source_ms`, JPEG 270×480 max. Response:
+`revision`, `digest` (tape digest = current preview's content address),
+`render:"preview"`, `timebase`, `clock:"rendered_preview"`, `max_frames`,
+`size`, `omitted`, `frames`, `text_included:false`. Studio:
+`POST /api/library/montage-contact-sheet` (current full preview required,
+exact revision, no job running). MCP: `pausio_get_montage_frame` with
+`contact_sheet:true` instead of `at_ms`/`render` (both together are rejected):
+same frame consent (Director `frames` or legacy per-revision), the sheet needs
+as many free slots of the 12 frames/min quota and of the Director frame
+budget as thumbnails, otherwise it is refused whole. The MCP result keeps per
+frame reasons/provenance in `structuredContent.frames` (no base64 there). Flagged-issue instants come from
+readiness for the caller's text consent (SP-01 speech edges need it), so
+Studio and MCP sheets match for the same consent.
+
+**Range shortcuts.** Readiness issues with a range offer *Intervallo 2 s /
+5 s / 8 s* (centred on the issue) that open *Anteprima intervallo* and request
+the shared `range` job; *Vai a sottotitolo o effetto* lists output-time
+captions, graphics, scenes, transitions, motion effects and B-roll. Range
+results carry `loudnorm` (`linear|dynamic_fallback|not_applicable|unknown`,
+predicted with FFmpeg's documented linear-mode rule from the full-timeline
+plan) and `loudness_approximate`; the UI says when the range's loudness only
+approximates the full render. Range sidecar profile bumped to
+`range-preview-540x960-v2` (older ranges re-render once).
+
+**Latency (measured, `scripts/benchmark_range_latency.py`).** Synthetic 60 s
+montage, 4 clips from two 1080×1920 takes, captions, a dip, mastering on, Apple
+Silicon, median of 3: full preview 6.1 s (incl. 0.6 s signal pass), range 5 s
+cold 2.9 s, same window again (cache) 0.06 s, another window 2.7 s. With
+mastering enabled the range still analyses the whole montage audio. Numbers
+are machine- and content-dependent; no further speed claim.
+
+**Gaps.** Thresholds are Pausio defaults, not tuned on real footage; a dip
+that leaves only 1–3 near-black frames is below the 100 ms threshold; text
+extents are estimates; the safe-area profile is an assumption; face clearance
+is unknown; contrast/colour/physical-pixel review, phone-size viewing and
+listening stay human.
+

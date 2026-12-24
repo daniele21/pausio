@@ -127,7 +127,9 @@ def propose_editorial_plan(
             "segment_id": segment["id"], "start_ms": start, "end_ms": end,
             "text": snippet, "kind": kind,
             "animation": "slide" if kind == "code" else "pop" if kind == "stat" else "fade",
-            "x_pct": 50, "y_pct": 20 if kind == "code" else 24,
+            # SP-04 audit: 20–24 % sat on the forehead/eyes of a centred talking head;
+            # 12 % keeps suggestions in the upper safe band (suggestions only, no replay change).
+            "x_pct": 50, "y_pct": 12,
             "font_size": 56 if kind == "code" else 68 if kind == "stat" else 54,
             "color": "#FFFFFF" if kind == "code" else "#FFC69F" if kind == "stat" else "#D4FFE1",
         }

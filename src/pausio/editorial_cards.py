@@ -39,14 +39,24 @@ def _rounded(x: int, y: int, w: int, h: int, r: int) -> str:
 
 
 class _Canvas:
-    def __init__(self, scene: dict, event: Callable, safe: Callable):
+    def __init__(self, scene: dict, event: Callable, safe: Callable,
+                 tokens: dict | None = None, accent: str | None = None):
         self.scene = scene
         self.event = event
         self.safe = safe
         self.start = scene["start_ms"]
         self.end = self.start + scene["duration_ms"]
-        self.accent = ("#E88852" if scene["accent"] == "orange" else "#42B5A6")
+        self.accent = accent or ("#E88852" if scene["accent"] == "orange" else "#42B5A6")
+        # SP-04 profile tokens (graphics_mapping 2); None = legacy geometry.
+        self.tokens = tokens
         self.parts: list[str] = []
+
+    def radius(self, legacy: int) -> int:
+        """Profile corner radius: large panels 2x token, small chips 1x token."""
+        if self.tokens is None:
+            return legacy
+        r = self.tokens["corner_radius_px"]
+        return min(48, 2 * r) if legacy >= 30 else min(r, legacy)
 
     def panel(self, x: int, y: int, w: int, h: int, *,
               radius: int = 26, color: str = WHITE, delay: int = 0,
@@ -55,7 +65,7 @@ class _Canvas:
         a = self.start + delay
         if a >= self.end:
             return
-        path = _rounded(x, y, w, h, radius)
+        path = _rounded(x, y, w, h, self.radius(radius))
         if shadow:
             tags = (r"\an7\pos(0,28)\bord0\shad0\blur16\c"
                     + _ass_color("#07111F") + r"\1a&H75&\p1\fad(130,140)")
@@ -70,11 +80,15 @@ class _Canvas:
         a = self.start + delay
         if a >= self.end:
             return
-        pos = (fr"\move({x},{y+20},{x},{y},0,220)" if motion
+        m = self.tokens["motion_ms"] if self.tokens else 220
+        pos = (fr"\move({x},{y+20},{x},{y},0,{m})" if motion
                else fr"\pos({x},{y})")
-        font = "Courier New" if mono else "Arial"
+        family = self.tokens["font_family"] if self.tokens else "Arial"
+        font = "Courier New" if mono else family
+        fade = (r"\fad(100,140)" if self.tokens is None
+                else fr"\fad({round(m * .5)},{round(m * .65)})")
         tags = (fr"\an5{pos}\fn{font}\fs{size}\b{1 if weight else 0}"
-                r"\bord0\shad0\c" + _ass_color(color) + r"\fad(100,140)")
+                r"\bord0\shad0\c" + _ass_color(color) + fade)
         self.parts.append(self.event(layer, a, self.end, self.safe(value), tags))
 
     def badge(self, value: str, x: int, y: int, w: int, *,
@@ -161,8 +175,12 @@ def _metric_spotlight(c: _Canvas, d: dict) -> None:
            delay=1100, weight=False)
 
 
-def compose_editorial_card(scene: dict, event: Callable, safe: Callable) -> str:
-    """Compile one validated event into deterministic libass dialogue rows."""
+def compose_editorial_card(scene: dict, event: Callable, safe: Callable, *,
+                           tokens: dict | None = None, accent: str | None = None) -> str:
+    """Compile one validated event into deterministic libass dialogue rows.
+
+    ``tokens``/``accent`` come from an SP-04 (graphics_mapping 2) profile; both
+    None reproduce the legacy rows exactly."""
     templates = {
         "floating_insight": _floating_insight,
         "permission_mock": _permission_mock,
@@ -170,6 +188,6 @@ def compose_editorial_card(scene: dict, event: Callable, safe: Callable) -> str:
         "metric_spotlight": _metric_spotlight,
     }
     render = templates[scene["template"]]
-    canvas = _Canvas(scene, event, safe)
+    canvas = _Canvas(scene, event, safe, tokens, accent)
     render(canvas, scene["content"])
     return canvas.output()

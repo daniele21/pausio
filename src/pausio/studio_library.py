@@ -32,6 +32,9 @@ from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, detect_silences, probe, render
 from pausio import montage_range
+from pausio import style_profiles
+from pausio import montage_signal_qc as signal_qc
+from pausio import scene_recipes
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
@@ -178,11 +181,16 @@ class SessionStudio:
                                          "source_captions": list(tape.view.source_captions),
                                          "caption_style": tape.view.caption_style,
                                          "caption_config": tape.view.caption_config,
+                                         "style_profile": tape.view.style_profile,
+                                         "style_caption_matches": style_profiles.caption_matches(
+                                             tape.view.style_profile, tape.view.caption_config),
+                                         "style_catalog": style_profiles.catalog(),
                                          "caption_count": len(multi_output_captions(tape)),
                                          "video_fx": list(tape.view.video_fx),
                                          "video_transitions": list(tape.view.video_transitions),
                                          "scene_templates": list(tape.view.scene_templates),
                                          "scene_catalog": scene_template_catalog(),
+                                         "recipe_catalog": scene_recipes.catalog(),
                                          "sharing": self.access.montage.share_state(tape, self.access) if access.get("edit") and
                                                     access.get("session")==session and access.get("variant")==variant else {"frames":False,"audio":False},
                                          "preview_audio": self._audio_report(lib, session, variant, tape, "preview"),
@@ -409,6 +417,13 @@ class SessionStudio:
                 if not isinstance(payload["clips"], list) or not 1 <= len(payload["clips"]) <= MAX_MULTI_CLIPS:
                     raise LibraryError("Proposta: da 1 a 24 clip.")
                 payload = {"clips": [resolve_clip(c) for c in payload["clips"]]}
+            elif kind == "style.profile.apply":
+                # Clients send {profile_id, version, overrides}; the canonical
+                # event also stores the resolved tokens (replay-stable).
+                try:
+                    payload = style_profiles.request_payload(payload)
+                except style_profiles.StyleProfileError as exc:
+                    raise LibraryError(str(exc)) from exc
             tape = tape.append(kind, payload)
         else:
             raise LibraryError("Comando multi-sorgente non valido.")
@@ -948,6 +963,14 @@ class SessionStudio:
                             if (abs(info.duration_ms-duration) > max(150, len(clips)*50) or
                                     (info.width,info.height) != size or info.has_audio != (any(a for _, a in inputs) or bool(tape.view.audio_clips))):
                                 raise LibraryError("Render non coerente con durata, risoluzione o audio della timeline.")
+                            # SP-05: one decode pass for black/frozen/silent intervals of
+                            # exactly this file; best effort (readiness then says unknown).
+                            signal = None
+                            if kind in signal_qc.SIGNAL_KINDS:
+                                try:
+                                    signal = signal_qc.measure(staged, info.duration_ms, info.has_audio)
+                                except (MediaError, LibraryError, OSError):
+                                    signal = None
                             # Verify originals once more before publishing; failure leaves the prior final unchanged.
                             self._check_sources(lib, session, tape, verify=True)
                             staged.chmod(0o600)
@@ -967,7 +990,11 @@ class SessionStudio:
                                 f.flush()
                                 os.fsync(f.fileno())
                             staged_report.replace(report_path)
+                            if kind in signal_qc.SIGNAL_KINDS:
+                                signal_qc.discard(output)  # never pair an old record with a new file
                             staged.replace(output)
+                            if signal is not None:
+                                signal_qc.record(output, kind, signal, info.duration_ms)
                         # Only dispose old derived renders for this exact variant/kind.
                         for old in output.parent.glob(kind+"-*.mp4"):
                             if old != output and re.fullmatch(kind+r"-[0-9a-f]{64}\.mp4", old.name) and not old.is_symlink():
@@ -1008,7 +1035,8 @@ class SessionStudio:
             audio_fx=[(paths[c["asset_sha256"]], c) for c in tape.view.audio_clips],
             image_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.image_overlays],
             video_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.video_overlays],
-            graphic_overlays=multi_output_graphics(tape))
+            graphic_overlays=multi_output_graphics(tape),
+            graphic_style=style_profiles.graphic_style(tape.view.style_profile))
 
     def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None,
                    start_ms=None, duration_ms=None):

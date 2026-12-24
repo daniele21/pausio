@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pausio.captions import (
-    remap_captions, correct_caption, validate_emphasis,
+    remap_captions, correct_caption, validate_emphasis, split_caption, merge_captions,
     CAPTION_STYLES, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_CAPTION_LENGTH,
     default_caption_config, validate_caption_config
 )
@@ -25,6 +25,8 @@ from pausio.video_overlays import validate_video_overlay, validate_video_overlay
 from pausio.image_overlays import validate_image_overlay, validate_image_overlays
 from pausio.scene_templates import validate_scene, validate_scenes
 from pausio.planner import CUT_PRESETS, validate_cut_settings
+from pausio.style_profiles import StyleProfileError, validate_applied as validate_style_profile, \
+    caption_config as style_caption_config
 
 FORMAT = "pausio.project"
 VERSION = 10
@@ -34,7 +36,8 @@ MAX_MULTI_CLIPS = 24
 MAX_MULTI_DURATION_MS = 600_000
 MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve",
                          "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
-                         "caption.emphasis.set", "caption.style", "caption.configure", "caption.clear",
+                         "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
+                         "style.profile.apply",
                          "video.transform.add", "video.transform.update", "video.transform.remove",
                          "video.transition.add", "video.transition.update", "video.transition.remove",
                          "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove", "video.overlay.add", "video.overlay.update", "video.overlay.remove"})
@@ -241,6 +244,49 @@ def _captions(raw: Any, duration_ms: int, *, allow_emphasis: bool = True) -> lis
             caption["emphasis"] = emphasis
         result.append(caption)
     return result
+
+
+def _group_captions(kind: str, payload: Any, source_captions: dict, sources: dict) -> dict:
+    """v11 ``caption.split`` / ``caption.merge`` on one source's cue list (SP-02).
+
+    split ``{caption_id, at_word, new_caption_id[, split_ms]}``: the cue keeps
+    words before ``at_word``; a new cue (``new_caption_id``, unique across all
+    sources) takes the rest. merge ``{caption_id, next_caption_id}``: the next
+    cue of the *same* source is appended to ``caption_id`` and removed.
+    Timing rules live in ``captions.split_caption`` / ``merge_captions``.
+    """
+    if kind == "caption.split":
+        if isinstance(payload, dict) and "split_ms" in payload:
+            _object(payload, {"caption_id", "at_word", "new_caption_id", "split_ms"}, kind)
+            split_ms = _integer(payload["split_ms"], "split_ms")
+        else:
+            _object(payload, {"caption_id", "at_word", "new_caption_id"}, kind)
+            split_ms = None
+        new_id = _id(payload["new_caption_id"], "new_caption_id")
+        if any(c["id"] == new_id for cues in source_captions.values() for c in cues):
+            raise ProjectFormatError("new_caption_id già usato da un altro sottotitolo.")
+        if sum(len(cues) for cues in source_captions.values()) >= MAX_CAPTIONS:
+            raise ProjectFormatError("Massimo 500 sottotitoli per montaggio.")
+    else:
+        _object(payload, {"caption_id", "next_caption_id"}, kind)
+        _id(payload["next_caption_id"], "next_caption_id")
+    ident = _id(payload["caption_id"], "caption_id")
+    sha = next((sha for sha, cues in source_captions.items() if any(c["id"] == ident for c in cues)), None)
+    if sha is None:
+        raise ProjectFormatError("Sottotitolo non trovato.")
+    cues = source_captions[sha]
+    index = next(i for i, c in enumerate(cues) if c["id"] == ident)
+    try:
+        if kind == "caption.split":
+            replacement = list(split_caption(cues[index], payload["at_word"], new_id, split_ms))
+            updated = cues[:index] + replacement + cues[index + 1:]
+        else:
+            if index + 1 >= len(cues) or cues[index + 1]["id"] != payload["next_caption_id"]:
+                raise ProjectFormatError("Unione: next_caption_id deve essere il sottotitolo successivo della stessa sorgente.")
+            updated = cues[:index] + [merge_captions(cues[index], cues[index + 1])] + cues[index + 2:]
+    except ValueError as exc:
+        raise ProjectFormatError(str(exc)) from exc
+    return {**source_captions, sha: _captions(updated, sources[sha]["duration_ms"])}
 
 
 def default_multi_audio() -> dict:
@@ -461,6 +507,9 @@ class ProjectView:
     clips: tuple[dict, ...] = ()
     multi_audio: dict | None = None
     source_captions: tuple[dict, ...] = ()
+    # SP-03: {profile_id, version, overrides, resolved} of the last
+    # style.profile.apply (v11 only); None = no profile, legacy behaviour.
+    style_profile: dict | None = None
 
 
 def _validate_multi_audio_clips(items, total):
@@ -483,6 +532,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     video_transitions: list[dict] = []
     caption_style = "social"
     caption_config = None
+    style_profile = None
     scene_templates: list[dict] = []
     audio_clips, image_overlays, graphic_overlays, video_overlays = [], [], [], []
     audio_mix = default_audio_mix()
@@ -507,6 +557,18 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             continue
         if kind == "audio.mixer.configure":
             audio_mix = validate_audio_mix(payload)
+            approved = False
+            continue
+        if kind == "style.profile.apply":
+            # Stored resolved tokens are authoritative (never re-read from the
+            # built-in registry). Captions take the profile's custom config;
+            # later caption.style/configure/sources.set win (last writer).
+            try:
+                style_profile = validate_style_profile(payload)
+            except StyleProfileError as exc:
+                raise ProjectFormatError(str(exc)) from exc
+            caption_config = style_caption_config(style_profile["resolved"])
+            caption_style = caption_config["preset"]
             approved = False
             continue
         if kind.startswith("audio."):
@@ -602,14 +664,14 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                     updated = [row for row in scene_templates if row["id"] != ident]
                 else:
                     _object(payload, {"scene"}, kind)
-                    scene = validate_scene(payload["scene"], total)
+                    scene = validate_scene(payload["scene"], total, profile_accent=True)
                     if kind.endswith(".add"):
                         updated = [*scene_templates, scene]
                     else:
                         if not any(row["id"] == scene["id"] for row in scene_templates):
                             raise ProjectFormatError("Scena non trovata.")
                         updated = [scene if row["id"] == scene["id"] else row for row in scene_templates]
-                validate_scenes(updated, total)
+                validate_scenes(updated, total, profile_accent=True)
             except ValueError as exc:
                 raise ProjectFormatError(str(exc)) from exc
             scene_templates = updated
@@ -719,6 +781,8 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                             cue["emphasis"] = emphasis
                     updated.append(cue)
                 source_captions[sha] = _captions(updated, sources[sha]["duration_ms"])
+            elif kind in {"caption.split", "caption.merge"}:
+                source_captions = _group_captions(kind, payload, source_captions, sources)
             elif kind == "caption.clear":
                 _object(payload, set(), kind)
                 if not source_captions:
@@ -817,7 +881,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
         if total > MAX_MULTI_DURATION_MS:
             raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
         try:
-            validate_scenes(scene_templates, total)
+            validate_scenes(scene_templates, total, profile_accent=True)
             validate_image_overlays(image_overlays, total)
             validate_video_overlays(video_overlays, total)
             _validate_multi_audio_clips(audio_clips, total)
@@ -835,6 +899,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
         approved = False
     return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio,
                        caption_style=caption_style, caption_config=copy.deepcopy(caption_config),
+                       style_profile=copy.deepcopy(style_profile),
                        video_fx=tuple(copy.deepcopy(video_fx)), video_transitions=tuple(copy.deepcopy(video_transitions)),
                        scene_templates=tuple(copy.deepcopy(scene_templates)),
                        audio_clips=tuple(copy.deepcopy(audio_clips)), audio_mix=audio_mix,

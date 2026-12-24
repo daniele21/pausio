@@ -458,3 +458,314 @@ that the speech moved, so shifting clocks would invent timing. Emphasis
 token alignment and survives retime, cuts (via kept verified words) and
 undo/redo. It renders as a static colour in all presets and is animated only
 from verified clocks (kinetic pulse, word_focus overlay).
+
+## SP-01: honest per-edge speech integrity in D2/D3/D4
+
+Cuts are judged per output clip edge by one pure service,
+`speech_integrity.py`, shared by the D2 dry run, D3 readiness and D4 compare
+(Studio and MCP, identical JSON for the same text consent). Decisions:
+
+- **Evidence lanes, never inference.** Only verified word clocks count:
+  caption words that rebuild their cue (`complete_words`, the speech-protection
+  rule) and the cached local ASR transcript of the take, which is bound to the
+  source by construction (derived records are keyed by the take's SHA-256).
+  Cue/segment text length is never turned into timing. Cached `audio-qc` quiet
+  intervals are exposed as context (`quiet_interval`, evidence `vad` only when
+  nothing else exists) and never decide a status.
+- **Four statuses with an explicit padding.** `clipped` requires the cut to be
+  inside a verified word by at least `EDGE_PADDING_MS` (60 ms) on both sides,
+  so ASR clock jitter alone cannot raise the only *error*; shallower or
+  near-boundary cuts are `tight` (warning). `ok` needs verified words observed
+  on both sides within 3 s and is documented as an observed gap, not proven
+  silence (`silence_proven:false`); everything else is `unknown`. Trailing
+  cuts after the last word therefore stay `unknown` — honest, at the price of
+  more "listen here" items.
+- **Text grant gates word timing.** Word clocks and transcripts are text
+  derivatives, so MCP reads them only with text consent (as D2
+  `word_intersections` already did). Without it readiness emits one aggregate
+  `speech_evidence_not_authorized` instead of per-edge rows, which means D3 is
+  now identical across clients *for the same text consent* (previously
+  identical regardless). Duplicate spans/repeated joins are pure timeline
+  numbers and are always computed.
+- **No new tool, command or schema.** New report key `speech_integrity`, new
+  readiness codes, D4 counts. Padding is a named constant, not a request field
+  (no MCP schema change). Audio processing (denoise/EQ/de-ess/leveling A/B) is
+  deliberately not part of this slice.
+
+## SP-06: experiment log beside history; durable A/B refs deferred
+
+**Experiment log.** Director/human trials are recorded per variant in a
+private `experiments.json` next to the D4 measurement ledger (newest 100,
+atomic replace, 0600). Each entry stores the two history references, one
+tested variable (enum), the verdict and the *server-recomputed* D4 measures
+and evidence gaps, so a log row can never claim numbers the compare service
+did not produce. Writing it is not an edit: no command, cursor, revision,
+render or Director budget changes, and it needs exactly the compare grant (no
+new consent). Free notes are private local text: stored only on the Mac and
+never returned over MCP. One write tool (`pausio_record_montage_experiment`)
+was added instead of a pair; reads ride on compare's `experiment_log`, which
+the loop already calls before every decision. Extending compare itself was
+rejected because it would turn a read-only tool into a write tool for every
+client. «Torna a questa bozza» uses the existing history commands in one
+atomic batch instead of a new "jump" command, so saved histories replay
+unchanged and the move stays undoable.
+
+**Durable A/B refs — evaluated, not implemented.** Today a draft is a history
+position; Undo + new edit truncates the redo tail and its references become
+stale (by design: D4). Options considered:
+
+1. *History only (current).* Zero storage, exact replay, no new consent or
+   eviction semantics. Loses truncated candidates; the Director must compare
+   before branching (compare → decide → only then new edit), which the skill
+   now requires.
+2. *Capped immutable refs inside the variant.* Store up to N (e.g. 8) pinned
+   `{media, commands[:k]}` prefixes per variant (≤ 4 MiB each, the project
+   import cap), addressed by the same chain digest, with explicit LRU eviction
+   reported as `evicted`. Compare would resolve a digest from history first,
+   then from pins. Cost: a second source of replayable state that must pass the
+   same take/composition/text checks as history on every read (a pinned
+   prefix can reference takes later removed from the grant), project export
+   would need to decide whether pins travel, and the UI needs a pin/unpin
+   lifecycle. Undo semantics stay unchanged.
+3. *Private preview cache.* Keep rendered videos of pinned drafts for pixel
+   A/B. Highest disk cost (hundreds of MB per pilot) and a new eviction policy
+   for media; only worth it after option 2.
+
+Decision: keep (1) now; it covers the SP-06 loop (baseline → candidate →
+measure → compare → keep/undo) without new state. Revisit (2) only when real
+pilots show truncated candidates being needed; it must ship with its own ADR,
+consent review (no grant widening across variants) and replay tests. Not
+trivial and not risk-free, so not implemented here.
+
+## Captions: editable grouping and deterministic proposals (SP-02)
+
+Grouping is two new typed v11 commands, not a new meaning of an existing
+payload: `caption.split {caption_id, at_word, new_caption_id[, split_ms]}` and
+`caption.merge {caption_id, next_caption_id}`. Saved histories replay
+unchanged; older binaries reject the new types (fail closed). The client
+supplies `new_caption_id` (as `clip.split` does) so replay never depends on
+randomness. Timing follows the #64 invariant — a cue's `words` either rebuild
+its text with verified clocks or are absent: a split of a verified cue keeps
+the exact clocks on both sides and takes its instant from them (next word
+start, or an explicit `split_ms` inside the verified silence); a split of an
+untimed cue needs an explicit `split_ms` and both parts stay untimed; a merge
+keeps words only when both cues are verified. Merges that would exceed 12
+tokens/timed words or 4 emphasized words are rejected instead of silently
+dropping timing or emphasis.
+
+Readability limits (`max_lines`, `max_words`, `max_duration_ms`,
+`min_duration_ms`, `max_chars_per_second`, optional `max_chars_per_line`) are a
+per-read option of the readiness service, not new `caption_config` fields:
+`caption_config` is strictly validated replayed style state (and the SP-03
+style-profile work writes it through `caption.style`/`caption.configure`);
+adding fields would change its validation for every saved project. Line width
+is a conservative estimate from font size, family factor and character
+classes; glyph-heavy text is `unknown`. Trade-off: no font metrics, so a
+narrow font may be flagged early; real frames remain the authority.
+
+The grouping proposal is part of the readiness report (text-free, revision
+bound, rate limited) instead of a new MCP tool; its `commands` go through the
+unchanged validate/stage/apply and Studio dry-run/batch paths. It is a
+deterministic DP over verified word boundaries with fixed costs, derived IDs
+(SHA-256 of cue id + word index) and a 24-command cap, and it never proposes a
+split of an untimed cue (listed as `manual`). The v10 single-take editor keeps
+an explicit legacy gap (no split/merge; `caption.set` replaces cues).
+
+## SP-03: brand/style profiles are their own typed event with persisted resolved tokens
+
+**Decision.** A reusable style profile is applied with one new v11 command,
+`style.profile.apply {profile_id, version, overrides, resolved}`, that keeps
+its own reducer state (`ProjectView.style_profile`) and *also* sets the
+existing `caption_config`. It does not expand into a batch of existing
+`caption.style`/`caption.configure` commands.
+
+Why not a macro expansion: (1) `caption.configure` cannot carry the profile
+id/version, the overrides or the graphic/motion/density tokens, so the
+"which profile, which version, what did the creator change" record would be
+lost and Studio/MCP could not show or re-apply it; (2) graphic card
+typography/backdrop/timing has no existing command to expand into, and
+rewriting every existing graphic row would turn one brand choice into N
+unrelated row edits that later graphics would not follow; (3) `caption.*`
+commands require captions and text consent, while a profile is meaningful
+before captions exist (voice-only/static-visual fallback) and writes no text.
+
+**Replay stability.** The client sends `{profile_id, version, overrides}`;
+`SessionStudio.edit_tape` (the single Studio/MCP service, like `clip.add`
+resolving a take) expands it with `resolved` from the built-in registry. The
+reducer validates `resolved` as a complete strict token set and its agreement
+with every override, but never consults the registry, so a future change or
+removal of a built-in version cannot change an old history. Clients cannot
+send `resolved` themselves. The token-to-renderer mappings
+(`style_profiles.caption_config`, `graphic_style`) are fixed v1 format
+semantics; changing them requires a new field/version, not an edit.
+
+**Preset vs overrides.** The built-in preset (id + version) and the flat,
+allowlisted `group.field` overrides are stored separately; the resolved set is
+derived and stored for replay only. Bounds: colours `#RRGGBB`, fonts only from
+`CAPTION_FONTS` (resolved by libass from installed fonts, nearest weight;
+never paths/URLs/files), weights 400–800, caption size 60–72 px (the SP-02
+trial), caption inside the profile's bottom safe area, WCAG contrast ≥ 4.5:1
+for text and ≥ 3:1 for the key-term accent against the outline or box colour.
+
+**Captions.** `caption_config` gains three opt-in keys accepted only with
+preset `custom`: `behavior` (static/kinetic/word_focus, so a branded config can
+keep kinetic/word_focus behaviour), `emphasis_color` and `font_weight`. Absent
+keys reproduce the previous ASS byte-for-byte, so saved histories are
+unchanged. Caption state is last-writer-wins: a later `caption.style`,
+`caption.configure` or `caption.sources.set` replaces the caption part (its
+explicit payload is honoured), the profile stays for graphics and Studio shows
+"riapplica" (`style_caption_matches:false`). Rejected alternative: making
+`caption.sources.set` silently follow an active profile would ignore that
+command's explicit `style` field.
+
+**Graphics.** `_render_inputs` passes `graphic_style` (secondary family/weight,
+palette background backdrop, fade/pop/slide timing from `motion.duration_ms`)
+to the one ASS composer for preview, review, export and range; code cards keep
+Courier New. Per-card `color`, size and position stay the card's own values.
+Easing, corner radius, spacing, anchors (new-card defaults), density and
+audio targets are stored tokens and hints only until SP-04 recipes consume
+them; nothing is applied implicitly (no auto loudness change, no density
+enforcement). Preview is the existing D2 dry run, extended with a text-free
+`style_changes` diff; no new MCP tool, one capability flag (`style_profiles`).
+
+## SP-05 visual QC: measure on the render, preflight the layout, sample a sheet
+
+**Context.** D3 readiness reported black frames as always unknown and had no
+layout check; reviewers had to scrub the whole preview. SP-05 asks for
+measured technical QC and a fast visual pass without a second renderer.
+
+**Decision.**
+- *Measure where the pixels are.* Black/frozen frames and long silences are
+  measured with FFmpeg `blackdetect`/`freezedetect`/`silencedetect` in one
+  decode pass of the just-encoded full preview/review, inside the render job,
+  and stored as a small sidecar keyed by tape digest and bound to the encoded
+  file signature and the threshold profile. Readiness only reads it for the
+  exact current render, so a readiness call never decodes and a stale render
+  can never feed it. Range renders and exports are never measured. A failed
+  signal pass leaves the render published and the check `unknown`.
+- *Intent comes from typed commands.* `dip_black` transitions and dark/static
+  full-screen scene templates define intentional windows; only measured time
+  outside them is an issue. Engineering vs editorial is decided by position:
+  black touching a cut or the output edge, or a freeze that ends at a cut/end
+  without starting at one, is an engineering error; the rest is an editorial
+  warning about source content.
+- *Layout is geometry, not timing.* Rectangles are derived from the typed
+  caption config, graphic, scene, PIP/B-roll fields and asset dimensions on the
+  1080×1920 libass canvas, with conservative text extents and an explicitly
+  assumed 9:16 safe-area profile; an overlap needs both time and rectangle
+  intersection. What Pausio cannot model (unknown templates, faces) is
+  `unknown`, never a pass.
+- *Contact sheet extends the frame tool.* `pausio_get_montage_frame` gains
+  `contact_sheet:true` (no new tool, still 47): ≤12 small thumbnails of the
+  current full preview, picked deterministically (hook, ending, longest
+  caption, flagged regions, around cuts) under the existing frame consent,
+  quota and Director budget, one unit per thumbnail.
+- *Range honesty.* Range results predict whether FFmpeg's loudnorm would run
+  linear or fall back to dynamic for the full-timeline plan and say when the
+  range loudness is approximate; latency is measured by
+  `scripts/benchmark_range_latency.py`, not asserted.
+
+**Trade-offs.** The signal pass adds ~10 % to a full preview (measured 0.6 s of
+6.1 s on a 60 s synthetic montage). Thresholds are defaults, not tuned on real
+footage; very short dips (<100 ms of near-black) are below the black threshold;
+text extents and the safe-area profile are estimates; face clearance stays
+unknown; a sidecar is integrity-bound to the file signature, not signed.
+
+## SP-04: editorial recipes are read-only expansions into existing commands; profile tokens render via graphics_mapping 2
+
+**Audit first (synthetic 1080×1920 fixture, entry/mid/exit frames of all eight
+scene templates and four graphic kinds, captions at the social preset).**
+Findings that shaped the package:
+
+1. *Cards on the face.* `graphic.overlay` suggestions from the editorial
+   planner were placed at `y_pct` 20–24 (≈ 385–460 px), i.e. on the forehead/
+   eyes of a centred talking head; `floating_insight` is a 948 px wide card at
+   168–568 px that covers the top of the head. → planner suggestions now use
+   `y_pct` 12 (suggestions only, no replay impact); recipes place cards in the
+   upper safe band with source/date as an eyebrow above the main line.
+2. *Generic cards.* Legacy cards are an opaque black rectangle (libass
+   BorderStyle 3), Impact for stats, a fixed peach/mint palette and a fixed
+   "INSIGHT"/"EVIDENZA" badge regardless of brand.
+3. *SP-03 tokens partly not rendered.* Verified with a red
+   `palette.background` override: the v1 `panel_color` reaches only the ASS
+   BackColour, but a BorderStyle-3 box is painted with OutlineColour, so cards
+   stayed black (0 red pixels). Easing, corner radius, spacing, anchors and the
+   accent were stored only. Scene templates ignore the profile entirely
+   (`mint`/`orange` only).
+4. *Takeovers and late reveals.* Classic `permission_dialog`/`code_highlight`
+   cover the speaker for the whole scene and reveal their last line at
+   +1.5–2 s; `stat_reveal` shows its verified detail only at +2 s, so a 3 s
+   scene shows it for ~1 s. `metric_spotlight` puts its source note at
+   y = 1638, just under the caption band (captions are drawn on top).
+5. *No always-on split in automatic suggestions.* Neither `visual_fx_auto`
+   nor `editorial_planner` emits `dashboard_split` or any scene; the split is
+   only reachable explicitly. Kept as is; recipes expose it only as
+   `intentional_split` (percentage + three points, 5–7 s, reported as
+   `split_crops_speaker`).
+6. *No geometry facts.* Nothing measured text width, safe area or caption
+   clearance; the D2 report had `caption_collisions.geometry: "unknown"`.
+
+**Decision: recipes.** `scene_recipes.py` is a pure, versioned
+(`recipe_version: 1`) expansion `request -> [existing typed commands] +
+report`. Layouts `speaker_only`, `speaker_corner_evidence`,
+`fullframe_evidence_then_speaker` (≤ 3.5 s), `intentional_split`; beats hook,
+keyword, lower_third, takeaway, evidence (source + date required, optional
+existing image asset; without it a text source card, never labelled or styled
+as a screenshot), stat, comparison (source + date required). Every slot is
+typed and bounded; unknown fields fail closed. The output is only
+`graphic.overlay.add`, `scene.template.add` (`metric_spotlight`,
+`dashboard_split`) and `image.overlay.add`; IDs are a hash of the normalized
+request, so the same request yields the same commands and a double apply fails
+closed in the reducer. **No new command and no new tool**: a recipe is not
+stored; replay, undo, import and rendering are exactly those of the expanded
+commands, and Studio/MCP edit or delete the result in the existing panels.
+`video.transform.add` is deliberately not emitted (one motion at a time;
+existing zooms in the window are reported as `motion_overlap`).
+
+Discovery reuses `pausio_get_scene_templates` (`recipes`) and Studio state
+(`project.recipe_catalog`). Preview reuses the D2 dry run:
+`pausio_validate_montage_edits` / Studio `command-dry-run` accept exactly one
+of `commands` or `recipe`; the result adds `recipe` (commands, explicit layer
+order, layers with anchors and boxes, timing entrance/hold/exit, geometry,
+fallbacks, issues) and recipe issues with severity `error` join `errors`
+(`recipe_<code>`), so `ok` stays one verdict. Applying sends `recipe.commands`
+unchanged through `command-batch` / stage / apply. MCP sees only composition
+assets in its grant. Rejected: a `scene.recipe.apply` command (would duplicate
+reducer/renderer semantics and freeze layout decisions in histories), a
+separate recipe tool (tool proliferation).
+
+**Geometry first.** Single-line text fit at the real font size from a
+per-family glyph-class table measured from libass itself (`text_fit.py`,
++8 % safety; a test re-measures real libass output and requires
+estimate ≥ actual ≤ 1.3×); cards shrink to ≥ 40 px, then `text_overflow`.
+Safe area from the active profile (else the clean_tech defaults), anchors slid
+inside the side margins, caption clearance against a 2-line band at the active
+`caption_config` position (cue timing only, never text; `no_captions` /
+`no_cues_in_window` / `checked`), overlap between the recipe's own boxes,
+scene overlap, cut crossing for source-anchored cards, dwell (500 ms +
+50 ms/char), entrance+exit ≤ half the beat, profile density against at least
+one minute. Face clearance is `unknown` (no face data; the optional static
+face crop stays in Video FX).
+
+**Decision: profile tokens.** A new canonical field
+`style.profile.apply.graphics_mapping: 2` (server-set; clients may request 1)
+selects the v2 token→renderer mapping; a stored event without it keeps the
+SP-03 v1 mapping, so SP-03 histories render as before. v2 adds to
+`graphic_style` the easing, corner radius, spacing, palette accent and text:
+boxed cards (stat/code/tip) get a rounded vector panel in the profile backdrop
+(sized from the calibrated estimate, padding from spacing, radius token) and
+eased `\t` opacity/scale; editorial-card panels use the radius token
+(large 2×, chips 1×), the secondary family and `motion.duration_ms`; scene
+rows may use the new accent value `profile` (v11 multi-take only; v10 keeps
+mint/orange) which renders the palette accent, or mint without a v2 profile.
+Recipes emit `accent: "profile"` only under a v2 profile. Oracle: a SHA-256 of
+the ASS for every template × accent and graphic kind without a profile and
+with each built-in profile at v1, computed on the SP-03 base commit, is
+asserted unchanged.
+
+*Platform note (integration):* `text_fit` widths are calibrated on the macOS system fonts that
+Pausio renders with. Hosted Linux CI lacks Avenir Next, Helvetica Neue and Impact, so libass
+substitutes wider glyphs there; the calibration test checks only families libass actually
+resolves (detected by comparing against a nonexistent family) and requires at least one.
+Rendering on a machine without those fonts is outside the supported setup; geometry there
+may under-estimate width.

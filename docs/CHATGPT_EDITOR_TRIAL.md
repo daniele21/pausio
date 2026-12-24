@@ -178,7 +178,7 @@ applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.
 
 ## AI Director (v11, single initial authorization)
 
-In the main Monta con AI card select a draft or leave Nuovo montaggio selected, review the disclosed permission summary (customize only if needed), then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Before each write the client may call `pausio_validate_montage_edits` with the same arguments to get indexed errors, projected duration and risk checks without changing the draft (20/min, no Director budget). Refresh the actual connector after installing a version with the 46-tool catalog.
+In the main Monta con AI card select a draft or leave Nuovo montaggio selected, review the disclosed permission summary (customize only if needed), then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Before each write the client may call `pausio_validate_montage_edits` with the same arguments to get indexed errors, projected duration and risk checks without changing the draft (20/min, no Director budget). To set a consistent look, choose one style profile from `pausio_get_capabilities` (`multi_take.command_discovery.style_profiles`), validate `style.profile.apply {profile_id, version, overrides}` and read the report's `style_changes` before applying; no text consent is needed and undo restores the previous style. Refresh the actual connector after installing a version with the 47-tool catalog. For draft experiments compare with `pausio_compare_montage_drafts` and log each one with `pausio_record_montage_experiment` (see the loop in AI_DIRECTOR.md).
 
 ## Check publication readiness
 
@@ -187,9 +187,22 @@ Before asking the creator to approve, call
 revision. Fix `error` issues first, review `warning` ranges, and treat every
 `unknown` as not verified: run `pausio_prepare_montage_preview` when the render
 is absent or stale, then read readiness again for measured loudness and true
-peak. Black frames and listening are never measured by Pausio; inspect frames
-and listen (with granted modalities) or hand those checks to the creator.
+peak, black/frozen frames and long silences (measured only on the current full
+preview). Layout overlaps/safe-area come from estimated geometry. Listening is
+never measured by Pausio. With frame consent,
+`pausio_get_montage_frame({scope,variant,revision,contact_sheet:true})` returns
+up to 12 thumbnails (hook, ending, longest caption, flagged issues, around each
+cut) for a first visual pass; listen or hand that check to the creator.
 `candidate_command` is only a hint; stage or apply your own validated batch.
+
+Caption grouping (SP-02): `caption_grouping.commands` in the same readiness
+response are ready-made `caption.split`/`caption.merge` commands (IDs and word
+indexes only; splits only where word timing is verified). Pass them unchanged
+to `pausio_validate_montage_edits`, then apply (text consent required). Tune
+the readability limits for one read with the optional `caption_limits`
+argument, e.g. `{"max_lines": 1, "max_words": 5}`. Cues listed in
+`caption_grouping.manual` have no word timing: split them only with an explicit
+`split_ms` you can justify from a frame/listening check.
 
 ## Check a few seconds without a full render
 

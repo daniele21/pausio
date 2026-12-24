@@ -1,0 +1,23 @@
+/* "Stile" brand/style profile section in the montage review flow (library_style_ui.js). */
+#style-options { width:100%; min-width:0; overflow-wrap:anywhere; }
+#style-panel { display:grid; gap:8px; min-width:0; }
+.library-style-status { margin:0 !important; font-size:13px; }
+.library-style-status.is-warning, .library-style-warning { color:var(--accent-bright); }
+.library-style-error { color:var(--danger); margin:0; }
+.library-style-choices { border:0; margin:0; padding:0; display:grid; gap:6px; min-width:0; }
+.library-style-choices legend { font-size:13px; padding:0; margin-bottom:4px; }
+.library-style-choice { display:flex; gap:8px; align-items:flex-start; padding:8px; border:1px solid var(--border); border-radius:8px; min-width:0; cursor:pointer; }
+.library-style-choice:has(input:checked) { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+.library-style-choice input { margin-top:3px; flex:none; }
+.library-style-choice-text { display:grid; gap:2px; min-width:0; font-size:13px; font-weight:400; }
+.library-style-choice-text strong { font-weight:600; }
+.library-style-custom summary { font-size:13px; cursor:pointer; }
+.library-style-grid { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.library-style-grid label { display:grid; gap:4px; font-size:13px; flex:1 1 120px; min-width:0; }
+.library-style-grid input, .library-style-grid select { width:100%; min-width:0; }
+.library-style-grid input[type=color] { height:36px; padding:2px; }
+.library-style-actions .button { flex:1 1 140px; }
+.library-style-result { display:grid; gap:4px; min-width:0; font-size:13px; }
+.library-style-result p { margin:0; }
+.library-style-changes { margin:0; padding-left:18px; display:grid; gap:2px; }
+.library-style-swatch { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; vertical-align:middle; border:1px solid #fff4; }

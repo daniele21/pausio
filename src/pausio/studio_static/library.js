@@ -80,11 +80,16 @@
   const sceneUI = createLibrarySceneUI({command,element,button,report,seconds,scope});
   const compositionUI = createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL});
   const audioUI = createLibraryAudioUI({command,element,button,report});
-  const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,
+  const groupUI = createLibraryCaptionGroupUI({element,button,command,perform,post,scope,report,seconds});
+  const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,groupUI,
     play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
   const rangeUI = createLibraryRangeUI({element,button,post,scope,time,apiURL,perform,player:assembly,
     playhead:()=>assembly.hasAttribute('src')&&Number.isFinite(assembly.currentTime)&&assembly.readyState>=1?Math.round(assembly.currentTime*1000):null});
-  const readinessUI = createLibraryReadinessUI({element,button,post,scope,time,play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
+  const readinessUI = createLibraryReadinessUI({element,button,post,scope,time,openRange:(c,d,l)=>rangeUI.focus(c,d,l),play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
+  const compareUI = createLibraryCompareUI({element,button,post,scope,time,perform,report,play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
+  const styleUI = createLibraryStyleUI({element,button,post,scope,command,report});
+  const contactUI = createLibraryContactUI({element,button,post,scope,time,player:assembly});
+  const recipeUI = createLibraryRecipeUI({element,button,post,scope,perform,report,seconds});
   const commandEditorUI = createLibraryCommandEditorUI({element,button,report,perform,post,scope,seconds});
   const evidenceUI = createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time,seconds,locked,monitor:()=>chosen?{asset_id:chosen.asset_id,start_ms:Math.round(Number($('clip-start').value)*1000),end_ms:Math.round(Number($('clip-end').value)*1000)}:null});
   function chooseTake(take, proxy=null, seek=null) {
@@ -459,6 +464,10 @@
     drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     readinessUI.draw(p,busy,session+':'+variant);
     rangeUI.draw(p,data.job,busy,session+':'+variant);
+    compareUI.draw(p,busy,session+':'+variant);
+    styleUI.draw(p,busy,session+':'+variant);
+    contactUI.draw(p,busy,session+':'+variant);
+    recipeUI.draw(p,data.composition_assets,busy);
     commandEditorUI.draw(p,data.takes,data.composition_assets,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;

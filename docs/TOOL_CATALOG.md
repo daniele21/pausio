@@ -14,7 +14,7 @@ Pausio **non è un agente AI autonomo**: il client ChatGPT/Claude valuta contenu
 - [cli.py](../src/pausio/cli.py): interfaccia CLI.
 - [SCENE_TEMPLATES_V1.md](SCENE_TEMPLATES_V1.md) e [EDITORIAL_MOTION_SYSTEM_V1.md](EDITORIAL_MOTION_SYSTEM_V1.md): scene disponibili e loro limiti.
 
-**Attenzione: server ≠ client.** Il server dichiara **46 tool MCP** (`TOOLS` in mcp_tool_catalog.py): 20 dell'editor singolo legacy v10 elencati nella sezione 3, 23 del multi-take v11 (`pausio_list_sessions` … `pausio_compare_montage_drafts`, vedi in fondo e [UI_MCP_PARITY.md](UI_MCP_PARITY.md)) e 3 per campioni condivisi e code di lavoro (`pausio_list_shared_samples`, `pausio_read_shared_sample`, `pausio_get_batch_status`). L'elenco effettivamente invocabile da ChatGPT/Claude dipende dal connettore e dal suo aggiornamento: leggere le capability, quindi verificare il risultato reale di **tools/list** nel client. Un tool dichiarato dal codice non va considerato raggiungibile dalla chat finché non compare tra quelli connessi.
+**Attenzione: server ≠ client.** Il server dichiara **47 tool MCP** (`TOOLS` in mcp_tool_catalog.py): 20 dell'editor singolo legacy v10 elencati nella sezione 3, 24 del multi-take v11 (`pausio_list_sessions` … `pausio_record_montage_experiment`, vedi in fondo e [UI_MCP_PARITY.md](UI_MCP_PARITY.md)) e 3 per campioni condivisi e code di lavoro (`pausio_list_shared_samples`, `pausio_read_shared_sample`, `pausio_get_batch_status`). L'elenco effettivamente invocabile da ChatGPT/Claude dipende dal connettore e dal suo aggiornamento: leggere le capability, quindi verificare il risultato reale di **tools/list** nel client. Un tool dichiarato dal codice non va considerato raggiungibile dalla chat finché non compare tra quelli connessi.
 
 ## 2. Mappa decisionale rapida
 
@@ -40,7 +40,7 @@ Pausio **non è un agente AI autonomo**: il client ChatGPT/Claude valuta contenu
 
 ## 3. I 20 tool MCP dell'editor singolo (legacy v10)
 
-Questa sezione elenca solo il sottoinsieme legacy v10 dei 46 tool dichiarati. I tool del multi-take v11 sono descritti in fondo alla pagina e in [UI_MCP_PARITY.md](UI_MCP_PARITY.md); `pausio_list_shared_samples`, `pausio_read_shared_sample` e `pausio_get_batch_status` sono documentati nello schema di mcp_tool_catalog.py.
+Questa sezione elenca solo il sottoinsieme legacy v10 dei 47 tool dichiarati. I tool del multi-take v11 sono descritti in fondo alla pagina e in [UI_MCP_PARITY.md](UI_MCP_PARITY.md); `pausio_list_shared_samples`, `pausio_read_shared_sample` e `pausio_get_batch_status` sono documentati nello schema di mcp_tool_catalog.py.
 
 ### 3.1 Scoprire e osservare: 8 tool
 
@@ -184,7 +184,7 @@ La CLI e il MCP non espongono necessariamente le stesse operazioni o lo stesso c
 - **No invio dell'MP4 in ChatGPT** via MCP, né accesso generico ai file del Mac; solo export/download locali in Studio.
 - **No audio mastering LUFS**, trascrizione senza pesi in cache, né approvazione finale unattended.
 - **No tool di semantic editing autonomo** in Pausio: le scelte editoriali le produce il client e Pausio le valida/esegue.
-- **No garanzia** che i 46 tool server siano esposti dal connettore ChatGPT installato: controllare tools/list. I tool visual/audio possono inoltre dipendere dal supporto del client ai contenuti MCP multimediali.
+- **No garanzia** che i 47 tool server siano esposti dal connettore ChatGPT installato: controllare tools/list. I tool visual/audio possono inoltre dipendere dal supporto del client ai contenuti MCP multimediali.
 - Non dedurre che il **karaoke word-by-word** o transizioni non dichiarate siano implementati: verificarne il comportamento nel reducer e nel render effettivo prima di prometterli.
 
 ## 9. Manutenzione del catalogo
@@ -225,23 +225,27 @@ variant grant; do not assume all catalog entries are present in a live tunnel.
 ### AI Director (v11) — three additional MCP tools
 
 - `pausio_apply_montage_edits({scope,variant,revision,commands})`: apply 1–24 validated draft edits atomically, 60 batches per explicit Director grant; no final approval/export. Same commands as staged proposals.
-- `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`. Coverage is judged at each cut: a boundary on a take without word timing, or inside a cue whose word timing was dropped by `caption.correct` (legacy payload, or insert/merge/split of words with `keep_word_timing`)/`caption.retime`, counts in `boundaries_without_word_timing` and makes the status `partial`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
+- `pausio_validate_montage_edits({scope,variant,revision,commands|recipe})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`. Coverage is judged at each cut: a boundary on a take without word timing, or inside a cue whose word timing was dropped by `caption.correct` (legacy payload, or insert/merge/split of words with `keep_word_timing`)/`caption.retime`, counts in `boundaries_without_word_timing` and makes the status `partial`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`), `speech_integrity` (SP-01: every cut edge of the candidate with `status` ok/clipped/tight/unknown, evidence lane, `new` flag, duplicate source spans, repeated joins and per-take word-timing coverage; word timing only under text consent; contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#speech-integrity-sp-01)) and `write_blockers`. Report fields are `null` when the batch fails. SP-04: send `recipe` instead of `commands` to expand a scene recipe; the result's `recipe` holds the expanded commands, layers, geometry and issues (`null` for a plain `commands` request; the SP-01 `speech_integrity` and SP-03 `style_changes` facts are computed for the expanded commands as usual) and recipe errors join `errors` as `recipe_<code>`. No new tool: the count stays 47.
 - `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`: approved modality, verified authorized source hash, bounded source-time JPEG.
 - `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`: approved modality, verified authorized source hash, 500–6000 ms mono WAV.
 
 ### Publication readiness (D3)
 
-- `pausio_get_montage_readiness({scope,variant,revision})`: read-only, revision-bound readiness report (issue codes, severity, edited-output ranges, measured values, evidence, suggested fixes and optional candidate command types to stage yourself). Loudness/true peak only from a current preview report; stale/absent renders, black frames and listening stay `unknown`. Never returns text; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#publication-readiness-d3).
+- `pausio_get_montage_readiness({scope,variant,revision[,caption_limits]})`: read-only, revision-bound readiness report (issue codes, severity, edited-output ranges, measured values, evidence, suggested fixes and optional candidate command types to stage yourself). Caption readability codes (dwell, reading speed, estimated lines / word width at the configured font size, `unknown` for glyph-heavy text) and `caption_grouping`: deterministic `caption.split`/`caption.merge` candidate commands (IDs and word indexes only, ≤ 24) to dry-run with `pausio_validate_montage_edits`; optional strict `caption_limits` overrides the limits for that read only (SP-02). Loudness/true peak and SP-05 black/frozen frames and long silences only from measurements of the current full preview (exact digest); layout overlaps, occlusions and safe-area from typed geometry; stale/absent renders and listening stay `unknown`. Includes the SP-01 `speech_integrity` report and its issues (`speech_word_clipped` error, `speech_edge_tight`/`duplicate_source_span`/`repeated_join` warnings, `speech_edge_unverified`/`speech_timing_coverage_partial`/`speech_evidence_not_authorized` unknown). Never returns text; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#publication-readiness-d3).
 
 ### Range preview (#65)
 
-- `pausio_prepare_montage_preview({scope,variant,revision,kind:"range",start_ms,duration_ms})`: renders only 0.5–8 s of the edited output (window quantized to 100 ms, clamped; effective `window` returned) with the same compiler and full-timeline audio plan as the full preview; a cached fingerprint returns `range.reused:true` immediately. Range audio is never loudness-measured and never counts for readiness/compare. `pausio_get_montage_frame`/`pausio_get_montage_audio` accept `render:"range"` for times inside a current range; `pausio_get_montage` lists `preview_ranges`. No new tool: the count stays 46. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#range-preview-65).
+- `pausio_prepare_montage_preview({scope,variant,revision,kind:"range",start_ms,duration_ms})`: renders only 0.5–8 s of the edited output (window quantized to 100 ms, clamped; effective `window` returned) with the same compiler and full-timeline audio plan as the full preview; a cached fingerprint returns `range.reused:true` immediately. Range audio is never loudness-measured and never counts for readiness/compare. `pausio_get_montage_frame`/`pausio_get_montage_audio` accept `render:"range"` for times inside a current range; `pausio_get_montage` lists `preview_ranges`. No new tool (#65 kept the count at 46; SP-06 later added one, now 47). SP-05: `pausio_get_montage_frame({scope,variant,revision,contact_sheet:true})` returns a bounded contact sheet (≤12 thumbnails 270×480 of the current full preview: hook, ending, longest caption, flagged issues, before/after joins) with reasons, source provenance and digest, one frame read per thumbnail; range results expose `loudnorm`/`loudness_approximate`. Still 47 tools. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#range-preview-65).
 
 ### Draft comparison (D4)
 
 - `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})`: read-only comparison of two positions of the authorized variant's existing undo/redo history, referenced as `{history_index, digest}` from `pausio_get_montage` `draft_history` (null = position before active / active). Stale or unknown digests, other variants and drafts using takes outside the grant are rejected. Per side: duration, clips, joins, caption counts, D3 issue counts, loudness only from a measured report of that exact draft (its render, or the bounded measurement ledger kept after the render is replaced); deltas and up to 6 matched source instants to fetch with existing frame tools. No text, pixels, snapshots or history changes; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#compare-drafts-d4).
 
-The full server advertises 46 tools (D2 added `pausio_validate_montage_edits`, D3 `pausio_get_montage_readiness`, D4 `pausio_compare_montage_drafts`); actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
+### Experiment log (SP-06)
+
+- `pausio_record_montage_experiment({scope,variant,revision,baseline?,candidate?,variable,verdict,note?})`: appends one entry to the variant's private local experiment log (newest 100) under the same grant as compare; Pausio recomputes the D4 comparison of the pair and stores its numbers, the single tested `variable` (enum), `verdict` (`kept`/`reverted`/`undecided`), `evidence_unavailable` flags and the active draft. Never edits, undoes, renders, approves or exports; timeline/revision/history unchanged. The optional plain `note` (≤280) stays on the Mac and is never returned over MCP (`has_note`). Reads: `experiment_log` in every compare result. 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#compare-ui-and-experiment-log-sp-06).
+
+The full server advertises 47 tools (D2 added `pausio_validate_montage_edits`, D3 `pausio_get_montage_readiness`, D4 `pausio_compare_montage_drafts`, SP-06 `pausio_record_montage_experiment`); actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
 
 Per pausio_analyze_montage_pauses il parametro opzionale preset accetta
 natural, balanced e dynamic. Confronta le proposte sulla stessa revisione
@@ -252,11 +256,23 @@ Send exactly one branch: assets alone (benchmark) or clip_id (optional preset;
 engine+level together only with preset compare). Mixed or empty branches are
 rejected; the branch schemas are in `pausio_get_capabilities.tool_argument_branches`.
 
+### Scene recipes (SP-04)
+
+No new tool. `pausio_get_scene_templates` also returns `recipes` (layouts
+`speaker_only`, `speaker_corner_evidence`, `fullframe_evidence_then_speaker`,
+`intentional_split`; beats hook, keyword, lower_third, takeaway, evidence,
+stat, comparison, with typed slots). `pausio_validate_montage_edits` accepts
+exactly one of `commands` or `recipe` and returns `recipe.commands` (existing
+graphic/scene/image commands) with layers, geometry and issues; stage/apply
+those commands unchanged. See the SP-04 contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md).
+
 ### Command discovery (D1)
 
 `pausio_get_capabilities` now returns `protocol_version`, `tools_fingerprint`
 (compare with the client's cached tools/list), scoped `feature_flags` and a
-compact index of the 41 multi-take edit types (including `caption.emphasis.set`). Optional arguments, exactly one
+compact index of the 44 multi-take edit types (including `caption.emphasis.set`, `caption.split`, `caption.merge` and
+`style.profile.apply`; profiles, versions and override bounds under
+`multi_take.command_discovery.style_profiles`, flag `style_profiles`). Optional arguments, exactly one
 of: `command_types` (1–8 types) or `cursor` ("0", then `next_cursor`) return
 full payload descriptors with field types, required/optional, integer ms units,
 bounds, source/output/asset clock, consent requirements and a minimal example

@@ -10,6 +10,7 @@ import hashlib
 import json
 from typing import Any
 from .local_asr import ASR_MODELS, LANGUAGES
+from .caption_grouping import LIMIT_RANGES as _LIMIT_RANGES
 
 # A safe subset of existing UI commands. Never expose timeline.approve here.
 # audio.add and image.overlay.add require physical asset import/relink in Studio.
@@ -84,6 +85,7 @@ SESSION_TOOLS = [
 
 
 from .montage_access import MONTAGE_EDIT_TYPES
+from .montage_experiments import VARIABLES as EXPERIMENT_VARIABLES, VERDICTS as EXPERIMENT_VERDICTS
 from .montage_command_catalog import (CAPABILITIES_PROTOCOL, CONSENTS, REQUIREMENTS, CommandLookupError, discovery_summary,
                                       lookup as command_lookup)
 
@@ -91,6 +93,9 @@ _VARIANT = {"type": "string", "minLength": 1, "maxLength": 80}
 # Nullable object, no combinator: some chat clients drop anyOf/oneOf.
 # Plain object (omit for the default draft); the handler also accepts null.
 # Avoid type arrays/combinators that some chat clients drop or reject.
+_CAPTION_LIMITS = {"type": "object", "additionalProperties": False, "description": "Optional readability limits (defaults: max_lines 2, max_words 8, max_duration_ms 4000, min_duration_ms 700, max_chars_per_second 20; max_chars_per_line absent = font-size width estimate).",
+                   "properties": {key: {"type": "integer", "minimum": low, "maximum": high}
+                                  for key, (low, high) in _LIMIT_RANGES.items()}}
 _DRAFT = _object(history_index={"type": "integer", "minimum": 0},
                  digest={"type": "string", "pattern": "^[0-9a-f]{64}$"})
 _RENDER = {"type": "string", "enum": ["preview", "range"],
@@ -107,10 +112,12 @@ MONTAGE_TOOLS = [
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
                   commands={"type":"array", "minItems":1, "maxItems":24, "items":
                             _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}), read_only=False),
-    _tool("pausio_validate_montage_edits", "Dry-run the exact stage/apply checks and candidate builder for 1–24 commands at the current revision under a proposal or AI Director grant. Never saves, stages, renders or uses undo/director budget (20/min). Returns ok, indexed errors (index, type, code, message), projected_duration_ms, changed output ranges, word intersections from caption word timing (text consent), missing assets (presence/size, not re-hashed), caption overlaps and write_blockers. Stale revisions are rejected; unknown facts are null or marked unknown.",
-          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
-                  commands={"type":"array", "minItems":1, "maxItems":24, "items":
-                            _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})})),
+    _tool("pausio_validate_montage_edits", "Dry-run the exact stage/apply checks and candidate builder for 1–24 commands at the current revision under a proposal or AI Director grant. Never saves, stages, renders or uses undo/director budget (20/min). Returns ok, indexed errors (index, type, code, message), projected_duration_ms, changed output ranges, word intersections from caption word timing (text consent), missing assets (presence/size, not re-hashed), caption overlaps, speech_integrity (per cut edge ok/clipped/tight/unknown with evidence caption_word_timing/asr_transcript/vad/none, new-edge flag, duplicate source spans, repeated joins and word-timing coverage per take; word timing only with text consent, never text) and write_blockers. Stale revisions are rejected; unknown facts are null or marked unknown. Send exactly one of commands or recipe: a scene recipe (see pausio_get_scene_templates recipes) is expanded to existing typed commands, returned in recipe.commands with layers, geometry (text fit, safe area, caption clearance, face unknown) and issues; stage/apply those commands unchanged.",
+          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
+                     commands={"type":"array", "minItems":1, "maxItems":24, "items":
+                               _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})},
+                     recipe={"type":"object", "description":"Scene recipe request {recipe_version, layout, beat, start_ms, duration_ms, slots, motion?}"}),
+           "required": ["scope", "variant", "revision"]}),
     _tool("pausio_get_take_frame", "AI Director only: read one bounded real JPEG of an authorized take at SOURCE time, under initial frame consent. Shared source/preview rate and grant budgets.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, asset_id=_ASSET, at_ms=_TIME)),
     _tool("pausio_get_take_audio", "AI Director only: read 0.5–6 seconds of real mono WAV at SOURCE time from an authorized take, under initial audio consent. Shared source/preview rate and grant budgets.",
@@ -139,19 +146,28 @@ MONTAGE_TOOLS = [
                      start_ms={"type":"integer","minimum":0,"description":"kind range only: edited-output start."},
                      duration_ms={"type":"integer","minimum":500,"maximum":8000,"description":"kind range only."}),
            "required":["scope","variant","revision","kind"]}, read_only=False),
-    _tool("pausio_get_montage_frame", "Read one real JPEG at edited-output ms from the current FFmpeg preview, or with render range from a current range preview containing at_ms. Requires initial AI Director frame consent or legacy revision-bound consent; current rendered revision only, 12/min.",
-          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, at_ms=_TIME, render=_RENDER),
-           "required":["scope","variant","revision","at_ms"]}),
+    _tool("pausio_get_montage_frame", "Read one real JPEG at edited-output ms from the current FFmpeg preview, or with render range from a current range preview containing at_ms. Or, instead of at_ms, contact_sheet true: a bounded contact sheet (max 12 thumbnails 270x480) of the current full preview at hook, ending, longest caption, flagged readiness issues and before/after joins, each with reasons, clip/source provenance and the tape digest; each thumbnail counts as one frame read. Requires initial AI Director frame consent or legacy revision-bound consent; current rendered revision only, 12 frames/min.",
+          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, at_ms=_TIME, render=_RENDER,
+                     contact_sheet={"type": "boolean", "const": True,
+                                    "description": "Instead of at_ms/render: bounded contact sheet of the current full preview."}),
+           "required":["scope","variant","revision"]}),
     _tool("pausio_get_montage_audio", "Read one real 0.5–6s WAV from the current FFmpeg preview, or with render range from a current range preview containing the whole excerpt. Requires initial AI Director audio consent or legacy revision-bound consent; current rendered revision only, 4/min.",
           {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, start_ms=_TIME, duration_ms={"type":"integer","minimum":500,"maximum":6000}, render=_RENDER),
            "required":["scope","variant","revision","start_ms","duration_ms"]}),
     _tool("pausio_get_montage_job", "Read only the scoped montage job status and pause/face proposal if current.",
           _object(scope=_SCOPE, variant=_VARIANT)),
-    _tool("pausio_get_montage_readiness", "Read-only, revision-bound publication readiness of the authorized variant. Returns current revision, preview render status (current/stale/absent), issues with code, severity (error/warning/unknown/info), edited-output [start_ms,end_ms), measured value, evidence and suggested fix with an optional candidate command type to stage yourself. Loudness/true peak only from a current preview report, otherwise unknown; black frames and listening are never measured. Never returns caption text, never renders, approves or applies. 12/min.",
-          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME)),
-    _tool("pausio_compare_montage_drafts", "Read-only comparison of two drafts of the authorized variant's existing undo/redo history (single variant; no snapshots written, history/cursor/revision/proposal untouched). baseline and candidate are {history_index, digest} from get_montage draft_history (or a previous compare); null means the position before the active one / the active position. A digest no longer in history is rejected. Returns per side duration, clips, joins (word cuts with text consent), caption cue counts/overlaps/issue counts, readiness issue counts, loudness only from a measured report of that exact draft (its current render, or the report Studio keeps after that render was replaced; else unknown), deltas (duration, clips added/removed/changed/moved, changed ranges, joins, cues, issues, loudness) and matched source instants with both output times to fetch with existing frame tools. No text or pixels. 12/min.",
+    _tool("pausio_get_montage_readiness", "Read-only, revision-bound publication readiness of the authorized variant. Returns current revision, preview render status (current/stale/absent), issues with code, severity (error/warning/unknown/info), edited-output [start_ms,end_ms), measured value, evidence and suggested fix with an optional candidate command type to stage yourself. Caption readability: dwell, reading speed, estimated line count/word width at the configured font size on 1080x1920 (glyph-heavy text is unknown). caption_grouping lists deterministic caption.split/caption.merge candidate commands (IDs and word indexes only; splits only at verified word timing; untimed cues listed as manual) to dry-run with pausio_validate_montage_edits. Optional caption_limits overrides the readability limits for this read only. Loudness/true peak, black/frozen frames and long silences only from measurements of the current full preview (exact tape digest), otherwise unknown; layout overlaps/safe-area from typed geometry (or unknown); listening is never measured. Includes speech_integrity: per cut edge word evidence (error only for a proven cut inside a verified word; tight/duplicate/repeated join are warnings; missing word timing is unknown; word timing only with text consent) and per-take word-timing coverage. Never returns caption text, never renders, approves or applies. 12/min.",
+          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, caption_limits=_CAPTION_LIMITS),
+           "required": ["scope", "variant", "revision"]}),
+    _tool("pausio_compare_montage_drafts", "Read-only comparison of two drafts of the authorized variant's existing undo/redo history (single variant; no snapshots written, history/cursor/revision/proposal untouched). baseline and candidate are {history_index, digest} from get_montage draft_history (or a previous compare); null means the position before the active one / the active position. A digest no longer in history is rejected. Returns per side duration, clips, joins (word cuts with text consent; speech edge status counts, duplicate spans, repeated joins), caption cue counts/overlaps/issue counts, readiness issue counts, loudness only from a measured report of that exact draft (its current render, or the report Studio keeps after that render was replaced; else unknown), deltas (duration, clips added/removed/changed/moved, changed ranges, joins, cues, issues, loudness) and matched source instants with both output times to fetch with existing frame tools. No text or pixels. 12/min.",
           {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, baseline=_DRAFT, candidate=_DRAFT),
            "required": ["scope", "variant", "revision"]}),
+    _tool("pausio_record_montage_experiment", "Append one entry to the authorized variant's private local experiment log (newest 100; same grant as compare_montage_drafts, no new consent). Pausio recomputes the D4 comparison of baseline/candidate (same {history_index, digest} references; omitted = previous/active) and stores those numbers, the single tested variable, your verdict (kept, reverted or undecided; record after you undo/redo, never instead of it), unavailable evidence flags and the active draft. Never edits, undoes, renders, approves or exports; timeline, revision and history stay unchanged. Optional plain note (max 280) is stored only on the Mac and never returned (has_note). Recent entries also appear in compare results (experiment_log). 12/min.",
+          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, baseline=_DRAFT, candidate=_DRAFT,
+                     variable={"type": "string", "enum": list(EXPERIMENT_VARIABLES)},
+                     verdict={"type": "string", "enum": list(EXPERIMENT_VERDICTS)},
+                     note={"type": "string", "maxLength": 280}),
+           "required": ["scope", "variant", "revision", "variable", "verdict"]}, read_only=False),
 ]
 
 
@@ -308,7 +324,9 @@ TOOLS: list[dict[str, Any]] = [
           "simulated permission UI, code inspector, metric takeover, classic "
           "full-screen cards and optional dashboard split. "
           "Return exact fields and defaults. Apply with scene.template.* "
-          "commands through pausio_apply_command."),
+          "commands through pausio_apply_command. Also lists bounded scene "
+          "recipes (layouts x editorial beats with typed slots) that "
+          "pausio_validate_montage_edits {recipe} expands to existing commands."),
     _tool("pausio_get_project",
           "Read the current Studio project: source SHA, revision, cuts, captions, "
           "video FX, graphic/image overlays, audio mix, approval and jobs. "
@@ -404,6 +422,8 @@ FEATURE_FLAGS = {
     "dry_run_validation": {"available": True, "requires": ["studio_grant.edit"]},
     "publication_readiness": {"available": True, "requires": ["studio_grant"]},
     "draft_comparison": {"available": True, "requires": ["studio_grant.edit"]},
+    "experiment_log": {"available": True, "requires": ["studio_grant.edit"]},
+    "style_profiles": {"available": True, "requires": ["studio_grant.edit"]},
     "final_approval_export": {"available": False, "requires": ["human_in_studio"]},
 }
 
@@ -451,6 +471,11 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
                            "dashboard split via "
                            "scene.template.add/update/remove; consult "
                            "pausio_get_scene_templates for validated fields.",
+        "scene_recipes": "Read-only layout/beat recipes (speaker_only, speaker_corner_evidence, "
+                         "fullframe_evidence_then_speaker, intentional_split; hook, keyword, lower_third, "
+                         "takeaway, evidence, stat, comparison) listed by pausio_get_scene_templates and "
+                         "expanded by pausio_validate_montage_edits {recipe} into existing graphic/scene/image "
+                         "commands with a geometry report. No new command or renderer.",
         "audio": "Existing music/FX can be listed, duplicated at another output "
                  "time, mixed or muted. Small licensed/owned/generated audio "
                  "may be imported through bounded base64; large files use Studio UI.",

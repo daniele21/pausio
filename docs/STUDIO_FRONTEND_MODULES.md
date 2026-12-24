@@ -42,6 +42,13 @@ There is **no npm installation, bundler or framework dependency**.
   source take for an issue range and highlights timeline clips. It never
   edits, renders or approves. Loaded before `library.js`, which calls
   `readinessUI.draw(project,busy,key)` once per draw.
+- `library_contact_ui.js` + `library_contact_ui.css` (SP-05): collapsed
+  *Foglio provini* section under *Pronto per pubblicare?*. It posts
+  `montage-contact-sheet` for the current revision (enabled only with a current
+  full preview), shows ≤12 thumbnails with reason and edited-output time and
+  seeks `#assembly-player` on click; the sheet is dropped when the revision
+  changes. Loaded after `library_range_ui.js`, before `library.js`, which calls
+  `contactUI.draw(project,busy,key)` once per draw.
 - `library_range_ui.js` + `library_range_ui.css`: collapsed *Anteprima
   intervallo* section under *Genera anteprima*. It posts the shared `range`
   job (centre from a time field or the full-preview playhead, 2/5/8 s), plays
@@ -49,6 +56,18 @@ There is **no npm installation, bundler or framework dependency**.
   revision, unloads them with an explicit message after undo/edit and shows
   request/job errors. No timeline state or client-side renderer. Loaded before
   `library.js`, which calls `rangeUI.draw(project,job,busy,key)` once per draw.
+  SP-05: `rangeUI.focus(centerMs,durationMs,label)` is the one go-to shortcut
+  (readiness issues receive it as `openRange` for 2/5/8 s buttons; the *Vai a
+  sottotitolo o effetto* select maps captions/effects to output ms) and the
+  status shows when range loudness is approximate (`loudnorm`).
+- `library_compare_ui.js` + `library_compare_ui.css`: collapsed *Confronta
+  bozze* section under *Pronto per pubblicare?*. Reads `montage-experiments`
+  (history list + local log) and `montage-compare` (D4 JSON) for two
+  history references; keeps only the last result as view state. «Torna a
+  questa bozza» is a confirmed `command-batch` of existing
+  `history.undo`/`history.redo` commands, «Mantieni» only posts
+  `montage-experiment`. Never approves, renders or exports. Loaded before
+  `library.js`, which calls `compareUI.draw(project,busy,key)` once per draw.
 - `library_command_editor_ui.js` + `library_command_editor_ui.css`: collapsed
   "Comandi avanzati" batch editor in the montage timeline panel. Forms are
   generated from the MCP command descriptors (`command-descriptors`); the
@@ -56,3 +75,29 @@ There is **no npm installation, bundler or framework dependency**.
   and renders it with `library_validation_ui.js`; "Applica" uses the existing
   `command-batch` mutation. No second edit state, no client-side validator
   standing in for the server.
+- `library_caption_group_ui.js` + `library_caption_group_ui.css`: SP-02
+  caption grouping inside the montage caption panel. Per source cue a
+  collapsed *Dividi o unisci* (timing status, *Dividi qui* per word, split
+  instant only for untimed cues, *Unisci al successivo*) sending typed
+  `caption.split`/`caption.merge` through the shared `command` transport, and
+  a collapsed *Raggruppamento automatico* that reads `caption_grouping` from
+  `montage-readiness`, verifies with `command-dry-run` and applies with
+  `command-batch`. Proposal is ephemeral view state tied to the revision.
+  Loaded before `library_edit_ui.js`; `library.js` passes it as `groupUI`.
+- `library_style_ui.js` + `library_style_ui.css`: collapsed **Stile**
+  section above *Genera anteprima* (SP-03). One radio choice per profile from
+  `project.style_catalog`, collapsed bounded customization, **Mostra
+  modifiche** via the read-only `command-dry-run` (`style_changes`), then
+  **Applica stile** (typed `style.profile.apply`, enabled only for the exact
+  previewed draft and revision). Ephemeral draft only; undo is the shared
+  history. Loaded before `library.js`, which calls
+  `styleUI.draw(project,busy,key)` once per draw.
+
+- `library_recipe_ui.js` + `library_recipe_ui.css`: collapsed **Ricette scena**
+  inside the *Scene grafiche* panel (SP-04). Layout/momento selects and typed
+  slot fields from `project.recipe_catalog`, **Anteprima (verifica)** via the
+  read-only `command-dry-run {recipe}` (commands, issues, fallbacks, geometry
+  facts), then **Applica ricetta** sends exactly `recipe.commands` through
+  `command-batch`, enabled only for the previewed request and revision.
+  Loaded after `library_style_ui.js`; `library.js` calls
+  `recipeUI.draw(project,compositionAssets,busy)` once per draw.

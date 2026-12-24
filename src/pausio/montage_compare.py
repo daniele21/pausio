@@ -27,6 +27,7 @@ from .media_library import LibraryError
 from .project_commands import ProjectTape, multi_output_captions, multi_output_clips
 from . import montage_batch
 from . import montage_readiness as readiness
+from . import speech_integrity
 
 COMPARE_VERSION = 1
 COMPARE_PER_MINUTE = 12
@@ -36,7 +37,8 @@ MAX_MATCHED_FRAMES = 6
 RENDER_PROBE_REVISIONS = 4096  # revisions searched for a tip-time render digest
 _RENDER_KINDS = ("preview", "review")
 _CAPTION_CODES = ("caption_cut_at_join", "caption_too_short", "caption_too_long",
-                  "caption_reading_speed_high", "caption_flicker_gap", "caption_emphasis_dense")
+                  "caption_reading_speed_high", "caption_flicker_gap", "caption_emphasis_dense",
+                  "caption_too_many_lines", "caption_word_too_wide")
 _COMPOSITION_LAYERS = ("audio_clips", "image_overlays", "video_overlays")
 _SEED = b"pausio-draft-history-v1\0"
 
@@ -193,10 +195,12 @@ def _joins(clips):
             for a, b in zip(clips, clips[1:])]
 
 
-def _side(studio, lib, session, variant, current, index, tape, digest, disk, text):
+def _side(studio, lib, session, variant, current, index, tape, digest, disk, text, evidence):
     clips = multi_output_clips(tape)
     render, render_info = side_render(studio, lib, session, variant, current, index, tape, disk)
-    assessed = readiness.assess(tape, sources=readiness.source_status(lib, session, tape), render=render)
+    speech = speech_integrity.analyze(tape, evidence=evidence, text=text)
+    assessed = readiness.assess(tape, sources=readiness.source_status(lib, session, tape), render=render,
+                                speech=speech)
     codes = {}
     for issue in assessed["issues"]:
         codes[issue["code"]] = codes.get(issue["code"], 0) + 1
@@ -212,7 +216,11 @@ def _side(studio, lib, session, variant, current, index, tape, digest, disk, tex
                   "inside_words": None if words["status"] == "unknown" else len(words["intersections"]),
                   "word_check": words["status"],
                   "caption_cut_at_join": codes.get("caption_cut_at_join", 0),
-                  "clip_very_short": codes.get("clip_very_short", 0)},
+                  "clip_very_short": codes.get("clip_very_short", 0),
+                  # SP-01: same per-edge statuses as readiness (counts only).
+                  "speech_check": speech["status"], "speech_edges": speech["counts"],
+                  "duplicate_source_spans": len(speech["duplicates"]["source_spans"]),
+                  "repeated_joins": len(speech["duplicates"]["repeated_joins"])},
         "captions": {"cue_count": collisions["cue_count"], "cue_overlaps": len(collisions["cue_overlaps"]),
                      "scene_template_overlaps": len(collisions["scene_template_overlaps"]),
                      "issues": {c: codes.get(c, 0) for c in _CAPTION_CODES}},
@@ -341,8 +349,13 @@ def compare(studio, lib, session, variant, current, baseline_ref, candidate_ref,
             except LibraryError:
                 raise LibraryError("La bozza usa take fuori dall'autorizzazione corrente.") from None
     disk = _render_digests(studio, lib, session, variant, current)
-    base, b_clips = _side(studio, lib, session, variant, current, b_index, baseline, digests[b_index], disk, text)
-    cand, c_clips = _side(studio, lib, session, variant, current, c_index, candidate, digests[c_index], disk, text)
+    # Source-hash-bound evidence is independent of history position: load once.
+    evidence = speech_integrity.load_evidence(
+        lib, session, {c["source"]["sha256"] for t in (baseline, candidate) for c in t.view.clips}, text=text)
+    base, b_clips = _side(studio, lib, session, variant, current, b_index, baseline, digests[b_index], disk, text,
+                          evidence)
+    cand, c_clips = _side(studio, lib, session, variant, current, c_index, candidate, digests[c_index], disk, text,
+                          evidence)
     added_joins, removed_joins = _join_delta(_joins(b_clips), _joins(c_clips))
     b_cues, c_cues = _cue_ids(baseline), _cue_ids(candidate)
     cues_added = sorted(i for i in c_cues if c_cues[i] > b_cues.get(i, 0))
@@ -385,8 +398,15 @@ def compare(studio, lib, session, variant, current, baseline_ref, candidate_ref,
         },
         "matched_frames": _matched_frames(b_clips, c_clips, fetchable=fetchable),
         "history": history_points(current, digests),
+        # SP-06: recent private experiment entries of this variant (no notes).
+        "experiment_log": _experiments().log_summary(studio, lib, session, variant, current),
         "text_included": False, "read_only": True, "persisted": False,
     }
+
+
+def _experiments():
+    from . import montage_experiments  # imports this module
+    return montage_experiments
 
 
 # ----------------------------------------------------------------- services

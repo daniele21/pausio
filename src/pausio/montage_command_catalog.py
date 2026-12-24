@@ -17,8 +17,10 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .captions import (CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_STYLES, EMPHASIS_READABLE_MAX,
-                       MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_EMPHASIS_PER_CUE)
+from .captions import (CAPTION_BEHAVIORS, CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_STYLES, CAPTION_WEIGHTS,
+                       EMPHASIS_READABLE_MAX, MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS,
+                       MAX_EMPHASIS_PER_CUE, MIN_CAPTION_PART_MS)
+from . import style_profiles
 from .graphic_overlays import ANIMATIONS, KINDS, MAX_GRAPHICS
 from .image_overlays import MAX_IMAGE_OVERLAYS
 from .montage_access import MAX_BATCH_BYTES, MAX_BATCH_EDITS, MONTAGE_EDIT_TYPES
@@ -40,12 +42,14 @@ EXAMPLE = {
     "audio_asset": "d" * 64, "audio_clip": "d" * 32, "image_asset": "e" * 64, "image": "e" * 32,
     "video_asset": "f" * 64, "video": "f" * 32, "graphic": "4" * 32, "scene": "5" * 32,
     "effect": "6" * 32, "transition": "7" * 32, "transcript": "0" * 64,
+    "caption_2": "b" * 32, "new_caption": "a" * 32,
 }
 
 # Preconditions an example assumes. Clients read real IDs before writing.
 REQUIREMENTS = {
     "timeline_clips": "Two clips exist: clip 1… = take a… source 0–4000 ms, clip 2… = take b… source 1000–5000 ms (output 0–8000 ms).",
-    "captions": "Source captions exist for take a… with cue c… at source 500–1500 ms.",
+    "captions": "Source captions exist for take a…: cue c… \"Ciao a tutti\" at source 500–1500 ms and cue b… "
+                "\"benvenuti\" at 1600–2400 ms, both with verified word timing.",
     "audio_clip": "Audio placement d… exists (asset d…, output 1000–3000 ms).",
     "image_overlay": "Image overlay e… exists.", "video_overlay": "Video overlay f… exists.",
     "graphic_overlay": "Graphic 4… exists on clip 1….", "scene_template": "Scene 5… exists.",
@@ -130,7 +134,23 @@ _CAPTION_CONFIG = _obj(
     {"preset": {"type": "string", "enum": [*CAPTION_STYLES, "custom"]},
      **{k: _int(lo, hi, "px@1080x1920" if "size" in k else "percent") for k, (lo, hi) in CAPTION_CONFIG_RANGES.items()},
      "text_color": _HEX_COLOR, "outline_color": _HEX_COLOR, "background": _BOOL, "background_color": _HEX_COLOR},
-    {"font_family": {"type": "string", "enum": list(CAPTION_FONTS)}})
+    {"font_family": {"type": "string", "enum": list(CAPTION_FONTS)},
+     # Opt-in (preset custom only), written by style.profile.apply; absent = legacy rendering.
+     "behavior": {"type": "string", "enum": list(CAPTION_BEHAVIORS)},
+     "emphasis_color": {**_HEX_COLOR, "description": "Key-term colour (default fixed #4DE3FF)"},
+     "font_weight": {"type": "integer", "enum": list(CAPTION_WEIGHTS), "description": "Default 700"}})
+_STYLE_APPLY = _obj(
+    {"profile_id": {"type": "string", "enum": list(style_profiles.PROFILE_IDS),
+                    "x-profiles": {f"{p['profile_id']}@{p['version']}": p["tokens"]
+                                   for p in style_profiles.catalog()["profiles"]},
+                    "description": "x-profiles lists the full published tokens per profile@version"},
+     "version": {"type": "integer", "minimum": 1, "maximum": style_profiles.MAX_VERSION, "x-unit": "profile version"},
+     "overrides": {"type": "object", "properties": style_profiles.override_schema(), "required": [],
+                   "additionalProperties": False,
+                   "description": "Bounded flat group.field overrides; {} = the profile as published"}},
+    {"graphics_mapping": {"type": "integer", "enum": [1, 2], "default": style_profiles.GRAPHICS_MAPPING,
+                          "description": "Token->renderer mapping: 2 (default) also renders easing, corner radius, "
+                                         "spacing and the accent (scene accent 'profile'); 1 = SP-03 look"}})
 _EFFECT_ROW = _obj(
     {"id": _ID, "segment_id": {**_ID, "description": "clip_id the effect is anchored to"},
      "start_ms": _ms("source"), "end_ms": _ms("source"),
@@ -143,7 +163,8 @@ _SCENE_ROW = _obj(
     {"id": _ID, "template": {"type": "string", "enum": list(TEMPLATES)}, "start_ms": _ms("output"),
      "duration_ms": _ms("none", min(t.get("min_duration_ms", 2500) for t in TEMPLATES.values()),
                         max(t.get("max_duration_ms", 12000) for t in TEMPLATES.values())),
-     "accent": {"type": "string", "enum": ["mint", "orange"]},
+     "accent": {"type": "string", "enum": ["mint", "orange", "profile"],
+                "description": "profile = accent of the active style profile (graphics_mapping 2), else mint"},
      "content": {"type": "object", "description": "Exactly the template's field keys; see pausio_get_scene_templates."}})
 
 E = EXAMPLE
@@ -265,7 +286,12 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                                  "cues": {"type": "array", "minItems": 1, "maxItems": MAX_CAPTIONS,
                                                           "items": _CUE}})}}),
                               {"style": "minimal", "sources": [{"sha256": E["take_a"], "cues": [
-                                  {"id": E["caption"], "start_ms": 500, "end_ms": 1500, "text": "Ciao"}]}]},
+                                  {"id": E["caption"], "start_ms": 500, "end_ms": 1500, "text": "Ciao a tutti",
+                                   "words": [{"text": "Ciao", "start_ms": 500, "end_ms": 800},
+                                             {"text": "a", "start_ms": 850, "end_ms": 950},
+                                             {"text": "tutti", "start_ms": 1000, "end_ms": 1450}]},
+                                  {"id": E["caption_2"], "start_ms": 1600, "end_ms": 2400, "text": "benvenuti",
+                                   "words": [{"text": "benvenuti", "start_ms": 1650, "end_ms": 2300}]}]}]},
                               requires=_CLIPS, consent=("text",),
                               bounds=["cues ordered, non-overlapping, inside the take", "no { } \\ or control chars",
                                       "words (optional) must join to text exactly", f"<= {MAX_CAPTIONS} cues total"],
@@ -296,6 +322,34 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                      "the source cue text. Rendered as a fixed key colour in every preset; kinetic "
                                      "adds a pulse only on words with verified timing. Survives cuts, undo/redo and "
                                      "corrections (re-mapped; dropped for removed words)."),
+    "caption.split": _d("source", _obj({"caption_id": _ref("caption id"),
+                                        "at_word": {**_WORD_INDEX, "minimum": 1, "description":
+                                                    "0-based index of the first word of the new cue (1..words-1)"},
+                                        "new_caption_id": {**_ID, "description": "New caption ID, unique in the montage"}},
+                                       {"split_ms": {**_ms("source"), "description":
+                                           "Untimed cue: required split instant inside the cue. Timed cue: optional, "
+                                           "must lie in the silence between the two words (default: next word start)"}}),
+                        {"caption_id": E["caption"], "at_word": 1, "new_caption_id": E["new_caption"]},
+                        requires=(*_CLIPS, "captions"), consent=("text",),
+                        bounds=["1 <= at_word < number of words in the cue text",
+                                "new_caption_id unused by any cue of the montage", f"<= {MAX_CAPTIONS} cues total",
+                                f"untimed cue: start_ms + {MIN_CAPTION_PART_MS} <= split_ms <= end_ms - {MIN_CAPTION_PART_MS}"],
+                        notes="The cue keeps the words before at_word; the new cue takes the rest, right after it. "
+                              "With verified word timing both parts keep their exact word clocks and the split time "
+                              "comes from them; an untimed cue needs split_ms and both parts stay untimed (no clock is "
+                              "invented). Emphasis follows its words. pausio_get_montage_readiness caption_grouping "
+                              "proposes ready-made split/merge commands."),
+    "caption.merge": _d("source", _obj({"caption_id": _ref("caption id"),
+                                        "next_caption_id": {**_ID, "description":
+                                                            "The immediately following cue of the same take"}}),
+                        {"caption_id": E["caption"], "next_caption_id": E["caption_2"]},
+                        requires=(*_CLIPS, "captions"), consent=("text",),
+                        bounds=["next_caption_id directly follows caption_id in the same take",
+                                f"merged cue <= {MAX_CAPTION_WORDS} words and <= {MAX_CAPTION_LENGTH} characters",
+                                f"merged emphasis <= {MAX_EMPHASIS_PER_CUE} words"],
+                        notes="Joins the next cue into caption_id (start of the first, end of the second); "
+                              "next_caption_id disappears. Word timing is kept only when both cues are verified; "
+                              "otherwise the merged cue is untimed static text. Emphasis indexes are re-mapped."),
     "caption.retime": _d("source", _obj({"caption_id": _ref("caption id"), "start_ms": _ms("source"),
                                          "end_ms": _ms("source")}),
                          {"caption_id": E["caption"], "start_ms": 400, "end_ms": 1600},
@@ -308,6 +362,21 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                             requires=(*_CLIPS, "captions"), consent=("text",),
                             bounds=["a named preset must equal its defaults exactly; otherwise use preset custom"]),
     "caption.clear": _d("none", _obj({}), {}, requires=(*_CLIPS, "captions"), consent=("text",)),
+    "style.profile.apply": _d("none", _STYLE_APPLY,
+                              {"profile_id": "clean_tech", "version": 1, "overrides": {"caption.font_size": 66}},
+                              requires=_CLIPS,
+                              bounds=["profile_id/version from multi_take.style_profiles in pausio_get_capabilities",
+                                      "caption.y_pct <= 100 - safe_area.bottom_pct of the profile",
+                                      f"caption text contrast >= {style_profiles.TEXT_CONTRAST_MIN}:1 and key-term "
+                                      f"accent >= {style_profiles.ACCENT_CONTRAST_MIN}:1 against outline/box",
+                                      "fonts only from the allowlist; no paths, URLs, HTML, SVG or ASS"],
+                              notes="Stored with the server-resolved tokens (replay never depends on later built-in "
+                                    "changes). Sets caption_config to a custom config (profile type, palette, size, "
+                                    "treatment, key-term colour) and the card font/backdrop/fade timing the renderer "
+                                    "uses for every graphic; later caption.style/configure/sources.set win. Works "
+                                    "without captions or graphics (tokens apply when they are added). Validate first: "
+                                    "the dry-run report's style_changes lists every changed field. Undo restores the "
+                                    "previous style. Writes no text, so no text consent is needed."),
     "video.transform.add": _d("source", _obj({"effect": _EFFECT_ROW}), {"effect": _EFFECT_EXAMPLE}, requires=_CLIPS,
                               bounds=["inside the anchored clip's source range", "250–60000 ms",
                                       "punch: start=end scale; pulse: start 100, >= 900 ms; ratchet >= 1200 ms; sweep >= 1300 ms",
@@ -396,4 +465,5 @@ def discovery_summary() -> dict:
         "lookup": {"arguments": "command_types (1–8 types) or cursor ('0', '8', …)",
                    "page_size": DESCRIPTOR_PAGE_SIZE, "first_cursor": "0"},
         "index": command_index(),
+        "style_profiles": style_profiles.discovery(),
     }

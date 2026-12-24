@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .media_library import LibraryError
 from .project_commands import ProjectFormatError, multi_output_captions, multi_output_clips
+from . import speech_integrity
 
 MAX_BATCH_EDITS = 24
 MAX_BATCH_BYTES = 192 * 1024
@@ -187,7 +188,8 @@ def changed_ranges(base, candidate):
             else:
                 item["timebase"] = "source_anchored"  # projected by renderer; range not derived here
             layers.append(item)
-    settings = sorted(name for name in ("multi_audio", "audio_mix", "caption_style", "caption_config", "source_captions")
+    settings = sorted(name for name in ("multi_audio", "audio_mix", "caption_style", "caption_config", "source_captions",
+                                        "style_profile")
                       if getattr(base.view, name) != getattr(candidate.view, name))
     return {"timeline": timeline, "layers": layers[:MAX_REPORTED_ITEMS], "layers_truncated": len(layers) > MAX_REPORTED_ITEMS,
             "settings": settings}
@@ -263,10 +265,55 @@ def caption_collisions(tape):
             "geometry": "unknown"}
 
 
+def style_changes(base, candidate, *, duration_ms):
+    """SP-03 preview: text-free token diff of a style profile change (None = unchanged)."""
+    from .style_profiles import changes
+    if base.view.style_profile == candidate.view.style_profile:
+        return None
+    cues = multi_output_captions(candidate)
+    return changes(base.view, candidate.view, duration_ms=duration_ms, cue_count=len(cues),
+                   timed_cues=sum(1 for c in cues if c.get("words")),
+                   emphasis_counts=[len(c.get("emphasis") or ()) for c in cues])
+
+
+def plan_recipe(raw, base, assets):
+    """SP-04: expand a scene recipe request into existing typed commands (read-only)."""
+    from .scene_recipes import RecipeError, context, expand
+    try:
+        return expand(raw, context(base, assets=assets))
+    except RecipeError as exc:
+        raise LibraryError(str(exc)) from exc
+
+
+def request_commands(body, keys):
+    """``commands`` or (SP-04) a ``recipe`` request: exactly one of them."""
+    if isinstance(body, dict) and "recipe" in body and "commands" not in body:
+        return (*keys, "recipe"), None
+    return (*keys, "commands"), body.get("commands") if isinstance(body, dict) else None
+
+
+def merge_recipe(result, recipe):
+    """Attach the expansion; recipe errors join ``errors`` so ``ok`` stays one verdict."""
+    from .scene_recipes import validation_errors
+    errors = validation_errors(recipe) + list(result["errors"])
+    result.update(ok=not errors, errors=errors, recipe=recipe)
+    return result
+
+
+REPORT_KEYS = ("projected_duration_ms", "changed_ranges", "word_intersections", "missing_assets",
+               "caption_collisions", "speech_integrity", "style_changes", "recipe")
+
+
 def report(access, lib, base, candidate, *, duration):
     """Facts about a successfully built candidate; never mutates anything."""
-    return {"projected_duration_ms": duration(candidate),
+    projected = duration(candidate)
+    return {"projected_duration_ms": projected,
             "changed_ranges": changed_ranges(base, candidate),
             "word_intersections": word_intersections(base, candidate, text=access.text),
             "missing_assets": missing_assets(lib, access.session, candidate, access),
-            "caption_collisions": caption_collisions(candidate)}
+            "caption_collisions": caption_collisions(candidate),
+            # SP-01: per-edge clipped/tight/ok/unknown, duplicates and word-timing coverage.
+            "speech_integrity": speech_integrity.collect(lib, access.session, candidate, text=access.text, base=base),
+            "style_changes": style_changes(base, candidate, duration_ms=projected),
+            # SP-04: set by merge_recipe when the request was a recipe; null for plain commands.
+            "recipe": None}
