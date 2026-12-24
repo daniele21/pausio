@@ -11,8 +11,10 @@ redo tail and pending proposal are never touched. See docs/DECISIONS.md (D4).
 
 One application service for MCP and Studio. Never returns caption, graphic or
 transcript text (IDs and numbers only), never renders or reads media bytes.
-Loudness comes only from an existing measured render sidecar whose
-content-addressed digest equals an exactly reconstructed tape document.
+Loudness comes only from a measured report whose content-addressed digest
+equals an exactly reconstructed tape document: the sidecar of an existing
+render, or the bounded per-variant measurement ledger Studio keeps after that
+render was replaced. Nothing is re-measured.
 """
 from __future__ import annotations
 
@@ -97,6 +99,11 @@ def _render_digests(studio, lib, session, variant, tape):
         pattern = re.compile(kind + r"-([0-9a-f]{64})\.mp4")
         found[kind] = {m.group(1) for p in folder.glob(kind + "-*.mp4")
                        if (m := pattern.fullmatch(p.name)) and not p.is_symlink() and p.is_file()}
+        ledger = folder / "measurements"
+        if ledger.is_dir() and not ledger.is_symlink():
+            pattern = re.compile(kind + r"-([0-9a-f]{64})\.json")
+            found[kind] |= {m.group(1) for p in ledger.glob(kind + "-*.json")
+                            if (m := pattern.fullmatch(p.name)) and not p.is_symlink() and p.is_file()}
     return found
 
 
@@ -136,6 +143,11 @@ def side_render(studio, lib, session, variant, current, index, side, disk):
         status = readiness.render_status(studio, lib, session, variant, current)
         if status["status"] == "current":
             return status, {"status": "current", "kind": status["kind"], "matched_revision": current.revision}
+        for kind in _RENDER_KINDS:
+            report = studio._measured_report(lib, session, variant, current, kind)
+            if report is not None:
+                return ({"kind": kind, "status": "current", "revision": current.revision, "report": report},
+                        {"status": "measured_report", "kind": kind, "matched_revision": current.revision})
     else:
         status = {"kind": None, "status": "unknown", "revision": None, "report": None}
     for revision, kind in _probe(current, index, disk, side):
@@ -144,6 +156,11 @@ def side_render(studio, lib, session, variant, current, index, side, disk):
             report = studio._audio_report(lib, session, variant, probe, kind)
             return ({"kind": kind, "status": "current", "revision": revision, "report": report},
                     {"status": "matched_digest", "kind": kind, "matched_revision": revision})
+        # The render was replaced; its measured report is still exact for this document.
+        report = studio._measured_report(lib, session, variant, probe, kind)
+        if report is not None:
+            return ({"kind": kind, "status": "current", "revision": revision, "report": report},
+                    {"status": "measured_report", "kind": kind, "matched_revision": revision})
     return status, {"status": status["status"], "kind": status["kind"], "matched_revision": None}
 
 
