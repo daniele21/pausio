@@ -89,8 +89,10 @@ from .montage_command_catalog import (CAPABILITIES_PROTOCOL, CONSENTS, REQUIREME
 
 _VARIANT = {"type": "string", "minLength": 1, "maxLength": 80}
 # Nullable object, no combinator: some chat clients drop anyOf/oneOf.
-_DRAFT = {**_object(history_index={"type": "integer", "minimum": 0},
-                    digest={"type": "string", "pattern": "^[0-9a-f]{64}$"}), "type": ["object", "null"]}
+# Plain object (omit for the default draft); the handler also accepts null.
+# Avoid type arrays/combinators that some chat clients drop or reject.
+_DRAFT = _object(history_index={"type": "integer", "minimum": 0},
+                 digest={"type": "string", "pattern": "^[0-9a-f]{64}$"})
 MONTAGE_TOOLS = [
     _tool("pausio_get_montage", "Read the authorized variant's exact timeline, clip source SHA-256, effects, captions (text only with consent), and revision.",
           _object(scope=_SCOPE, variant=_VARIANT)),

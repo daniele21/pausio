@@ -358,7 +358,7 @@ state or is rejected (`nonexistent`/`stale`, e.g. after a new edit truncated
 the redo tail). `pausio_get_montage` returns `draft_history {cursor, length,
 omitted_older, points[≤40] {history_index, digest, position:
 past|active|redo_tail, command_type}}` and every comparison echoes it.
-`baseline: null` (or omitted) means `cursor-1`; `candidate: null` means the
+Omitting `baseline` (or `null`) means `cursor-1`; omitting `candidate` means the
 active position. Nothing is written: no snapshot, cursor, revision, redo tail,
 render, proposal or Director budget changes. `revision` must equal the current
 project revision (like every other montage tool).

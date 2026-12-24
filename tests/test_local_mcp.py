@@ -366,7 +366,7 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertSetEqual(set(compare["required"]), {"scope", "variant", "revision"})
         self.assertSetEqual(set(compare["properties"]), {"scope", "variant", "revision", "baseline", "candidate"})
         self.assertFalse(compare["additionalProperties"])
-        self.assertEqual(compare["properties"]["baseline"]["type"], ["object", "null"])
+        self.assertEqual(compare["properties"]["baseline"]["type"], "object")  # portable: omit for default
         self.assertNotIn("anyOf", json.dumps(compare))
         self.assertTrue(next(t for t in TOOLS if t["name"] == "pausio_compare_montage_drafts")["annotations"]["readOnlyHint"])
         readiness = schemas["pausio_get_montage_readiness"]
