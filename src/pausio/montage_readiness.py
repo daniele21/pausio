@@ -21,7 +21,7 @@ from . import composition_assets
 from . import montage_layout
 from . import montage_signal_qc as signal_qc
 from .media_library import LibraryError
-from .captions import EMPHASIS_READABLE_MAX, emphasis_density
+from .captions import EMPHASIS_READABLE_MAX, WORD_FOCUS_MAX_CONSECUTIVE, cue_render_mode, emphasis_density
 from . import caption_grouping
 from .caption_grouping import DEFAULT_LIMITS, line_layout
 from .project_commands import multi_output_captions, multi_output_clips
@@ -61,6 +61,8 @@ ISSUE_CODES = frozenset({
     "caption_cut_at_join", "caption_too_short", "caption_too_long", "caption_reading_speed_high",
     "caption_flicker_gap", "caption_font_outside_trial", "captions_absent", "caption_source_orphaned",
     "caption_emphasis_dense", "caption_too_many_lines", "caption_word_too_wide", "caption_width_unknown",
+    # W2-A per-cue caption modes.
+    "caption_word_focus_untimed", "caption_word_focus_overuse",
     "render_absent", "render_stale", "loudness_unmeasured", "loudness_off_target",
     "true_peak_over_ceiling", "black_frames_not_measured", "listening_not_performed",
     "final_approval_pending",
@@ -246,12 +248,15 @@ def assess(tape, *, sources, render, job=None, speech=None, limits=None):
             add(_issue("voice_muted", "warning", start=0, end=duration,
                        suggestion="The voice bus is muted in the mixer.", command="audio.mixer.configure"))
         _captions(tape, clips, duration, has_voice, add, limits)
+        caption_modes = _caption_modes(tape, add)
         if speech is not None:
             _speech(speech, clips, duration, add)
 
     _render(tape, render, job, duration, bool(clips), add)
 
     signal_summary, layout_summary = None, None
+    if not clips:
+        caption_modes = None
     if clips:
         signal = render.get("signal") if render["status"] == "current" else None
         if signal is not None:
@@ -288,6 +293,7 @@ def assess(tape, *, sources, render, job=None, speech=None, limits=None):
     measurements["silence"] = signal_summary["silence"] if signal_summary else dict(unknown)
     measurements["signal_thresholds"] = dict(signal_qc.THRESHOLDS)
     measurements["layout"] = layout_summary
+    measurements["caption_modes"] = caption_modes
     return {
         "schema_version": READINESS_VERSION, "revision": tape.revision, "timebase": "edited_output",
         "duration_ms": duration, "approved": tape.view.approved,
@@ -406,6 +412,52 @@ def _captions(tape, clips, duration, has_voice, add, limits):
                              "font_size_px": config.get("font_size")},
                    suggestion="Line width cannot be estimated for these glyphs. Check the captions on a preview "
                               "frame at phone size.", tool="pausio_get_montage_frame"))
+
+
+def _caption_modes(tape, add):
+    """W2-A per-cue caption modes: fallback and overuse warnings, text-free counts.
+
+    ``requested`` is the cue's own mode or the configured behaviour's label;
+    ``rendered`` is what ``captions.ass_document`` draws (word_focus without
+    verified word clocks renders semantic). Returns None without captions.
+    """
+    cues = [c for c in multi_output_captions(tape) if c["end_ms"] - c["start_ms"] >= 80]
+    if not cues:
+        return None
+    config = tape.view.caption_config or {"preset": tape.view.caption_style}
+    requested, rendered, explicit, fallbacks, run = {}, {}, 0, 0, []
+
+    def flush():
+        if len(run) > WORD_FOCUS_MAX_CONSECUTIVE:
+            add(_issue("caption_word_focus_overuse", "warning", start=run[0]["start_ms"], end=run[-1]["end_ms"],
+                       measured={"consecutive_cues": len(run), "threshold": WORD_FOCUS_MAX_CONSECUTIVE,
+                                 "caption_ids": [c["id"] for c in run[:10]]},
+                       suggestion="Word-by-word focus on many consecutive captions tires the eye and loses its "
+                                  "punch. Keep it for key passages: set the others to semantic (key terms only).",
+                       command="caption.mode.set", target={"caption_ids": [c["id"] for c in run[:10]]}))
+        run.clear()
+
+    for cue in cues:
+        mode = cue_render_mode(cue, config)
+        requested[mode["requested"]] = requested.get(mode["requested"], 0) + 1
+        rendered[mode["rendered"]] = rendered.get(mode["rendered"], 0) + 1
+        explicit += mode["explicit"]
+        fallbacks += mode["fallback"]
+        if mode["fallback"]:
+            add(_issue("caption_word_focus_untimed", "warning", start=cue["start_ms"], end=cue["end_ms"],
+                       measured={"caption_id": cue["id"], "requested": "word_focus", "rendered": mode["rendered"],
+                                 "explicit": mode["explicit"]},
+                       suggestion="Word focus needs verified word timing; this caption has none and renders with "
+                                  "key terms only. Regenerate captions from the transcript or choose semantic.",
+                       command="caption.mode.set", target={"caption_ids": [cue["id"]]}))
+        if mode["rendered"] == "word_focus":
+            run.append(cue)
+        else:
+            flush()
+    flush()
+    return {"cues": len(cues), "explicit": explicit, "requested": dict(sorted(requested.items())),
+            "rendered": dict(sorted(rendered.items())), "word_focus_fallbacks": fallbacks,
+            "max_consecutive_word_focus": WORD_FOCUS_MAX_CONSECUTIVE}
 
 
 def _edge_range(clips, row, duration):

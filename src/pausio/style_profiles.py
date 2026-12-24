@@ -20,7 +20,7 @@ import copy
 import re
 from typing import Any
 
-from pausio.captions import CAPTION_BEHAVIORS, CAPTION_FONTS, CAPTION_WEIGHTS
+from pausio.captions import CAPTION_BEHAVIORS, CAPTION_FONTS, CAPTION_SHADOW_RANGE, CAPTION_WEIGHTS
 
 FORMAT = "pausio.style_profile"
 SCHEMA_VERSION = 1
@@ -52,12 +52,19 @@ FIELDS: dict[str, dict[str, Any]] = {
     # Hints only: same units as audio.master.configure; never applied implicitly.
     "audio": {"target_lufs": (-18, -12), "true_peak_tenths": (-30, -10)},
 }
+# W2-A opt-in token fields: absent from every stored v1 resolved token set, so
+# those replay unchanged; present only when a profile or override sets them.
+OPTIONAL_FIELDS: dict[str, dict[str, Any]] = {
+    "caption": {"shadow_size": CAPTION_SHADOW_RANGE},
+}
 # Bounded, flat ``group.field`` overrides a creator or agent may send.
 OVERRIDABLE = (
     *(f"palette.{k}" for k in PALETTE_KEYS),
     "type.primary_family", "type.primary_weight", "type.secondary_family", "type.secondary_weight",
     "caption.behavior", "caption.treatment", "caption.font_size", "caption.y_pct",
     "graphics.anchor", "motion.duration_ms", "density.max_graphics_per_minute",
+    # W2-A: thin outline + discreet shadow (outline >= 1 only with a shadow).
+    "caption.outline_size", "caption.shadow_size",
 )
 MAX_OVERRIDES = len(OVERRIDABLE)
 # Graphic anchor -> (x_pct, y_pct) defaults for new cards (graphic y range 8-62).
@@ -125,6 +132,16 @@ BUILTINS: dict[tuple[str, int], dict[str, Any]] = {
     },
 }
 PROFILE_IDS = tuple(sorted({ident for ident, _ in BUILTINS}))
+# W2-A placement/typography presets: named bundles of ordinary bounded
+# overrides (applied through ``style.profile.apply``, stored like any manual
+# override, so replay never depends on this table). "social_safe": caption
+# band at 63 % (60-66 % target), 68 px (66-72 px), semibold 600 (600-700),
+# thin 2 px outline + discreet 2 px shadow. Pair with caption_limits preset
+# "social_safe" (3-6 word blocks) and per-cue modes (semantic by default).
+PLACEMENT_PRESETS: dict[str, dict[str, Any]] = {
+    "social_safe": {"caption.y_pct": 63, "caption.font_size": 68, "type.primary_weight": 600,
+                    "caption.outline_size": 2, "caption.shadow_size": 2},
+}
 MAX_VERSION = max(version for _, version in BUILTINS)
 # Token -> renderer mapping used for NEW applications (1 = SP-03, 2 = SP-04).
 GRAPHICS_MAPPING = 2
@@ -180,12 +197,18 @@ def validate_tokens(raw: Any) -> dict:
     out: dict[str, dict] = {}
     for group, fields in FIELDS.items():
         values = raw[group]
-        if not isinstance(values, dict) or set(values) != set(fields):
+        optional = OPTIONAL_FIELDS.get(group, {})
+        if not isinstance(values, dict) or not set(fields) <= set(values) <= set(fields) | set(optional):
             raise StyleProfileError(f"Profilo di stile: gruppo {group} incompleto o con campi sconosciuti.")
         out[group] = {key: _value(kind, values[key], f"{group}.{key}") for key, kind in fields.items()}
+        out[group].update({key: _value(kind, values[key], f"{group}.{key}")
+                           for key, kind in optional.items() if key in values})
     caption, palette, safe = out["caption"], out["palette"], out["safe_area"]
-    if caption["treatment"] == "outline" and caption["outline_size"] < 2:
-        raise StyleProfileError("caption.outline_size: il contorno deve essere almeno 2 px per restare leggibile.")
+    # A thin 1 px outline stays legible only together with a drop shadow (W2-A).
+    minimum_outline = 1 if caption.get("shadow_size", 0) >= 1 else 2
+    if caption["treatment"] == "outline" and caption["outline_size"] < minimum_outline:
+        raise StyleProfileError("caption.outline_size: il contorno deve essere almeno 2 px (1 px solo con "
+                                "un'ombra) per restare leggibile.")
     if caption["y_pct"] > 100 - safe["bottom_pct"]:
         raise StyleProfileError("caption.y_pct: i sottotitoli uscirebbero dall'area sicura inferiore.")
     if ANCHOR_POSITIONS[out["graphics"]["anchor"]][1] < safe["top_pct"]:
@@ -206,7 +229,7 @@ def validate_overrides(raw: Any) -> dict:
         if not isinstance(key, str) or key not in OVERRIDABLE:
             raise StyleProfileError("Personalizzazione non consentita per questo profilo.")
         group, field = key.split(".")
-        out[key] = _value(FIELDS[group][field], raw[key], key)
+        out[key] = _value({**FIELDS[group], **OPTIONAL_FIELDS.get(group, {})}[field], raw[key], key)
     return out
 
 
@@ -291,6 +314,8 @@ def caption_config(resolved: dict) -> dict:
               "background": caption["treatment"] == "box", "background_color": palette["background"],
               "behavior": caption["behavior"], "emphasis_color": palette["accent"],
               "font_weight": kind["primary_weight"]}
+    if "shadow_size" in caption:  # W2-A opt-in; v1 tokens never carry it
+        config["shadow_size"] = caption["shadow_size"]
     return config
 
 
@@ -350,7 +375,7 @@ def override_schema() -> dict:
     out = {}
     for key in OVERRIDABLE:
         group, field = key.split(".")
-        prop = _bounds(FIELDS[group][field])
+        prop = _bounds({**FIELDS[group], **OPTIONAL_FIELDS.get(group, {})}[field])
         if prop["type"] == "integer" and "minimum" in prop:
             prop["x-unit"] = ("ms" if field.endswith("_ms") else "px@1080x1920" if field.endswith(("_size", "_px"))
                               else "percent" if field.endswith("_pct") else "per minute")
@@ -370,9 +395,10 @@ def catalog() -> dict:
                      for (ident, version), entry in sorted(BUILTINS.items())],
         "overridable": override_schema(),
         "contrast": {"text_min": TEXT_CONTRAST_MIN, "accent_min": ACCENT_CONTRAST_MIN},
+        "placement_presets": copy.deepcopy(PLACEMENT_PRESETS),
         "fonts": "Allowlisted families resolved by libass from fonts installed on this Mac; the nearest "
                  "installed weight is used. No font files, paths or downloads.",
-        "applies": "caption_config (custom, with behavior/emphasis_color/font_weight), graphic card type/backdrop/"
+        "applies": "caption_config (custom, with behavior/emphasis_color/font_weight and, when set, shadow_size), graphic card type/backdrop/"
                    "fade timing in the ASS renderer, defaults for new cards. graphics_mapping 2 (default for new "
                    "applications) also renders easing, corner radius, spacing and the palette accent of scene "
                    "templates with accent 'profile'. Audio and density are hints only.",
@@ -390,6 +416,7 @@ def discovery() -> dict:
                          for (ident, version), entry in sorted(BUILTINS.items())],
             "overridable": {k: compact(v) for k, v in override_schema().items()},
             "contrast_min": {"text": TEXT_CONTRAST_MIN, "accent": ACCENT_CONTRAST_MIN},
+            "placement_presets": copy.deepcopy(PLACEMENT_PRESETS),
             "preview": "pausio_validate_montage_edits report.style_changes (before/after per field, fallbacks, density)",
             "tokens": "pausio_get_capabilities command_types=['style.profile.apply'] -> payload.properties."
                       "profile_id.x-profiles"}

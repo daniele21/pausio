@@ -1,6 +1,6 @@
 'use strict';
 /* Multi-take pause proposals and source-anchored captions. Server is authoritative. */
-function createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,play,groupUI}) {
+function createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,play,groupUI,modeUI}) {
   const $ = id => document.getElementById(id);
   let project, currentJob, takes = [], busy = false, dismissed = '', key = '', selections = new Map();
   const inputs = ['montage-caption-font','montage-caption-size','montage-caption-x','montage-caption-y'];
@@ -167,6 +167,8 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
         const actions=element('div','library-inline');actions.append(button('Salva testo',()=>{if(value.value.trim())command('caption.correct',{caption_id:cue.id,text:value.value,keep_word_timing:true});},busy),button('Salva timing',()=>{if(start.checkValidity()&&end.checkValidity())command('caption.retime',{caption_id:cue.id,start_ms:Math.round(Number(start.value)*1000),end_ms:Math.round(Number(end.value)*1000)});else report('Timing non valido.',true);},busy),button('Vai al punto',()=>play(take.asset_id,cue.start_ms),busy));row.append(actions);row.append(keyTerms(cue));
         // SP-02 grouping (focused module): split at a word / merge with next cue.
         if(groupUI)row.append(groupUI.controls(cue,entry.cues[index+1]||null,busy));
+        // W2-A per-cue caption mode (focused module, collapsed).
+        if(modeUI)row.append(modeUI.control(cue,busy));
         group.append(row);
       });
       cues.append(group);

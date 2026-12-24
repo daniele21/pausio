@@ -23,7 +23,7 @@ function createLibraryCompareUI({element,button,post,scope,time,play,perform,rep
   const CODES={timeline_empty:'timeline vuota',source_missing:'take mancante',source_file_missing:'originale mancante',
     source_metadata_mismatch:'take diverso',composition_asset_mismatch:'asset diverso',clip_very_short:'clip molto brevi',
     audio_absent:'nessun audio',voice_muted:'voce silenziata',caption_cut_at_join:'sottotitoli tagliati',caption_too_short:'sottotitoli brevi',
-    caption_too_long:'sottotitoli lunghi',caption_reading_speed_high:'lettura veloce',caption_emphasis_dense:'troppe parole chiave',
+    caption_too_long:'sottotitoli lunghi',caption_reading_speed_high:'lettura veloce',caption_emphasis_dense:'troppe parole chiave',caption_word_focus_untimed:'parola per parola senza tempi',caption_word_focus_overuse:'troppa parola per parola',
     caption_flicker_gap:'pause minime fra sottotitoli',caption_font_outside_trial:'dimensione sottotitoli',captions_absent:'nessun sottotitolo',
     caption_source_orphaned:'sottotitoli orfani',render_absent:'nessuna anteprima',render_stale:'anteprima superata',
     loudness_unmeasured:'loudness non misurata',loudness_off_target:'loudness fuori target',true_peak_over_ceiling:'picco oltre il massimo',

@@ -16,7 +16,7 @@ from typing import Any
 from pausio.captions import (
     remap_captions, correct_caption, validate_emphasis, split_caption, merge_captions,
     CAPTION_STYLES, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_CAPTION_LENGTH,
-    default_caption_config, validate_caption_config
+    default_caption_config, validate_caption_config, CAPTION_MODES, CAPTION_MODE_INHERIT, MAX_MODE_IDS
 )
 from pausio.domain import EditPlan, Interval
 from pausio.visual_transitions import compile_dips, MAX_TRANSITIONS
@@ -37,7 +37,7 @@ MAX_MULTI_DURATION_MS = 600_000
 MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve",
                          "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
                          "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
-                         "style.profile.apply",
+                         "caption.mode.set", "style.profile.apply",
                          "video.transform.add", "video.transform.update", "video.transform.remove",
                          "video.transition.add", "video.transition.update", "video.transition.remove",
                          "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove", "video.overlay.add", "video.overlay.update", "video.overlay.remove"})
@@ -198,7 +198,7 @@ def _captions(raw: Any, duration_ms: int, *, allow_emphasis: bool = True) -> lis
     for row in raw:
         if not isinstance(row, dict) or not (
             {"id", "start_ms", "end_ms", "text"} <= set(row)
-            <= {"id", "start_ms", "end_ms", "text", "words", "emphasis"}
+            <= {"id", "start_ms", "end_ms", "text", "words", "emphasis", "mode"}
         ):
             raise ProjectFormatError("caption: campi non validi.")
         cue = row
@@ -242,6 +242,13 @@ def _captions(raw: Any, duration_ms: int, *, allow_emphasis: bool = True) -> lis
             if not emphasis or emphasis != cue["emphasis"]:
                 raise ProjectFormatError("Enfasi: indici ordinati e non vuoti.")
             caption["emphasis"] = emphasis
+        if "mode" in cue:
+            # W2-A per-cue caption mode (v11 only); absent = configured behaviour.
+            if not allow_emphasis:
+                raise ProjectFormatError("caption: modalità disponibile solo nei montaggi v11.")
+            if not isinstance(cue["mode"], str) or cue["mode"] not in CAPTION_MODES:
+                raise ProjectFormatError("caption.mode: usa static, semantic o word_focus.")
+            caption["mode"] = cue["mode"]
         result.append(caption)
     return result
 
@@ -287,6 +294,38 @@ def _group_captions(kind: str, payload: Any, source_captions: dict, sources: dic
     except ValueError as exc:
         raise ProjectFormatError(str(exc)) from exc
     return {**source_captions, sha: _captions(updated, sources[sha]["duration_ms"])}
+
+
+def _set_caption_mode(payload: Any, source_captions: dict, sources: dict) -> dict:
+    """v11 ``caption.mode.set {caption_ids, mode}`` (W2-A, docs/DECISIONS.md).
+
+    Sets the per-cue caption mode of 1..MAX_MODE_IDS distinct existing cues
+    (any active source). ``inherit`` removes the field so the cue follows the
+    configured behaviour again. Atomic: an unknown id rejects the whole edit.
+    """
+    _object(payload, {"caption_ids", "mode"}, "caption.mode.set")
+    ids, mode = payload["caption_ids"], payload["mode"]
+    if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_MODE_IDS or len(set(map(str, ids))) != len(ids):
+        raise ProjectFormatError(f"caption.mode.set: da 1 a {MAX_MODE_IDS} ID sottotitolo distinti.")
+    wanted = {_id(ident, "caption_ids") for ident in ids}
+    if not isinstance(mode, str) or mode not in (*CAPTION_MODES, CAPTION_MODE_INHERIT):
+        raise ProjectFormatError("caption.mode.set: modalità static, semantic, word_focus o inherit.")
+    result, found = dict(source_captions), set()
+    for sha, cues in source_captions.items():
+        if not any(c["id"] in wanted for c in cues):
+            continue
+        updated = []
+        for cue in cues:
+            if cue["id"] in wanted:
+                found.add(cue["id"])
+                cue = {k: v for k, v in cue.items() if k != "mode"}
+                if mode != CAPTION_MODE_INHERIT:
+                    cue["mode"] = mode
+            updated.append(cue)
+        result[sha] = _captions(updated, sources[sha]["duration_ms"])
+    if found != wanted:
+        raise ProjectFormatError("Sottotitolo non trovato.")
+    return result
 
 
 def default_multi_audio() -> dict:
@@ -781,6 +820,8 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                             cue["emphasis"] = emphasis
                     updated.append(cue)
                 source_captions[sha] = _captions(updated, sources[sha]["duration_ms"])
+            elif kind == "caption.mode.set":
+                source_captions = _set_caption_mode(payload, source_captions, sources)
             elif kind in {"caption.split", "caption.merge"}:
                 source_captions = _group_captions(kind, payload, source_captions, sources)
             elif kind == "caption.clear":

@@ -56,7 +56,25 @@ _COLOR_RE = re.compile(r"^#[0-9A-F]{6}$")
 # fixed key-term colour, bold (700) caption weight.
 CAPTION_BEHAVIORS = ("static", "kinetic", "word_focus")
 CAPTION_WEIGHTS = (400, 500, 600, 700, 800)
-CAPTION_OPTIONAL_FIELDS = frozenset({"behavior", "emphasis_color", "font_weight"})
+# W2-A: ``shadow_size`` (opt-in, custom only) sets the ASS drop shadow depth;
+# when present a non-boxed caption gets a discreet half-transparent shadow.
+# Absent = legacy fixed 1 px shadow at the background colour (alpha 0x30).
+CAPTION_SHADOW_RANGE = (0, 4)
+CAPTION_OPTIONAL_FIELDS = frozenset({"behavior", "emphasis_color", "font_weight", "shadow_size"})
+_DISCREET_SHADOW_ALPHA = "80"
+
+# W2-A per-cue caption mode (v11 ``caption.mode.set``). Stored on a source cue
+# as ``mode``; absent = the cue follows the configured behaviour exactly as
+# before (replay-compatible, byte-identical ASS).
+#   static      uniform text: no key-term colour, no animation ("no highlight")
+#   semantic    key-term colour from ``emphasis`` only, static timing
+#   word_focus  current word highlighted ONLY from verified word clocks; a cue
+#               without them renders exactly like ``semantic`` (never guessed)
+CAPTION_MODES = ("static", "semantic", "word_focus")
+CAPTION_MODE_INHERIT = "inherit"
+MAX_MODE_IDS = 100
+# Readiness: more consecutive rendered word-focus cues than this is overuse.
+WORD_FOCUS_MAX_CONSECUTIVE = 3
 
 
 def validate_caption_config(raw: object) -> dict[str, Any]:
@@ -77,6 +95,9 @@ def validate_caption_config(raw: object) -> dict[str, Any]:
         raise ValueError("emphasis_color: usa un colore esadecimale #RRGGBB.")
     if "font_weight" in raw and (type(raw["font_weight"]) is not int or raw["font_weight"] not in CAPTION_WEIGHTS):
         raise ValueError("font_weight: usa 400, 500, 600, 700 o 800.")
+    low, high = CAPTION_SHADOW_RANGE
+    if "shadow_size" in raw and (type(raw["shadow_size"]) is not int or not low <= raw["shadow_size"] <= high):
+        raise ValueError(f"shadow_size: inserisci un intero tra {low} e {high}.")
     config = {"font_family": DEFAULT_CAPTION_FONT, **raw}
     preset = config["preset"]
     if not isinstance(preset, str) or preset not in (*CAPTION_STYLES, "custom"):
@@ -387,6 +408,8 @@ def remap_captions(
                 emphasis = list(cue.get("emphasis") or ())
             if emphasis:
                 mapped["emphasis"] = emphasis
+            if "mode" in cue:
+                mapped["mode"] = cue["mode"]
             output.append(mapped)
         offset += segment.end_ms - segment.start_ms
     return output
@@ -451,6 +474,73 @@ def _verified_token_clocks(cue: dict, start: int, end: int) -> list[tuple[int, i
     return clocks
 
 
+def _cue_mode(cue: dict) -> str | None:
+    """Stored per-cue mode the renderer trusts; malformed values = inherit."""
+    mode = cue.get("mode")
+    return mode if isinstance(mode, str) and mode in CAPTION_MODES else None
+
+
+def _config_behavior(config: dict | None) -> str:
+    config = config or {}
+    return config.get("behavior", config.get("preset", "social"))
+
+
+def cue_render_mode(cue: dict, config: dict | None) -> dict[str, Any]:
+    """How ``ass_document`` renders one OUTPUT cue (text-free, for readiness/UI).
+
+    ``requested`` is the cue's own mode or, when absent, the label of the
+    configured behaviour (static -> semantic, kinetic, word_focus).
+    ``rendered`` is what actually draws: a requested ``word_focus`` without
+    verified word clocks renders ``semantic`` (``fallback`` True).
+    """
+    explicit = _cue_mode(cue)
+    behavior = _config_behavior(config)
+    requested = explicit or ("word_focus" if behavior == "word_focus" else
+                             "kinetic" if behavior == "kinetic" else "semantic")
+    rendered = requested
+    if requested == "word_focus" and not _verified_token_clocks(cue, cue["start_ms"], cue["end_ms"]):
+        rendered = "semantic"
+    return {"requested": requested, "rendered": rendered, "explicit": explicit is not None,
+            "fallback": rendered != requested}
+
+
+CAPTION_LINE_HEIGHT = 1.25
+CAPTION_MARGIN_X = 105  # Style MarginL/MarginR below
+
+
+def caption_box(source: Any, *, lines: int = 2) -> dict[str, Any]:
+    """Caption band geometry on the 1080x1920 libass canvas (W2-A).
+
+    ``source`` is a caption config dict or a ``ProjectTape`` (its current
+    caption config, preset defaults when unset). Returns the rectangle the
+    centred (\\an5) caption block can occupy with ``lines`` lines (1-3):
+    full wrap width between the ASS margins, ``lines`` x font size x 1.25
+    line height, plus outline on every side and the drop shadow offset on the
+    right/bottom. It is a deterministic *estimate* of the band, not a glyph
+    measurement; per-cue extents live in ``montage_layout``. Callers (platform
+    safe areas, face clearance) should treat it as the caption's reserved zone.
+    """
+    if isinstance(source, dict):
+        config = source
+    else:
+        view = source.view
+        config = view.caption_config or default_caption_config(view.caption_style)
+    config = validate_caption_config(config)
+    if type(lines) is not int or not 1 <= lines <= 3:
+        raise ValueError("caption_box: lines tra 1 e 3.")
+    cx, cy = config["x_pct"] * 1080 / 100, config["y_pct"] * 1920 / 100
+    outline, shadow = config["outline_size"], config.get("shadow_size", 1)
+    half_w = (1080 - 2 * CAPTION_MARGIN_X) / 2
+    half_h = lines * config["font_size"] * CAPTION_LINE_HEIGHT / 2
+    x0, y0 = cx - half_w - outline, cy - half_h - outline
+    x1, y1 = cx + half_w + outline + shadow, cy + half_h + outline + shadow
+    rect = [max(0, int(x0)), max(0, int(y0)), min(1080, -int(-x1 // 1)), min(1920, -int(-y1 // 1))]
+    return {"rect": rect, "x": rect[0], "y": rect[1], "width": rect[2] - rect[0], "height": rect[3] - rect[1],
+            "anchor": {"x": round(cx), "y": round(cy), "align": "an5"}, "lines": lines,
+            "font_size": config["font_size"], "outline_size": outline, "shadow_size": shadow,
+            "canvas": [1080, 1920], "unit": "px@1080x1920", "geometry": "estimated_band"}
+
+
 def ass_document(
     cues: list[dict], *, style: str = "social",
     settings: dict[str, Any] | None = None
@@ -472,6 +562,9 @@ def ass_document(
     behavior = config.get("behavior", config["preset"])
     weight = config.get("font_weight", 700)
     bold = "-1" if weight == 700 else "0" if weight == 400 else str(weight)
+    shadow = config.get("shadow_size", 1)
+    if "shadow_size" in config and not config["background"]:
+        background = _ass_color(config["background_color"], alpha=_DISCREET_SHADOW_ALPHA)
     header = (
         "[Script Info]\nScriptType: v4.00+\n"
         "PlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\n"
@@ -483,7 +576,7 @@ def ass_document(
         "MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Caption,{font_family},{font_size},{foreground},{foreground},"
         f"{stroke},{background},{bold},0,0,0,100,100,0,0,"
-        f"{border_style},{outline},1,5,105,105,0,1\n"
+        f"{border_style},{outline},{shadow},5,105,105,0,1\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, "
         "MarginV, Effect, Text\n"
@@ -523,12 +616,15 @@ def ass_document(
         if not value:
             continue
         tokens = [_ass_text(token) for token in caption_tokens(cue["text"])]
-        emphasis = _render_emphasis(cue, len(tokens))
+        # Per-cue mode (W2-A): absent keeps the configured behaviour exactly.
+        mode = _cue_mode(cue)
+        cue_behavior = behavior if mode is None else "word_focus" if mode == "word_focus" else "static"
+        emphasis = set() if mode == "static" else _render_emphasis(cue, len(tokens))
         timed = _verified_token_clocks(cue, start, end)
         # This is a phrase entrance, not synthesized per-word alignment.
         # Source times remain authoritative and ASS tags are allowlisted.
         up = down = 0
-        if behavior == "kinetic":
+        if cue_behavior == "kinetic":
             up = min(180, max(50, (end - start) // 3))
             down = min(110, max(30, (end - start) // 5))
             motion = (f"\\fscx86\\fscy86\\fad({up},{down})"
@@ -542,12 +638,12 @@ def ass_document(
             f"Caption,,0,0,0,,{{\\an5\\pos({x},{y}){motion}}}{base}\n"
         )
         overlays = []
-        if behavior == "word_focus":
+        if cue_behavior == "word_focus":
             # Highlight only timed, verified words. Full-phrase base text
             # remains stable in gaps; overlays use a fixed local ASS
             # template and exact word starts/ends, never estimated timing.
             overlays = [(a, b, line(tokens, emphasis, active=token)) for token, a, b in timed]
-        elif behavior == "kinetic":
+        elif cue_behavior == "kinetic":
             # Animated emphasis pulse only for an emphasized token with a
             # verified clock, after the phrase entrance and before its fade.
             overlays = [(max(a, start + up), min(b, end - down), line(tokens, emphasis, pop=token))
@@ -609,6 +705,8 @@ def split_caption(cue: dict, at_word: int, new_id: str, split_ms: int | None = N
         head["emphasis"] = [i for i in emphasis if i < at_word]
     if any(i >= at_word for i in emphasis):
         tail["emphasis"] = [i - at_word for i in emphasis if i >= at_word]
+    if "mode" in cue:  # both parts keep the cue's caption mode
+        head["mode"] = tail["mode"] = cue["mode"]
     return head, tail
 
 
@@ -622,6 +720,9 @@ def merge_captions(first: dict, second: dict) -> dict:
     MAX_EMPHASIS_PER_CUE, is rejected.
     """
     left, right = caption_tokens(first["text"]), caption_tokens(second["text"])
+    if first.get("mode") != second.get("mode"):
+        # Never silently pick one of two creative choices (W2-A).
+        raise ValueError("Unione: i due sottotitoli hanno modalità diverse; imposta prima la stessa modalità.")
     if len(left) + len(right) > MAX_CAPTION_WORDS:
         raise ValueError(f"Unione: massimo {MAX_CAPTION_WORDS} parole per sottotitolo leggibile.")
     emphasis = list(first.get("emphasis") or ()) + [i + len(left) for i in second.get("emphasis") or ()]
@@ -640,4 +741,6 @@ def merge_captions(first: dict, second: dict) -> dict:
             merged["words"] = words
     if emphasis:
         merged["emphasis"] = emphasis
+    if "mode" in first:
+        merged["mode"] = first["mode"]
     return merged

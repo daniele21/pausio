@@ -25,6 +25,8 @@ function createLibraryReadinessUI({element,button,post,scope,time,play,openRange
     caption_too_long:['Sottotitolo troppo lungo','Supera le due righe di Pausio: accorcialo o dividilo.'],
     caption_reading_speed_high:['Lettura troppo veloce','Accorcia il testo o allunga la frase.'],
     caption_emphasis_dense:['Troppe parole chiave','Evidenzia una o due parole per frase: se tutto è in risalto, niente lo è.'],
+    caption_word_focus_untimed:['Parola per parola senza tempi','Questa frase non ha tempi parola verificati: mostra solo le parole chiave. Rigenera i sottotitoli o scegli «Parole chiave».'],
+    caption_word_focus_overuse:['Troppa evidenza parola per parola','Molte frasi di fila con la parola per parola stancano: tienila per i passaggi chiave, usa «Parole chiave» per le altre.'],
     caption_too_many_lines:['Troppe righe','A questa dimensione il sottotitolo supera le righe previste: dividilo a una pausa o accorcialo.'],
     caption_word_too_wide:['Parola troppo larga','Una parola supera la larghezza sicura e non può andare a capo: riduci il font o riscrivila.'],
     caption_width_unknown:['Larghezza non stimabile','Emoji o caratteri speciali: controlla i sottotitoli su un fotogramma dell’anteprima.'],

@@ -128,7 +128,7 @@ class ProfileValidation(unittest.TestCase):
     def test_overrides_are_flat_allowlisted_and_bounded(self):
         resolved = sp.resolve("editorial_explainer", 1, {"caption.font_size": 60, "palette.accent": "#4DE3FF"})
         self.assertEqual((resolved["caption"]["font_size"], resolved["palette"]["accent"]), (60, "#4DE3FF"))
-        for overrides in ({"caption.outline_size": 4}, {"audio.target_lufs": -16}, {"palette": {"accent": "#FFFFFF"}},
+        for overrides in ({"caption.outline_color": "#111111"}, {"caption.shadow_size": 5}, {"audio.target_lufs": -16}, {"palette": {"accent": "#FFFFFF"}},
                           {"caption.font_size": 80}, {"type.primary_family": "../../font.ttf"},
                           {"caption.font_size": "66"}, [], None):
             with self.subTest(overrides=overrides), self.assertRaises(sp.StyleProfileError):
@@ -187,7 +187,7 @@ class TypedEventsAndReplay(unittest.TestCase):
             "font path in resolved": lambda p: p["resolved"]["type"].__setitem__("primary_family", "/tmp/x.ttf"),
             "bad id": lambda p: p.__setitem__("profile_id", "../clean"),
             "bad version": lambda p: p.__setitem__("version", 0),
-            "unknown override": lambda p: p["overrides"].__setitem__("caption.outline_size", 3),
+            "unknown override": lambda p: p["overrides"].__setitem__("caption.outline_color", "#111111"),
         }
         for label, mutate in cases.items():
             payload = copy.deepcopy(good)

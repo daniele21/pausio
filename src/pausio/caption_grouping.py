@@ -47,7 +47,15 @@ DEFAULT_LIMITS = {"max_lines": 2, "max_words": 8, "max_duration_ms": 4000,
                   "min_duration_ms": 700, "max_chars_per_second": 20}
 LIMIT_RANGES = {"max_lines": (1, 2), "max_words": (2, MAX_CAPTION_WORDS),
                 "max_duration_ms": (1000, 8000), "min_duration_ms": (300, 1500),
-                "max_chars_per_second": (10, 30), "max_chars_per_line": (12, 42)}
+                "max_chars_per_second": (10, 30), "max_chars_per_line": (12, 42),
+                # W2-A: opt-in lower bound of a readable block (absent = no bound).
+                "min_words": (1, 6)}
+# Named, opt-in limit presets (``caption_limits: {"preset": ...}``); explicit
+# keys in the same object override the preset. "social_safe" targets blocks
+# of 3-6 words for 9:16 social captions (W2-A).
+LIMIT_PRESETS = {
+    "social_safe": {**DEFAULT_LIMITS, "max_words": 6, "min_words": 3, "max_duration_ms": 3500},
+}
 MERGE_MAX_GAP_MS = 400
 MAX_PROPOSED_COMMANDS = 24  # one atomic validate/apply batch
 MAX_MANUAL = 64
@@ -65,16 +73,25 @@ def validate_limits(raw: object) -> dict[str, int]:
     """Strict optional overrides; unknown keys or out-of-range ints fail closed."""
     if raw is None:
         return dict(DEFAULT_LIMITS)
-    if not isinstance(raw, dict) or set(raw) - set(LIMIT_RANGES) or len(raw) > len(LIMIT_RANGES):
+    if not isinstance(raw, dict) or set(raw) - set(LIMIT_RANGES) - {"preset"} or len(raw) > len(LIMIT_RANGES) + 1:
         raise ValueError("caption_limits: campi non validi.")
-    limits = dict(DEFAULT_LIMITS)
+    preset = raw.get("preset")
+    if "preset" in raw and (not isinstance(preset, str) or preset not in LIMIT_PRESETS):
+        raise ValueError("caption_limits.preset: usa " + ", ".join(sorted(LIMIT_PRESETS)) + ".")
+    limits = dict(LIMIT_PRESETS[preset] if preset else DEFAULT_LIMITS)
     for key, value in raw.items():
+        if key == "preset":
+            continue
         low, high = LIMIT_RANGES[key]
         if type(value) is not int or not low <= value <= high:
             raise ValueError(f"caption_limits.{key}: intero tra {low} e {high}.")
         limits[key] = value
     if limits["min_duration_ms"] >= limits["max_duration_ms"]:
         raise ValueError("caption_limits: min_duration_ms deve essere minore di max_duration_ms.")
+    if limits.get("min_words", 1) > limits["max_words"]:
+        raise ValueError("caption_limits: min_words non può superare max_words.")
+    if preset:
+        limits["preset"] = preset
     return limits
 
 
@@ -222,6 +239,8 @@ def _split_points(cue, config, limits):
             if best[i] is None:
                 continue
             start, end = clock(i), clock(j)
+            if j - i < limits.get("min_words", 1) and n >= limits.get("min_words", 1):
+                continue
             if end - start < limits["min_duration_ms"] or not _fits(" ".join(tokens[i:j]), start, end, config, limits):
                 continue
             text = " ".join(tokens[i:j])
@@ -280,11 +299,14 @@ def propose(tape_view, active_sources, config: dict | None, limits: dict) -> dic
             # Only a dwell below the minimum makes a fragment "short": every part
             # proposed by a split already satisfies it, so applying a proposal
             # never triggers a merge of its own parts (the proposal is a fixpoint).
-            short = [c["end_ms"] - c["start_ms"] < limits["min_duration_ms"] for c in (first, second)]
+            # Opt-in min_words (W2-A "blocks" target): fewer words is also short.
+            short = [c["end_ms"] - c["start_ms"] < limits["min_duration_ms"]
+                     or len(caption_tokens(c["text"])) < limits.get("min_words", 1) for c in (first, second)]
             emphasis = len(first.get("emphasis") or ()) + len(second.get("emphasis") or ())
             joined = " ".join(caption_tokens(first["text"]) + caption_tokens(second["text"]))
             words = len(first.get("words") or ()) + len(second.get("words") or ())
             if (first["id"] not in split_ids and second["id"] not in split_ids and any(short)
+                    and first.get("mode") == second.get("mode")
                     and timed[0] == timed[1] and 0 <= second["start_ms"] - first["end_ms"] <= MERGE_MAX_GAP_MS
                     and not _STRONG.search(caption_tokens(first["text"])[-1])
                     and emphasis <= MAX_EMPHASIS_PER_CUE and (not timed[0] or words <= MAX_CAPTION_WORDS)

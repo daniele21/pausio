@@ -225,7 +225,7 @@ _DROP = object()
 
 class DescriptorCoverage(unittest.TestCase):
     def test_every_allowlisted_type_has_exactly_one_descriptor(self):
-        self.assertEqual(len(MONTAGE_EDIT_TYPES), 44)
+        self.assertEqual(len(MONTAGE_EDIT_TYPES), 45)
         self.assertSetEqual(set(COMMAND_TYPES), set(MONTAGE_EDIT_TYPES))
         for kind in COMMAND_TYPES:
             d = descriptor(kind)
@@ -293,13 +293,14 @@ class ExamplesReplayThroughRealStaging(unittest.TestCase):
         # SP-03 opt-in caption keys (preset custom) and bounded style overrides.
         ("caption.configure", "config.behavior"): "kinetic", ("caption.configure", "config.emphasis_color"): "#FFCD65",
         ("caption.configure", "config.font_weight"): 600,
+        ("caption.configure", "config.shadow_size"): 2,
         **{("style.profile.apply", "overrides." + key): value for key, value in {
             "palette.primary": "#223344", "palette.secondary": "#556677", "palette.accent": "#FFCD65",
             "palette.text": "#F5F5F5", "palette.background": "#101010", "type.primary_family": "Avenir Next",
             "type.primary_weight": 700, "type.secondary_family": "Georgia", "type.secondary_weight": 400,
             "caption.behavior": "word_focus", "caption.treatment": "box", "caption.y_pct": 78,
             "graphics.anchor": "upper_left", "motion.duration_ms": 300,
-            "density.max_graphics_per_minute": 1}.items()},
+            "density.max_graphics_per_minute": 1, "caption.outline_size": 3, "caption.shadow_size": 1}.items()},
         # SP-04: explicit request for the SP-03 v1 token mapping (2 is the default).
         ("style.profile.apply", "graphics_mapping"): 1,
     }

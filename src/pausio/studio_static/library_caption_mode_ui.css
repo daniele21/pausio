@@ -1,0 +1,8 @@
+/* W2-A per-cue caption mode picker (library_caption_mode_ui.js). */
+.library-caption-mode { grid-column:1/-1; min-width:0; }
+.library-caption-mode > summary { cursor:pointer; font-size:.9rem; overflow-wrap:anywhere; }
+.library-caption-mode-choices { display:flex; flex-wrap:wrap; gap:6px 12px; margin:6px 0; padding:6px 8px; min-width:0; border:1px solid var(--line, #d0d4da); border-radius:6px; }
+.library-caption-mode-choices > legend { font-size:.85rem; padding:0 4px; }
+.library-caption-mode-choice { display:inline-flex; align-items:center; gap:6px; min-height:32px; min-width:0; font-size:.9rem; }
+.library-caption-mode > p { margin:4px 0; font-size:.85rem; overflow-wrap:anywhere; }
+.library-caption-mode-warn { color:var(--warning, #8a5a00); }

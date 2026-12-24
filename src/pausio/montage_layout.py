@@ -100,6 +100,8 @@ def elements(tape, dims=None):
         rect, lines = _text_box(cue["text"], config["font_family"], config["font_size"],
                                 config["x_pct"] * CANVAS[0] / 100, config["y_pct"] * CANVAS[1] / 100,
                                 config["outline_size"], CAPTION_MARGIN_X, weight=config.get("font_weight", 700))
+        if "shadow_size" in config:  # W2-A opt-in drop shadow offsets right/bottom
+            rect = (rect[0], rect[1], rect[2] + config["shadow_size"], rect[3] + config["shadow_size"])
         rows.append({"kind": "caption", "id": cue["id"], "start": cue["start_ms"], "end": cue["end_ms"],
                      "rect": rect, "layer": "ass_caption", "geometry": "estimated", "lines": lines})
     fonts = {"headline": ("Arial", 5), "stat": ("Impact", 10), "code": ("Courier New", 12), "tip": ("Avenir Next", 9)}

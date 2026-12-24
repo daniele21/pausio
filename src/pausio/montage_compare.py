@@ -38,7 +38,8 @@ RENDER_PROBE_REVISIONS = 4096  # revisions searched for a tip-time render digest
 _RENDER_KINDS = ("preview", "review")
 _CAPTION_CODES = ("caption_cut_at_join", "caption_too_short", "caption_too_long",
                   "caption_reading_speed_high", "caption_flicker_gap", "caption_emphasis_dense",
-                  "caption_too_many_lines", "caption_word_too_wide")
+                  "caption_too_many_lines", "caption_word_too_wide", "caption_word_focus_untimed",
+                  "caption_word_focus_overuse")
 _COMPOSITION_LAYERS = ("audio_clips", "image_overlays", "video_overlays")
 _SEED = b"pausio-draft-history-v1\0"
 

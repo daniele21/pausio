@@ -17,9 +17,10 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .captions import (CAPTION_BEHAVIORS, CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_STYLES, CAPTION_WEIGHTS,
-                       EMPHASIS_READABLE_MAX, MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS,
-                       MAX_EMPHASIS_PER_CUE, MIN_CAPTION_PART_MS)
+from .captions import (CAPTION_BEHAVIORS, CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_MODE_INHERIT, CAPTION_MODES,
+                       CAPTION_SHADOW_RANGE, CAPTION_STYLES, CAPTION_WEIGHTS, EMPHASIS_READABLE_MAX,
+                       MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_EMPHASIS_PER_CUE, MAX_MODE_IDS,
+                       MIN_CAPTION_PART_MS, WORD_FOCUS_MAX_CONSECUTIVE)
 from . import style_profiles
 from .graphic_overlays import ANIMATIONS, KINDS, MAX_GRAPHICS
 from .image_overlays import MAX_IMAGE_OVERLAYS
@@ -128,7 +129,9 @@ _CUE = _obj({"id": _ID, "start_ms": _ms("source"), "end_ms": _ms("source"),
             {"words": {"type": "array", "minItems": 1, "maxItems": MAX_CAPTION_WORDS, "items": _obj(
                 {"text": {"type": "string", "minLength": 1}, "start_ms": _ms("source"), "end_ms": _ms("source")})},
              "emphasis": {**_EMPHASIS, "minItems": 1,
-                          "description": "Sorted key-term word indexes (omit when none)"}})
+                          "description": "Sorted key-term word indexes (omit when none)"},
+             "mode": {"type": "string", "enum": list(CAPTION_MODES),
+                      "description": "Per-cue caption mode (omit = configured behaviour); see caption.mode.set"}})
 _STYLE = {"type": "string", "enum": list(CAPTION_STYLES)}
 _CAPTION_CONFIG = _obj(
     {"preset": {"type": "string", "enum": [*CAPTION_STYLES, "custom"]},
@@ -138,12 +141,14 @@ _CAPTION_CONFIG = _obj(
      # Opt-in (preset custom only), written by style.profile.apply; absent = legacy rendering.
      "behavior": {"type": "string", "enum": list(CAPTION_BEHAVIORS)},
      "emphasis_color": {**_HEX_COLOR, "description": "Key-term colour (default fixed #4DE3FF)"},
-     "font_weight": {"type": "integer", "enum": list(CAPTION_WEIGHTS), "description": "Default 700"}})
+     "font_weight": {"type": "integer", "enum": list(CAPTION_WEIGHTS), "description": "Default 700"},
+     "shadow_size": {**_int(*CAPTION_SHADOW_RANGE, "px@1080x1920"),
+                     "description": "Discreet half-transparent drop shadow depth (absent = legacy 1 px)"}})
 _STYLE_APPLY = _obj(
     {"profile_id": {"type": "string", "enum": list(style_profiles.PROFILE_IDS),
                     "x-profiles": {f"{p['profile_id']}@{p['version']}": p["tokens"]
                                    for p in style_profiles.catalog()["profiles"]},
-                    "description": "x-profiles lists the full published tokens per profile@version"},
+                    "description": "x-profiles: full tokens per profile@version"},
      "version": {"type": "integer", "minimum": 1, "maximum": style_profiles.MAX_VERSION, "x-unit": "profile version"},
      "overrides": {"type": "object", "properties": style_profiles.override_schema(), "required": [],
                    "additionalProperties": False,
@@ -322,6 +327,28 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                      "the source cue text. Rendered as a fixed key colour in every preset; kinetic "
                                      "adds a pulse only on words with verified timing. Survives cuts, undo/redo and "
                                      "corrections (re-mapped; dropped for removed words)."),
+    "caption.mode.set": _d("none", _obj({
+                               "caption_ids": {"type": "array", "minItems": 1, "maxItems": MAX_MODE_IDS,
+                                               "uniqueItems": True, "items": _ref("caption id")},
+                               "mode": {"type": "string", "enum": [*CAPTION_MODES, CAPTION_MODE_INHERIT],
+                                        "description": "static = uniform text, no highlight; semantic = only the "
+                                                       "cue's key terms (emphasis) coloured, static timing; "
+                                                       "word_focus = current word highlighted from verified word "
+                                                       "clocks only; inherit = follow caption_config again"}}),
+                           {"caption_ids": [E["caption"]], "mode": "semantic"},
+                           requires=(*_CLIPS, "captions"), consent=("text",),
+                           bounds=[f"1–{MAX_MODE_IDS} distinct existing caption ids (any take); unknown id rejects "
+                                   "the whole edit",
+                                   "word_focus on a cue without verified word timing renders as semantic (readiness: "
+                                   "caption_word_focus_untimed)",
+                                   f"readiness warns above {WORD_FOCUS_MAX_CONSECUTIVE} consecutive word_focus cues "
+                                   "(caption_word_focus_overuse)",
+                                   "caption.merge requires both cues to have the same mode"],
+                           notes="Per-cue override of the caption treatment; cues without a mode keep the configured "
+                                 "behaviour (static/kinetic/word_focus) exactly. Use semantic as the main style, "
+                                 "word_focus only for key passages, static where nothing should stand out. The mode "
+                                 "survives cuts, corrections, retiming, split (both parts) and undo/redo; same ASS in "
+                                 "preview, review, range and export."),
     "caption.split": _d("source", _obj({"caption_id": _ref("caption id"),
                                         "at_word": {**_WORD_INDEX, "minimum": 1, "description":
                                                     "0-based index of the first word of the new cue (1..words-1)"},
@@ -365,18 +392,15 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
     "style.profile.apply": _d("none", _STYLE_APPLY,
                               {"profile_id": "clean_tech", "version": 1, "overrides": {"caption.font_size": 66}},
                               requires=_CLIPS,
-                              bounds=["profile_id/version from multi_take.style_profiles in pausio_get_capabilities",
-                                      "caption.y_pct <= 100 - safe_area.bottom_pct of the profile",
+                              bounds=["caption.y_pct <= 100 - safe_area.bottom_pct",
+                                      "outline treatment: outline_size >= 2 (>= 1 with shadow_size >= 1)",
                                       f"caption text contrast >= {style_profiles.TEXT_CONTRAST_MIN}:1 and key-term "
                                       f"accent >= {style_profiles.ACCENT_CONTRAST_MIN}:1 against outline/box",
-                                      "fonts only from the allowlist; no paths, URLs, HTML, SVG or ASS"],
-                              notes="Stored with the server-resolved tokens (replay never depends on later built-in "
-                                    "changes). Sets caption_config to a custom config (profile type, palette, size, "
-                                    "treatment, key-term colour) and the card font/backdrop/fade timing the renderer "
-                                    "uses for every graphic; later caption.style/configure/sources.set win. Works "
-                                    "without captions or graphics (tokens apply when they are added). Validate first: "
-                                    "the dry-run report's style_changes lists every changed field. Undo restores the "
-                                    "previous style. Writes no text, so no text consent is needed."),
+                                      "allowlisted fonts only; no paths/URLs/HTML/SVG/ASS"],
+                              notes="Stores server-resolved tokens (replay-stable). Sets a custom caption_config "
+                                    "and graphic card font/backdrop/fade; later caption.style/configure/sources.set "
+                                    "win. Dry-run first (style_changes). Placement preset social_safe = overrides in "
+                                    "style_profiles.placement_presets. No text consent."),
     "video.transform.add": _d("source", _obj({"effect": _EFFECT_ROW}), {"effect": _EFFECT_EXAMPLE}, requires=_CLIPS,
                               bounds=["inside the anchored clip's source range", "250–60000 ms",
                                       "punch: start=end scale; pulse: start 100, >= 900 ms; ratchet >= 1200 ms; sweep >= 1300 ms",
