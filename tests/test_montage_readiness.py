@@ -359,6 +359,60 @@ class ReadinessStudioMCP(unittest.TestCase):
         self.assertEqual(missing["output_range"], {"start_ms": 0, "end_ms": 1500})
         self.assertEqual(missing["evidence"], "library_metadata")
 
+    def test_caption_grouping_limits_parity_and_apply_paths(self):
+        """SP-02: optional caption_limits, same proposal on Studio/MCP, dry-run/apply, consent."""
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        self.post("create", {"session": "shoot", "title": "Shoot"})
+        self.post("variant", {"session": "shoot", "variant": "angle-a"})
+        a = self.upload(self.a)
+        p = self.state()["project"]
+        p = self.command(p, "clip.add", {"asset_id": a, "start_ms": 0, "end_ms": 2000})
+        tokens = "Configura Kubernetes, poi l'API REST del backend".split()
+        words = [{"text": t, "start_ms": 100 + i * 220, "end_ms": 280 + i * 220} for i, t in enumerate(tokens)]
+        p = self.command(p, "caption.sources.set", {"style": "social", "sources": [{"sha256": a, "cues": [
+            {"id": "c"*32, "start_ms": 100, "end_ms": 1900, "text": " ".join(tokens), "words": words}]}]})
+        client = StudioClient(self.server.server_port)
+        origin = {"Origin": "http://"+self.host}
+        grant = dict(session="shoot", assets=[a], text=False, prepare=True, variant="angle-a", edit=True)
+        self.assertEqual(self.req("POST", "/api/library/grant-session", grant, origin)[0], 200)
+        scope = call_tool("pausio_list_sessions", {}, client)["sessions"][0]["scope"]
+        limits = {"max_words": 4, "min_duration_ms": 300}
+        args = {"scope": scope, "variant": "angle-a", "revision": p["revision"], "caption_limits": limits}
+        remote = call_tool("pausio_get_montage_readiness", args, client)
+        local = self.post("montage-readiness", {"session": "shoot", "variant": "angle-a",
+                                                "revision": p["revision"], "caption_limits": limits})
+        self.assertEqual(remote, local)
+        grouping = remote["caption_grouping"]
+        self.assertEqual(grouping["limits"]["max_words"], 4)
+        self.assertTrue(grouping["commands"])
+        self.assertTrue(all(c["type"] == "caption.split" for c in grouping["commands"]))
+        self.assertNotIn("Kubernetes", json.dumps(remote))
+        default = self.post("montage-readiness", {"session": "shoot", "variant": "angle-a", "revision": p["revision"]})
+        self.assertEqual(default["caption_grouping"]["limits"]["max_words"], 8)
+        for bad in ({"max_words": 1}, {"max_lines": 3}, {"x": 1}, "4"):
+            with self.subTest(limits=bad):
+                with self.assertRaises(MCPToolError):
+                    call_tool("pausio_get_montage_readiness", {**args, "caption_limits": bad}, client)
+                self.post("montage-readiness", {"session": "shoot", "variant": "angle-a", "revision": p["revision"],
+                                                "caption_limits": bad}, 400)
+        # Caption commands keep requiring text consent on the agent path.
+        checked = call_tool("pausio_validate_montage_edits", {**{k: args[k] for k in ("scope", "variant", "revision")},
+                                                              "commands": grouping["commands"]}, client)
+        self.assertFalse(checked["ok"])
+        self.assertEqual({e["code"] for e in checked["errors"]}, {"text_consent_required"})
+        # The creator dry-runs and applies the very same commands in one atomic, undoable batch.
+        dry = self.post("command-dry-run", {"session": "shoot", "variant": "angle-a", "revision": p["revision"],
+                                            "commands": grouping["commands"]})
+        self.assertTrue(dry["ok"], dry["errors"])
+        after = self.post("command-batch", {"session": "shoot", "variant": "angle-a", "revision": p["revision"],
+                                            "commands": grouping["commands"]})["project"]
+        parts = after["source_captions"][0]["cues"]
+        self.assertEqual(" ".join(c["text"] for c in parts), " ".join(tokens))
+        self.assertTrue(all(c.get("words") for c in parts))
+        again = self.post("montage-readiness", {"session": "shoot", "variant": "angle-a", "revision": after["revision"],
+                                                "caption_limits": limits})
+        self.assertEqual(again["caption_grouping"]["commands"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

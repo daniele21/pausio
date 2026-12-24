@@ -614,6 +614,81 @@
                 "$ref": "#/$defs/id"
               },
               "type": {
+                "const": "caption.split"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "caption_id",
+                  "at_word",
+                  "new_caption_id"
+                ],
+                "properties": {
+                  "caption_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "at_word": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "new_caption_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "split_ms": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "const": "caption.merge"
+              },
+              "payload": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "caption_id",
+                  "next_caption_id"
+                ],
+                "properties": {
+                  "caption_id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "next_caption_id": {
+                    "$ref": "#/$defs/id"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "type",
+              "payload"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
                 "const": "caption.retime"
               },
               "payload": {

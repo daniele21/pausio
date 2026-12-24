@@ -231,7 +231,7 @@ variant grant; do not assume all catalog entries are present in a live tunnel.
 
 ### Publication readiness (D3)
 
-- `pausio_get_montage_readiness({scope,variant,revision})`: read-only, revision-bound readiness report (issue codes, severity, edited-output ranges, measured values, evidence, suggested fixes and optional candidate command types to stage yourself). Loudness/true peak only from a current preview report; stale/absent renders, black frames and listening stay `unknown`. Includes the SP-01 `speech_integrity` report and its issues (`speech_word_clipped` error, `speech_edge_tight`/`duplicate_source_span`/`repeated_join` warnings, `speech_edge_unverified`/`speech_timing_coverage_partial`/`speech_evidence_not_authorized` unknown). Never returns text; 12/min. No new tool: the count stays 46. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#publication-readiness-d3).
+- `pausio_get_montage_readiness({scope,variant,revision[,caption_limits]})`: read-only, revision-bound readiness report (issue codes, severity, edited-output ranges, measured values, evidence, suggested fixes and optional candidate command types to stage yourself). Caption readability codes (dwell, reading speed, estimated lines / word width at the configured font size, `unknown` for glyph-heavy text) and `caption_grouping`: deterministic `caption.split`/`caption.merge` candidate commands (IDs and word indexes only, ≤ 24) to dry-run with `pausio_validate_montage_edits`; optional strict `caption_limits` overrides the limits for that read only (SP-02). Loudness/true peak only from a current preview report; stale/absent renders, black frames and listening stay `unknown`. Includes the SP-01 `speech_integrity` report and its issues (`speech_word_clipped` error, `speech_edge_tight`/`duplicate_source_span`/`repeated_join` warnings, `speech_edge_unverified`/`speech_timing_coverage_partial`/`speech_evidence_not_authorized` unknown). Never returns text; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#publication-readiness-d3).
 
 ### Range preview (#65)
 
@@ -260,7 +260,7 @@ rejected; the branch schemas are in `pausio_get_capabilities.tool_argument_branc
 
 `pausio_get_capabilities` now returns `protocol_version`, `tools_fingerprint`
 (compare with the client's cached tools/list), scoped `feature_flags` and a
-compact index of the 41 multi-take edit types (including `caption.emphasis.set`). Optional arguments, exactly one
+compact index of the 43 multi-take edit types (including `caption.emphasis.set`, `caption.split` and `caption.merge`). Optional arguments, exactly one
 of: `command_types` (1–8 types) or `cursor` ("0", then `next_cursor`) return
 full payload descriptors with field types, required/optional, integer ms units,
 bounds, source/output/asset clock, consent requirements and a minimal example

@@ -18,6 +18,8 @@ import re
 from . import composition_assets
 from .media_library import LibraryError
 from .captions import EMPHASIS_READABLE_MAX, emphasis_density
+from . import caption_grouping
+from .caption_grouping import DEFAULT_LIMITS, line_layout
 from .project_commands import multi_output_captions, multi_output_clips
 from . import speech_integrity
 
@@ -32,11 +34,14 @@ LOUDNESS_TOLERANCE_LU = 1.0  # same tolerance as audio_master.measure_render
 # Timeline heuristics. Named so a reviewer can tune them; each is reported
 # alongside the measured value, never as a hidden verdict.
 SHORT_CLIP_WARNING_MS = 600
-CAPTION_MIN_DURATION_MS = 700
+# Dwell, reading speed and line limits default to caption_grouping.DEFAULT_LIMITS
+# and can be overridden per read with the optional ``caption_limits`` argument.
+CAPTION_MIN_DURATION_MS = DEFAULT_LIMITS["min_duration_ms"]
 CAPTION_MIN_GAP_MS = 120
 # Same grouping limit Pausio itself uses when proposing cues (captions.py).
 CAPTION_MAX_CHARS = 46
-CAPTION_MAX_CHARS_PER_SECOND = 20.0
+CAPTION_MAX_CHARS_PER_SECOND = float(DEFAULT_LIMITS["max_chars_per_second"])
+CAPTION_MAX_LINES = DEFAULT_LIMITS["max_lines"]
 # Plan "Captions" trial: 60–72 px at 1080x1920 (ASS PlayRes coordinates).
 CAPTION_TRIAL_FONT_PX = (60, 72)
 
@@ -51,7 +56,8 @@ ISSUE_CODES = frozenset({
     "composition_asset_mismatch", "clip_very_short", "audio_absent", "voice_muted",
     "caption_cut_at_join", "caption_too_short", "caption_too_long", "caption_reading_speed_high",
     "caption_flicker_gap", "caption_font_outside_trial", "captions_absent", "caption_source_orphaned",
-    "caption_emphasis_dense", "render_absent", "render_stale", "loudness_unmeasured", "loudness_off_target",
+    "caption_emphasis_dense", "caption_too_many_lines", "caption_word_too_wide", "caption_width_unknown",
+    "render_absent", "render_stale", "loudness_unmeasured", "loudness_off_target",
     "true_peak_over_ceiling", "black_frames_not_measured", "listening_not_performed",
     "final_approval_pending",
     # SP-01 speech integrity (speech_integrity.py): numeric evidence only.
@@ -151,11 +157,12 @@ def _job(studio, session, variant):
 
 # -------------------------------------------------------------------- assess
 
-def assess(tape, *, sources, render, job=None, speech=None):
+def assess(tape, *, sources, render, job=None, speech=None, limits=None):
     """Pure assessment of one tape plus gathered evidence. Returns no text.
 
     ``speech`` is an optional ``speech_integrity.analyze`` report; when given
     it adds per-edge speech issues and is returned as ``speech_integrity``."""
+    limits = caption_grouping.validate_limits(None) if limits is None else limits
     clips = multi_output_clips(tape)
     duration = clips[-1]["output_end_ms"] if clips else 0
     issues = []
@@ -207,7 +214,7 @@ def assess(tape, *, sources, render, job=None, speech=None):
         elif has_voice and (tape.view.audio_mix or {}).get("voice_muted"):
             add(_issue("voice_muted", "warning", start=0, end=duration,
                        suggestion="The voice bus is muted in the mixer.", command="audio.mixer.configure"))
-        _captions(tape, clips, duration, has_voice, add)
+        _captions(tape, clips, duration, has_voice, add, limits)
         if speech is not None:
             _speech(speech, clips, duration, add)
 
@@ -239,11 +246,14 @@ def assess(tape, *, sources, render, job=None, speech=None):
                     "publication_ready_claimed": False},
         "issues": issues[:MAX_ISSUES], "issues_omitted": truncated,
         **({} if speech is None else {"speech_integrity": speech}),
+        "caption_grouping": (caption_grouping.propose(tape.view, {c["source"]["sha256"] for c in clips},
+                                                      tape.view.caption_config, limits)
+                             if clips and tape.view.source_captions else None),
         "text_included": False, "auto_applied": False, "read_only": True,
     }
 
 
-def _captions(tape, clips, duration, has_voice, add):
+def _captions(tape, clips, duration, has_voice, add, limits):
     cues = multi_output_captions(tape)
     active = {c["source"]["sha256"] for c in clips}
     for entry in tape.view.source_captions:
@@ -278,13 +288,33 @@ def _captions(tape, clips, duration, has_voice, add):
                                   "Retime the cue or move the cut to a phrase boundary.",
                        command="caption.retime", target={"caption_id": cue["id"]}))
     previous = None
+    config = tape.view.caption_config or {}
+    unknown_width = []
     for cue in cues:
         a, b = cue["start_ms"], cue["end_ms"]
         length, chars = b - a, len(cue["text"])
         target = {"caption_id": cue["id"]}
-        if length < CAPTION_MIN_DURATION_MS:
+        layout = line_layout(cue["text"], config, max_chars_per_line=limits.get("max_chars_per_line"))
+        if layout["status"] == "unknown":
+            unknown_width.append(cue)
+        else:
+            geometry = {"caption_id": cue["id"], "basis": layout["basis"], "unit": layout["unit"],
+                        "line_limit": layout["line_limit"], "font_size_px": config.get("font_size"),
+                        "canvas": "1080x1920"}
+            if layout["lines"] > limits["max_lines"]:
+                add(_issue("caption_too_many_lines", "warning", start=a, end=b,
+                           measured={**geometry, "estimated_lines": layout["lines"], "max_lines": limits["max_lines"]},
+                           suggestion="Caption would wrap to more lines than the limit at this font size. Split it "
+                                      "at a phrase boundary (see caption_grouping) or shorten it.",
+                           command="caption.split", target=target))
+            if layout["widest_word"] > layout["line_limit"]:
+                add(_issue("caption_word_too_wide", "warning", start=a, end=b,
+                           measured={**geometry, "widest_word": layout["widest_word"]},
+                           suggestion="One word is wider than the safe text width and cannot wrap. Reduce the font "
+                                      "size or rewrite the word.", command="caption.configure"))
+        if length < limits["min_duration_ms"]:
             add(_issue("caption_too_short", "warning", start=a, end=b,
-                       measured={"caption_id": cue["id"], "duration_ms": length, "threshold_ms": CAPTION_MIN_DURATION_MS},
+                       measured={"caption_id": cue["id"], "duration_ms": length, "threshold_ms": limits["min_duration_ms"]},
                        suggestion="Caption is on screen too briefly to read.", command="caption.retime", target=target))
         if chars > CAPTION_MAX_CHARS:
             add(_issue("caption_too_long", "warning", start=a, end=b,
@@ -292,9 +322,10 @@ def _captions(tape, clips, duration, has_voice, add):
                        suggestion="Caption exceeds Pausio's two-line grouping length. Shorten or split it.",
                        command="caption.correct", target=target))
         cps = round(chars * 1000 / length, 1)
-        if cps > CAPTION_MAX_CHARS_PER_SECOND:
+        if cps > limits["max_chars_per_second"]:
             add(_issue("caption_reading_speed_high", "warning", start=a, end=b,
-                       measured={"caption_id": cue["id"], "chars_per_second": cps, "threshold": CAPTION_MAX_CHARS_PER_SECOND},
+                       measured={"caption_id": cue["id"], "chars_per_second": cps,
+                                 "threshold": float(limits["max_chars_per_second"])},
                        suggestion="Reading speed is high. Shorten the text or extend the cue.",
                        command="caption.correct", target=target))
         emphasized, words = emphasis_density(cue)
@@ -314,6 +345,15 @@ def _captions(tape, clips, duration, has_voice, add):
                        suggestion="A very short gap between captions may flicker. Close or widen the gap.",
                        command="caption.retime", target={"caption_id": previous["id"]}))
         previous = cue
+    if unknown_width:
+        # One aggregated row: glyph-heavy text (emoji, CJK, combining marks,
+        # other scripts) has no width estimate; inspect it on a real frame.
+        add(_issue("caption_width_unknown", "unknown", start=unknown_width[0]["start_ms"],
+                   end=unknown_width[-1]["end_ms"], evidence="not_measured",
+                   measured={"cues": len(unknown_width), "caption_ids": [c["id"] for c in unknown_width[:10]],
+                             "font_size_px": config.get("font_size")},
+                   suggestion="Line width cannot be estimated for these glyphs. Check the captions on a preview "
+                              "frame at phone size.", tool="pausio_get_montage_frame"))
 
 
 def _edge_range(clips, row, duration):
@@ -454,29 +494,42 @@ def _render(tape, render, job, duration, has_clips, add):
 
 # ----------------------------------------------------------------- services
 
-def collect(studio, lib, session, variant, tape, *, text):
+def collect(studio, lib, session, variant, tape, *, text, limits=None):
     return assess(tape, sources=source_status(lib, session, tape),
                   render=render_status(studio, lib, session, variant, tape),
                   job=_job(studio, session, variant),
-                  speech=speech_integrity.collect(lib, session, tape, text=text))
+                  speech=speech_integrity.collect(lib, session, tape, text=text), limits=limits)
+
+
+def _limits(studio, body, keys):
+    """Optional ``caption_limits`` overrides; strict like every other argument."""
+    if isinstance(body, dict) and "caption_limits" in body:
+        studio._keys(body, (*keys, "caption_limits"))
+        try:
+            return caption_grouping.validate_limits(body["caption_limits"])
+        except ValueError as exc:
+            raise LibraryError(str(exc)) from exc
+    studio._keys(body, keys)
+    return None
 
 
 def for_studio(studio, body):
     """Studio endpoint: same service, local creator, still text-free."""
-    studio._keys(body, ("session", "variant", "revision"))
+    limits = _limits(studio, body, ("session", "variant", "revision"))
     with studio.library() as lib:
         tape = studio._tape(lib, body["session"], body["variant"])
         if type(body["revision"]) is not int or body["revision"] != tape.revision:
             raise LibraryError("Versione non aggiornata; ricarica il montaggio.")
-        return {**collect(studio, lib, body["session"], body["variant"], tape, text=True), "variant": body["variant"]}
+        return {**collect(studio, lib, body["session"], body["variant"], tape, text=True, limits=limits),
+                "variant": body["variant"]}
 
 
 def for_mcp(montage, access, studio, args):
     """MCP read under the same scope/variant/grant checks as get_montage."""
-    studio._keys(args, ("scope", "variant", "revision"))
+    limits = _limits(studio, args, ("scope", "variant", "revision"))
     access.limit(montage.readiness_reads, READINESS_RATE_PER_MINUTE)  # count stale/failed reads too
     with studio.library() as lib:
         tape = montage.bound(access, studio, lib, args)
         montage.revision(tape, args)
-        return {**collect(studio, lib, access.session, access.variant, tape, text=access.text),
+        return {**collect(studio, lib, access.session, access.variant, tape, text=access.text, limits=limits),
                 "variant": access.variant}

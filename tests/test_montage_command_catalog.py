@@ -225,7 +225,7 @@ _DROP = object()
 
 class DescriptorCoverage(unittest.TestCase):
     def test_every_allowlisted_type_has_exactly_one_descriptor(self):
-        self.assertEqual(len(MONTAGE_EDIT_TYPES), 41)
+        self.assertEqual(len(MONTAGE_EDIT_TYPES), 43)
         self.assertSetEqual(set(COMMAND_TYPES), set(MONTAGE_EDIT_TYPES))
         for kind in COMMAND_TYPES:
             d = descriptor(kind)
@@ -288,6 +288,8 @@ class ExamplesReplayThroughRealStaging(unittest.TestCase):
         ("audio.update", "bus"): "sfx", ("audio.update", "source_start_ms"): 500,
         ("audio.update", "fade_in_ms"): 100, ("audio.update", "fade_out_ms"): 100,
         ("audio.mixer.configure", "buses"): {b: {"gain_db": -3, "muted": False} for b in ("music", "riser", "sfx")},
+        # Inside the verified silence between "Ciao" (ends 800) and "a" (starts 850).
+        ("caption.split", "split_ms"): 820,
     }
 
     def test_every_optional_field_is_accepted_by_the_reducer(self):

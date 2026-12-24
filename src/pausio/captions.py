@@ -354,6 +354,12 @@ def remap_captions(
                         })
             if aligned and not clipped_words:
                 continue
+            # Safe reflow after trims (SP-02): a timed fragment whose kept words
+            # are only punctuation (e.g. an ASR "," word left between two cuts)
+            # is not readable text; drop it like a fragment without words.
+            if clipped_words and all(unicodedata.category(ch).startswith("P") or ch.isspace()
+                                     for w in clipped_words for ch in w["text"]):
+                continue
             mapped = {
                 "id": cue["id"], "start_ms": mapped_start, "end_ms": mapped_end,
                 "text": _text([w["text"] for w in clipped_words])
@@ -534,3 +540,85 @@ def ass_document(
                     f"Caption,,0,0,0,,{position}{text}\n"
                 )
     return header + "".join(events)
+
+
+# ---------------------------------------------------------------- grouping
+# v11 ``caption.split`` / ``caption.merge`` (SP-02). Pure helpers used by the
+# reducer; bounds are re-validated there by ``_captions``. Word indexes are
+# the whitespace tokens of the source cue text (same address as emphasis).
+MIN_CAPTION_PART_MS = 100
+
+
+def split_caption(cue: dict, at_word: int, new_id: str, split_ms: int | None = None) -> tuple[dict, dict]:
+    """Split ``cue`` before token ``at_word`` into (head, tail with ``new_id``).
+
+    Verified cue (words rebuild the text): both sides keep their exact word
+    clocks; the split instant defaults to the first tail word's start and an
+    explicit ``split_ms`` must lie in the silent gap between the two words.
+    Untimed cue: ``split_ms`` is required strictly inside the cue (each part
+    >= MIN_CAPTION_PART_MS); both parts stay untimed, no clock is invented.
+    Emphasis follows its tokens. Raises ValueError (no partial result).
+    """
+    tokens = caption_tokens(cue["text"])
+    if type(at_word) is not int or not 1 <= at_word < len(tokens):
+        raise ValueError("Divisione: indica una parola interna del sottotitolo (non la prima).")
+    if split_ms is not None and type(split_ms) is not int:
+        raise ValueError("split_ms: intero in millisecondi.")
+    groups = word_token_groups(cue["text"], cue.get("words"))
+    head_words = tail_words = None
+    if groups is not None:
+        head_words = [dict(cue["words"][i]) for g in groups[:at_word] for i in g]
+        tail_words = [dict(cue["words"][i]) for g in groups[at_word:] for i in g]
+        low, high = head_words[-1]["end_ms"], tail_words[0]["start_ms"]
+        if split_ms is None:
+            split_ms = high
+        elif not low <= split_ms <= high:
+            raise ValueError("Divisione: con tempi parola verificati il punto deve cadere tra le due parole.")
+        if not cue["start_ms"] < split_ms < cue["end_ms"]:
+            raise ValueError("Divisione: punto fuori dal sottotitolo.")
+    else:
+        if split_ms is None:
+            raise ValueError("Divisione: senza tempi parola serve split_ms (nessun tempo viene inventato).")
+        if not cue["start_ms"] + MIN_CAPTION_PART_MS <= split_ms <= cue["end_ms"] - MIN_CAPTION_PART_MS:
+            raise ValueError(f"Divisione: split_ms dentro il sottotitolo, parti di almeno {MIN_CAPTION_PART_MS} ms.")
+    head = {"id": cue["id"], "start_ms": cue["start_ms"], "end_ms": split_ms, "text": " ".join(tokens[:at_word])}
+    tail = {"id": new_id, "start_ms": split_ms, "end_ms": cue["end_ms"], "text": " ".join(tokens[at_word:])}
+    if head_words is not None:
+        head["words"], tail["words"] = head_words, tail_words
+    emphasis = cue.get("emphasis") or ()
+    if any(i < at_word for i in emphasis):
+        head["emphasis"] = [i for i in emphasis if i < at_word]
+    if any(i >= at_word for i in emphasis):
+        tail["emphasis"] = [i - at_word for i in emphasis if i >= at_word]
+    return head, tail
+
+
+def merge_captions(first: dict, second: dict) -> dict:
+    """Join two adjacent cues of one source into ``first`` (keeps its id).
+
+    Tokens concatenate. Word clocks survive only when both cues are verified
+    and the concatenated words rebuild the merged text; otherwise the result
+    is untimed (static text). A merged cue longer than MAX_CAPTION_WORDS
+    tokens (or timed words), or whose emphasis would exceed
+    MAX_EMPHASIS_PER_CUE, is rejected.
+    """
+    left, right = caption_tokens(first["text"]), caption_tokens(second["text"])
+    if len(left) + len(right) > MAX_CAPTION_WORDS:
+        raise ValueError(f"Unione: massimo {MAX_CAPTION_WORDS} parole per sottotitolo leggibile.")
+    emphasis = list(first.get("emphasis") or ()) + [i + len(left) for i in second.get("emphasis") or ()]
+    if len(emphasis) > MAX_EMPHASIS_PER_CUE:
+        raise ValueError(f"Unione: al massimo {MAX_EMPHASIS_PER_CUE} parole chiave; riducile prima di unire.")
+    text = " ".join(left + right)
+    merged = {"id": first["id"], "start_ms": first["start_ms"], "end_ms": second["end_ms"], "text": text}
+    if (word_token_groups(first["text"], first.get("words")) is not None
+            and word_token_groups(second["text"], second.get("words")) is not None):
+        words = [dict(x) for x in first["words"]] + [dict(x) for x in second["words"]]
+        if len(words) > MAX_CAPTION_WORDS:
+            raise ValueError(f"Unione: oltre {MAX_CAPTION_WORDS} parole temporizzate; i tempi non possono restare.")
+        # Rare: a tail cue starting with an attached-punctuation word does not
+        # rebuild the joined text; the merged cue is then honestly untimed.
+        if word_token_groups(text, words) is not None:
+            merged["words"] = words
+    if emphasis:
+        merged["emphasis"] = emphasis
+    return merged

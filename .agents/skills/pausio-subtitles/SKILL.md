@@ -13,6 +13,7 @@ description: Use for implementing captions, SRT or ASS subtitles, Italian text c
 5. Keep SRT and ASS export separate from burned-in output. Caption font changes must use validated `font_family` in typed project events and ASS Style, never DOM-only CSS. Allowlist system font names, preserve Arial fallback for legacy project events, and warn when an OS font is not installed; do not bundle or download third-party font binaries without licensing/provenance review. Verify libass-rendered preview because platform font substitution can differ from browser CSS.
 6. Test mixed Italian/English AI terms, abbreviations, accents, quotes, emojis, non-ASCII paths, silence and frame boundary transitions.
 7. Require playback review for actual clip readability and sync.
+8. Regroup cues with the typed v11 `caption.split` / `caption.merge` commands (or the deterministic readiness `caption_grouping` proposal), never by rewriting cues: verified word clocks are kept, untimed cues need an explicit `split_ms`, and readability is judged with the text-free readiness codes. See [caption grouping](references/caption-grouping.md).
 
 ## Definition of done
 - Correct text and stable source-to-output time mapping, non-overlapping display windows according to stated policy.
