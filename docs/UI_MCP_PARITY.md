@@ -15,6 +15,7 @@ effects and validation, not that remote clients can bypass user consent.
 | AI Natural pause analysis | Analyze pause button | `pausio_analyze_montage_pauses`, `pausio_get_montage_job` | Same revision-bound audio-QC job and clip.split proposal; quiet interval, not semantic speech detection |
 | Caption generation, correction, timing, style | Caption panel | `pausio_stage_montage_edits` | Source SHA cues, cached transcript selection; text permission |
 | Caption key-term emphasis (#64) | Caption panel → **Parole chiave** toggles per word (`aria-pressed`), plus timing status ("tempi parola verificati" / "senza tempi parola") | `caption.emphasis.set` via validate/stage/apply (text consent) | Same v11 reducer, `remap_captions` and ASS renderer; see contract below |
+| Caption grouping (SP-02) | Caption panel → per cue collapsed **Dividi o unisci** (timing status, *Dividi qui* per word, split instant field only for untimed cues, *Unisci al successivo*); **Raggruppamento automatico** (*Proponi raggruppamento* → *Verifica* → *Applica proposta*) | `caption.split` / `caption.merge` via validate/stage/apply (text consent); proposal in `pausio_get_montage_readiness` → `caption_grouping` | Same v11 reducer (`project_commands._group_captions`), `caption_grouping.propose`, readiness service and `command-dry-run`/`command-batch`; see contract below |
 | Manual video FX / dips | FX panel | `pausio_stage_montage_edits` | Shared source-time transform/transition validators |
 | Suggested motion | Naturale / Educativo / Dinamico | `pausio_suggest_montage_visual_fx` then stage | Same deterministic cut/caption-boundary engine; no semantic/face/energy claims |
 | Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eight existing templates; same libass/FFmpeg output-time composition |
@@ -32,7 +33,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
 | Discover command payloads (D1) | **Comandi avanzati** (collapsed, timeline panel) generates forms from the same descriptors via `POST /api/library/command-descriptors`; the existing specialised panels still hard-code their own forms | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
-| Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
+| Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision[,caption_limits]}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision[,caption_limits]})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
 | Compare drafts (D4) | **Backend only:** `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}` (no UI yet — gap) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
@@ -90,6 +91,91 @@ only):
   choices beyond one "key" style are not implemented; the legacy single-take
   Studio (`app.js`) has no emphasis control.
 
+## Caption grouping and readability (SP-02)
+
+Contract (v11 multi-take only; see the v10 gap at the end):
+
+- **`caption.split`** `{caption_id, at_word, new_caption_id[, split_ms]}`.
+  `at_word` (1 … tokens−1) is the whitespace token that starts the new cue;
+  `new_caption_id` must be unused by every cue of the montage (≤ 500 cues).
+  A cue whose `words` rebuild its text keeps the exact verified clocks on both
+  sides; the split instant is the next word's start, or `split_ms` if given
+  and inside the silence between the two words. An untimed cue requires
+  `split_ms` with `start+100 ≤ split_ms ≤ end−100` and both parts stay
+  untimed — Pausio never invents or distributes word clocks.
+- **`caption.merge`** `{caption_id, next_caption_id}`: `next_caption_id` must
+  be the immediately following cue of the same take. Result keeps
+  `caption_id`, spans first start → second end, concatenates tokens. Words
+  survive only if both cues are verified and the concatenation rebuilds the
+  text (else static untimed text). Rejected above 12 tokens or 12 timed words
+  and above 4 emphasized words (no silent emphasis loss).
+- Emphasis indexes follow their tokens through split and merge (split →
+  merge restores the original cue exactly). Clock `source`, consent `text`,
+  approval reset, undo/redo/re-import through the same tape. Cuts after a
+  split use the unchanged `remap_captions`; a timed fragment left with only
+  punctuation words after a trim is no longer shown (safe reflow). An untimed
+  cue across a cut still repeats its text in each fragment (no clocks to
+  reflow by); readiness flags `caption_cut_at_join`, the fix is an explicit
+  `caption.split` with `split_ms` at the cut.
+- **Readability checks** (readiness, per output cue, IDs/numbers only):
+  `caption_too_short` (dwell < `min_duration_ms`, default 700),
+  `caption_reading_speed_high` (> `max_chars_per_second`, default 20),
+  `caption_too_many_lines` (estimated wrap > `max_lines`, default 2),
+  `caption_word_too_wide` (a word wider than the safe width, cannot wrap) and
+  one aggregated `caption_width_unknown` (`unknown`: emoji, CJK, combining
+  marks or other scripts whose advance is not estimated). Width estimate:
+  safe width = 1080 − 2×105 ASS margins − 2×outline (862 px at outline 4);
+  generous bold-sans advances (upper 0.74 em, lower 0.58, digit 0.62, space
+  0.30, narrow punctuation 0.34) × per-font factor (Arial 1.0 … Verdana 1.2,
+  Impact 0.92) × configured `font_size`; greedy wrap (libass smart wrap keeps
+  the line count). It errs towards "too wide" and is never a pixel
+  measurement. `caption_too_long` (> 46 chars) is unchanged.
+- **Limits** default to `caption_grouping.DEFAULT_LIMITS` and may be overridden
+  for one read with the optional strict `caption_limits` object
+  (`max_lines` 1–2, `max_words` 2–12, `max_duration_ms` 1000–8000,
+  `min_duration_ms` 300–1500, `max_chars_per_second` 10–30,
+  `max_chars_per_line` 12–42 — switches the wrap to a character count) on
+  both `pausio_get_montage_readiness` and `POST /api/library/montage-readiness`.
+  They are deliberately **not** added to `caption_config` (strictly validated,
+  replayed style state shared with the SP-03 style profiles); a later style
+  profile can pass them per read.
+- **Grouping proposal**: readiness returns `caption_grouping` (null without
+  captions) = `{version, limits, suggestions[{action, caption_id,
+  [next_caption_id], reasons, parts, commands, included}], commands,
+  omitted_commands, manual[{caption_id, reasons, needs:"split_ms"}],
+  manual_omitted, text_included:false, auto_applied:false}`. Splits only
+  verified cues of active takes, chosen by exhaustive dynamic programming over
+  word boundaries: each part must fit the limits and stay ≥ `min_duration_ms`;
+  cost = 3 per part − boundary gain (sentence punctuation 3, soft 2, verified
+  pause up to 3) + 1.5 for a line ending on an IT/EN article/preposition + 2
+  per one-word part + 1 per part above the reading speed. Merges a cue below
+  `min_duration_ms` with its neighbour when the gap ≤ 400 ms, the first does
+  not end a sentence, both share timing status and the result fits. New IDs
+  are derived from SHA-256 of (cue id, word index), so the same tape and limits
+  always give identical commands; `commands` (≤ 24, one atomic batch, splits
+  of one cue in descending `at_word`) can be passed unchanged to
+  `pausio_validate_montage_edits`/apply or Studio `command-dry-run`/
+  `command-batch`; re-reading after applying returns no new suggestion for
+  the touched cues. Untimed over-limit cues are listed in `manual` only.
+- **Studio** (`library_caption_group_ui.js` + `.css`): collapsed per cue, so
+  technical controls stay hidden by default; Italian strings; 320/390 px
+  without horizontal scroll. The automatic section only reads the readiness
+  service until *Applica proposta*; the proposal is dropped when the
+  revision/scope changes.
+- **v10 legacy gap (explicit):** the single-take v10 reducer and `app.js`
+  editor do not accept `caption.split`/`caption.merge` (unknown command, fail
+  closed) and have no grouping proposal; regrouping a v10 project means
+  replacing cues with `caption.set`. No parity is claimed for v10.
+- Tests: `tests/test_caption_grouping.py` (timed/untimed split, merge, strict
+  payloads, emphasis re-map, undo/redo/re-import, cut after split,
+  punctuation-only fragment, IT/EN technical terms and emoji, readability
+  codes text-free, proposal determinism/fixpoint/cap),
+  `tests/test_montage_readiness.py` (Studio/MCP parity with `caption_limits`,
+  text consent on validate, dry-run + batch apply),
+  `tests/browser/test_caption_grouping_playwright.py`. Gaps: width is an
+  estimate (no font metrics); real phone QA at actual size, listening and
+  frame-by-frame preview/export comparison of split cues are human tasks.
+
 ## Command discovery (D1, server-side)
 
 `pausio_get_capabilities` (no arguments) returns `protocol_version`
@@ -97,7 +183,7 @@ only):
 tools; compare with the client's cached tools/list to detect a stale
 connector), `tool_count`, scoped `feature_flags`, `tool_argument_branches`
 and `multi_take.command_discovery` (batch limits, clock definitions,
-precondition/consent glossary and a compact index of the 41 v11 edit types).
+precondition/consent glossary and a compact index of the 43 v11 edit types).
 Full descriptors are paged: pass exactly one of
 `command_types` (1–8 distinct allowlisted types) or `cursor` (`"0"`, then
 `next_cursor`; 8 per page, 6 pages). Each descriptor gives the JSON-Schema
@@ -463,10 +549,10 @@ Warnings: `clip_very_short` (<600 ms), `audio_absent`, `voice_muted`,
 `caption_cut_at_join`, `caption_too_short` (<700 ms), `caption_too_long`
 (>46 chars, Pausio's own cue grouping limit), `caption_reading_speed_high`
 (>20 chars/s), `caption_emphasis_dense` (more than 2 emphasized words in an
-output cue, or every word of a cue of 2+ words; counts only), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
+output cue, or every word of a cue of 2+ words; counts only), `caption_too_many_lines`, `caption_word_too_wide` (SP-02 line estimates; dwell/speed/line thresholds follow optional `caption_limits`), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
 Unknown: `render_absent`, `render_stale`, `loudness_unmeasured`,
 `black_frames_not_measured` (always — the renderer runs no black detection),
-`listening_not_performed` (always). Info: `caption_flicker_gap` (<120 ms),
+`listening_not_performed` (always), `caption_width_unknown` (glyphs without a width estimate, aggregated). Info: `caption_flicker_gap` (<120 ms),
 `caption_font_outside_trial` (outside 60–72 px at 1080×1920),
 `captions_absent`, `caption_source_orphaned`, `final_approval_pending`.
 

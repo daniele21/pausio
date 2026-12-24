@@ -458,3 +458,38 @@ that the speech moved, so shifting clocks would invent timing. Emphasis
 token alignment and survives retime, cuts (via kept verified words) and
 undo/redo. It renders as a static colour in all presets and is animated only
 from verified clocks (kinetic pulse, word_focus overlay).
+
+## Captions: editable grouping and deterministic proposals (SP-02)
+
+Grouping is two new typed v11 commands, not a new meaning of an existing
+payload: `caption.split {caption_id, at_word, new_caption_id[, split_ms]}` and
+`caption.merge {caption_id, next_caption_id}`. Saved histories replay
+unchanged; older binaries reject the new types (fail closed). The client
+supplies `new_caption_id` (as `clip.split` does) so replay never depends on
+randomness. Timing follows the #64 invariant — a cue's `words` either rebuild
+its text with verified clocks or are absent: a split of a verified cue keeps
+the exact clocks on both sides and takes its instant from them (next word
+start, or an explicit `split_ms` inside the verified silence); a split of an
+untimed cue needs an explicit `split_ms` and both parts stay untimed; a merge
+keeps words only when both cues are verified. Merges that would exceed 12
+tokens/timed words or 4 emphasized words are rejected instead of silently
+dropping timing or emphasis.
+
+Readability limits (`max_lines`, `max_words`, `max_duration_ms`,
+`min_duration_ms`, `max_chars_per_second`, optional `max_chars_per_line`) are a
+per-read option of the readiness service, not new `caption_config` fields:
+`caption_config` is strictly validated replayed style state (and the SP-03
+style-profile work writes it through `caption.style`/`caption.configure`);
+adding fields would change its validation for every saved project. Line width
+is a conservative estimate from font size, family factor and character
+classes; glyph-heavy text is `unknown`. Trade-off: no font metrics, so a
+narrow font may be flagged early; real frames remain the authority.
+
+The grouping proposal is part of the readiness report (text-free, revision
+bound, rate limited) instead of a new MCP tool; its `commands` go through the
+unchanged validate/stage/apply and Studio dry-run/batch paths. It is a
+deterministic DP over verified word boundaries with fixed costs, derived IDs
+(SHA-256 of cue id + word index) and a 24-command cap, and it never proposes a
+split of an untimed cue (listed as `manual`). The v10 single-take editor keeps
+an explicit legacy gap (no split/merge; `caption.set` replaces cues).
+

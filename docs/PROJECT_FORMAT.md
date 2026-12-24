@@ -287,6 +287,14 @@ reject unfamiliar commands rather than silently dropping edits.
   (optional in `caption.sources.set` cues, rejected in v10 `caption.set`),
   re-mapped through corrections and cuts, rendered as a fixed key colour
   (animated only from verified word clocks). See UI_MCP_PARITY.md.
+- `caption.split` `{caption_id, at_word, new_caption_id[, split_ms]}` and
+  `caption.merge` `{caption_id, next_caption_id}` regroup source cues
+  (SP-02). Split keeps verified word clocks on both sides (instant = next
+  word start, or `split_ms` within that silence); an untimed cue requires
+  `split_ms` (each part >= 100 ms) and stays untimed. Merge joins the next
+  cue of the same take, keeps words only if both are verified, rejects > 12
+  tokens/timed words or > 4 emphasized words. Emphasis re-maps. v11 only
+  (v10 rejects both). See UI_MCP_PARITY.md.
 - `video.transform.add/update/remove` and
   `video.transition.add/update/remove` reuse v10 shapes; segment IDs
   in this mode are **clip IDs**, not source asset IDs. Motion is on

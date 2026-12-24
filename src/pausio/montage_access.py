@@ -35,7 +35,7 @@ MONTAGE_EDIT_TYPES = frozenset({
     "video.overlay.add", "video.overlay.update", "video.overlay.remove",
     "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove",
     "caption.sources.set", "caption.sources.generate", "caption.correct", "caption.retime",
-    "caption.emphasis.set", "caption.style", "caption.configure", "caption.clear",
+    "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
     "video.transform.add", "video.transform.update", "video.transform.remove",
     "video.transition.add", "video.transition.update", "video.transition.remove",
     "scene.template.add", "scene.template.update", "scene.template.remove",

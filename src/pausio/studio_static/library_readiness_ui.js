@@ -25,6 +25,9 @@ function createLibraryReadinessUI({element,button,post,scope,time,play}){
     caption_too_long:['Sottotitolo troppo lungo','Supera le due righe di Pausio: accorcialo o dividilo.'],
     caption_reading_speed_high:['Lettura troppo veloce','Accorcia il testo o allunga la frase.'],
     caption_emphasis_dense:['Troppe parole chiave','Evidenzia una o due parole per frase: se tutto è in risalto, niente lo è.'],
+    caption_too_many_lines:['Troppe righe','A questa dimensione il sottotitolo supera le righe previste: dividilo a una pausa o accorcialo.'],
+    caption_word_too_wide:['Parola troppo larga','Una parola supera la larghezza sicura e non può andare a capo: riduci il font o riscrivila.'],
+    caption_width_unknown:['Larghezza non stimabile','Emoji o caratteri speciali: controlla i sottotitoli su un fotogramma dell’anteprima.'],
     caption_flicker_gap:['Pausa minima fra sottotitoli','Una pausa così breve può sfarfallare: chiudila o allargala.'],
     caption_font_outside_trial:['Dimensione sottotitoli fuori prova','La prova usa 60–72 px a 1080×1920: verifica la leggibilità sul telefono.'],
     captions_absent:['Nessun sottotitolo','Genera e rivedi i sottotitoli se la piattaforma li richiede.'],
@@ -51,6 +54,9 @@ function createLibraryReadinessUI({element,button,post,scope,time,play}){
     integrated_lufs:['loudness',v=>num(v)+' LUFS'],target_lufs:['target',v=>num(v)+' LUFS'],tolerance_lu:['tolleranza',v=>'±'+num(v)+' LU'],
     true_peak_dbtp:['picco reale',v=>num(v)+' dBTP'],ceiling_dbtp:['massimo',v=>num(v)+' dBTP'],
     status:['stato',v=>({missing:'mancante',file_missing:'file mancante',metadata_mismatch:'metadati diversi'})[v]||String(v)],
+    estimated_lines:['righe stimate',v=>String(v)],max_lines:['massimo righe',v=>String(v)],
+    line_limit:['larghezza utile',v=>String(v)],widest_word:['parola più larga',v=>String(v)],
+    unit:['unità',v=>v==='chars'?'caratteri':'px a 1080×1920'],
     cues:['frasi',v=>String(v)],crosses_join:['attraversa un taglio',v=>v?'sì':'no'],measured_on:['misurato su',v=>v==='review'?'copia leggera':'anteprima']};
   let key='', project=null, report=null, requested=false, inflight=false, seq=0, highlight=null, lastSig='';
 

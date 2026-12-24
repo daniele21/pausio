@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
-  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css"><link rel="stylesheet" href="/library_range_ui.css"><link rel="stylesheet" href="/library_command_editor_ui.css">
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css"><link rel="stylesheet" href="/library_range_ui.css"><link rel="stylesheet" href="/library_command_editor_ui.css"><link rel="stylesheet" href="/library_caption_group_ui.css">
   <script defer src="/library_audio_ui.js"></script>
   <script defer src="/library_evidence_ui.js"></script>
+  <script defer src="/library_caption_group_ui.js"></script>
   <script defer src="/library_edit_ui.js"></script>
   <script defer src="/library_scene_ui.js"></script>
   <script defer src="/library_composition_ui.js"></script>
@@ -283,6 +284,15 @@
           <label>Posizione Y (%) <input type="number" id="montage-caption-y" min="15" max="85" step="1" required></label>
           <button class="button button-outline" type="submit">Salva aspetto</button>
         </form>
+        <details id="montage-caption-grouping" class="library-caption-grouping" hidden>
+          <summary>Raggruppamento automatico</summary>
+          <div class="library-inline">
+            <button id="montage-caption-grouping-propose" type="button" class="button button-outline">Proponi raggruppamento</button>
+            <button id="montage-caption-grouping-verify" type="button" class="button button-outline">Verifica</button>
+            <button id="montage-caption-grouping-apply" type="button" class="button button-primary">Applica proposta</button>
+          </div>
+          <div id="montage-caption-grouping-result"></div>
+        </details>
         <div id="montage-caption-list" class="library-caption-list"></div>
         <p class="muted">Genera un’anteprima FFmpeg per verificare font, posizione e sincronizzazione prima dell’export.</p>
       </details>

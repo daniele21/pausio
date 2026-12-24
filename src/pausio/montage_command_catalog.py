@@ -18,7 +18,8 @@ import copy
 from typing import Any
 
 from .captions import (CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_STYLES, EMPHASIS_READABLE_MAX,
-                       MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_EMPHASIS_PER_CUE)
+                       MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_EMPHASIS_PER_CUE,
+                       MIN_CAPTION_PART_MS)
 from .graphic_overlays import ANIMATIONS, KINDS, MAX_GRAPHICS
 from .image_overlays import MAX_IMAGE_OVERLAYS
 from .montage_access import MAX_BATCH_BYTES, MAX_BATCH_EDITS, MONTAGE_EDIT_TYPES
@@ -40,12 +41,14 @@ EXAMPLE = {
     "audio_asset": "d" * 64, "audio_clip": "d" * 32, "image_asset": "e" * 64, "image": "e" * 32,
     "video_asset": "f" * 64, "video": "f" * 32, "graphic": "4" * 32, "scene": "5" * 32,
     "effect": "6" * 32, "transition": "7" * 32, "transcript": "0" * 64,
+    "caption_2": "b" * 32, "new_caption": "a" * 32,
 }
 
 # Preconditions an example assumes. Clients read real IDs before writing.
 REQUIREMENTS = {
     "timeline_clips": "Two clips exist: clip 1… = take a… source 0–4000 ms, clip 2… = take b… source 1000–5000 ms (output 0–8000 ms).",
-    "captions": "Source captions exist for take a… with cue c… at source 500–1500 ms.",
+    "captions": "Source captions exist for take a…: cue c… \"Ciao a tutti\" at source 500–1500 ms and cue b… "
+                "\"benvenuti\" at 1600–2400 ms, both with verified word timing.",
     "audio_clip": "Audio placement d… exists (asset d…, output 1000–3000 ms).",
     "image_overlay": "Image overlay e… exists.", "video_overlay": "Video overlay f… exists.",
     "graphic_overlay": "Graphic 4… exists on clip 1….", "scene_template": "Scene 5… exists.",
@@ -265,7 +268,12 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                                  "cues": {"type": "array", "minItems": 1, "maxItems": MAX_CAPTIONS,
                                                           "items": _CUE}})}}),
                               {"style": "minimal", "sources": [{"sha256": E["take_a"], "cues": [
-                                  {"id": E["caption"], "start_ms": 500, "end_ms": 1500, "text": "Ciao"}]}]},
+                                  {"id": E["caption"], "start_ms": 500, "end_ms": 1500, "text": "Ciao a tutti",
+                                   "words": [{"text": "Ciao", "start_ms": 500, "end_ms": 800},
+                                             {"text": "a", "start_ms": 850, "end_ms": 950},
+                                             {"text": "tutti", "start_ms": 1000, "end_ms": 1450}]},
+                                  {"id": E["caption_2"], "start_ms": 1600, "end_ms": 2400, "text": "benvenuti",
+                                   "words": [{"text": "benvenuti", "start_ms": 1650, "end_ms": 2300}]}]}]},
                               requires=_CLIPS, consent=("text",),
                               bounds=["cues ordered, non-overlapping, inside the take", "no { } \\ or control chars",
                                       "words (optional) must join to text exactly", f"<= {MAX_CAPTIONS} cues total"],
@@ -296,6 +304,34 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                      "the source cue text. Rendered as a fixed key colour in every preset; kinetic "
                                      "adds a pulse only on words with verified timing. Survives cuts, undo/redo and "
                                      "corrections (re-mapped; dropped for removed words)."),
+    "caption.split": _d("source", _obj({"caption_id": _ref("caption id"),
+                                        "at_word": {**_WORD_INDEX, "minimum": 1, "description":
+                                                    "0-based index of the first word of the new cue (1..words-1)"},
+                                        "new_caption_id": {**_ID, "description": "New caption ID, unique in the montage"}},
+                                       {"split_ms": {**_ms("source"), "description":
+                                           "Untimed cue: required split instant inside the cue. Timed cue: optional, "
+                                           "must lie in the silence between the two words (default: next word start)"}}),
+                        {"caption_id": E["caption"], "at_word": 1, "new_caption_id": E["new_caption"]},
+                        requires=(*_CLIPS, "captions"), consent=("text",),
+                        bounds=["1 <= at_word < number of words in the cue text",
+                                "new_caption_id unused by any cue of the montage", f"<= {MAX_CAPTIONS} cues total",
+                                f"untimed cue: start_ms + {MIN_CAPTION_PART_MS} <= split_ms <= end_ms - {MIN_CAPTION_PART_MS}"],
+                        notes="The cue keeps the words before at_word; the new cue takes the rest, right after it. "
+                              "With verified word timing both parts keep their exact word clocks and the split time "
+                              "comes from them; an untimed cue needs split_ms and both parts stay untimed (no clock is "
+                              "invented). Emphasis follows its words. pausio_get_montage_readiness caption_grouping "
+                              "proposes ready-made split/merge commands."),
+    "caption.merge": _d("source", _obj({"caption_id": _ref("caption id"),
+                                        "next_caption_id": {**_ID, "description":
+                                                            "The immediately following cue of the same take"}}),
+                        {"caption_id": E["caption"], "next_caption_id": E["caption_2"]},
+                        requires=(*_CLIPS, "captions"), consent=("text",),
+                        bounds=["next_caption_id directly follows caption_id in the same take",
+                                f"merged cue <= {MAX_CAPTION_WORDS} words and <= {MAX_CAPTION_LENGTH} characters",
+                                f"merged emphasis <= {MAX_EMPHASIS_PER_CUE} words"],
+                        notes="Joins the next cue into caption_id (start of the first, end of the second); "
+                              "next_caption_id disappears. Word timing is kept only when both cues are verified; "
+                              "otherwise the merged cue is untimed static text. Emphasis indexes are re-mapped."),
     "caption.retime": _d("source", _obj({"caption_id": _ref("caption id"), "start_ms": _ms("source"),
                                          "end_ms": _ms("source")}),
                          {"caption_id": E["caption"], "start_ms": 400, "end_ms": 1600},

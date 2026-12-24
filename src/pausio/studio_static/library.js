@@ -80,7 +80,8 @@
   const sceneUI = createLibrarySceneUI({command,element,button,report,seconds,scope});
   const compositionUI = createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL});
   const audioUI = createLibraryAudioUI({command,element,button,report});
-  const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,
+  const groupUI = createLibraryCaptionGroupUI({element,button,command,perform,post,scope,report,seconds});
+  const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,groupUI,
     play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
   const rangeUI = createLibraryRangeUI({element,button,post,scope,time,apiURL,perform,player:assembly,
     playhead:()=>assembly.hasAttribute('src')&&Number.isFinite(assembly.currentTime)&&assembly.readyState>=1?Math.round(assembly.currentTime*1000):null});

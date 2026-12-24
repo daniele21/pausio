@@ -191,6 +191,15 @@ peak. Black frames and listening are never measured by Pausio; inspect frames
 and listen (with granted modalities) or hand those checks to the creator.
 `candidate_command` is only a hint; stage or apply your own validated batch.
 
+Caption grouping (SP-02): `caption_grouping.commands` in the same readiness
+response are ready-made `caption.split`/`caption.merge` commands (IDs and word
+indexes only; splits only where word timing is verified). Pass them unchanged
+to `pausio_validate_montage_edits`, then apply (text consent required). Tune
+the readability limits for one read with the optional `caption_limits`
+argument, e.g. `{"max_lines": 1, "max_words": 5}`. Cues listed in
+`caption_grouping.manual` have no word timing: split them only with an explicit
+`split_ms` you can justify from a frame/listening check.
+
 ## Check a few seconds without a full render
 
 To look at one join or effect, call

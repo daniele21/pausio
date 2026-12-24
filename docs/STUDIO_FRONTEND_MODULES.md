@@ -56,3 +56,12 @@ There is **no npm installation, bundler or framework dependency**.
   and renders it with `library_validation_ui.js`; "Applica" uses the existing
   `command-batch` mutation. No second edit state, no client-side validator
   standing in for the server.
+- `library_caption_group_ui.js` + `library_caption_group_ui.css`: SP-02
+  caption grouping inside the montage caption panel. Per source cue a
+  collapsed *Dividi o unisci* (timing status, *Dividi qui* per word, split
+  instant only for untimed cues, *Unisci al successivo*) sending typed
+  `caption.split`/`caption.merge` through the shared `command` transport, and
+  a collapsed *Raggruppamento automatico* that reads `caption_grouping` from
+  `montage-readiness`, verifies with `command-dry-run` and applies with
+  `command-batch`. Proposal is ephemeral view state tied to the revision.
+  Loaded before `library_edit_ui.js`; `library.js` passes it as `groupUI`.
