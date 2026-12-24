@@ -327,7 +327,7 @@ The live connector still needs a catalog refresh and real-client QA.
 In the main Monta con AI card select a draft (or create one by leaving
 Nuovo montaggio selected), review the permissions and click **Avvia AI Director** once.
 Optional individual permissions and proposal-only mode are in the collapsed settings.
-If Studio reports a version mismatch after git pull, stop and restart the running Studio process. For up to 60 minutes the
+If Studio reports a version mismatch after git pull, stop and restart the running Studio process. The default is 60 minutes; for longer work explicitly select **Mantieni attivo fino a revoca o chiusura di Studio** in the collapsed settings before starting. That option has no clock deadline while Studio is running, does not persist after restart and retains the same grant budgets. The
 connected AI can inspect authorized media, apply reversible typed draft edits,
 render and inspect previews, and iterate without accepting each batch.
 Revoke at any time; final approval/export remain human-only. Proposal-only mode
