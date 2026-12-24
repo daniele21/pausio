@@ -165,7 +165,7 @@ _SCENE_ROW = _obj(
                         max(t.get("max_duration_ms", 12000) for t in TEMPLATES.values())),
      "accent": {"type": "string", "enum": ["mint", "orange", "profile"],
                 "description": "profile = accent of the active style profile (graphics_mapping 2), else mint"},
-     "content": {"type": "object", "description": "Exactly the template's field keys; see pausio_get_scene_templates."}})
+     "content": {"type": "object", "description": "Required and optional template-specific fields; see pausio_get_scene_templates. Modular overlays accept optional y_offset_pct (0–45) and scale_pct (80–100)."}})
 
 E = EXAMPLE
 _AUDIO_EXAMPLE = {"id": E["audio_clip"], "asset_sha256": E["audio_asset"], "filename": "music.mp3",

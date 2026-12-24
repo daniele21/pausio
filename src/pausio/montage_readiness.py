@@ -69,7 +69,7 @@ ISSUE_CODES = frozenset({
     "speech_timing_coverage_partial", "duplicate_source_span", "repeated_join",
     # SP-05: measured signal QC of the current full render and layout preflight.
     "black_frames", "frozen_frames", "audio_silence_long",
-    "layout_overlap", "layout_occluded", "layout_safe_area", "layout_geometry_unknown",
+    "layout_overlap", "layout_occluded", "layout_safe_area", "layout_geometry_unknown", "layout_text_overflow",
 })
 
 _SUGGESTIONS = {
@@ -84,6 +84,7 @@ _SUGGESTIONS = {
                        "Move or retime it, then check the frame in the preview.",
     "layout_safe_area": "Element enters an assumed 9:16 platform UI zone (Pausio profile, verify on a phone). "
                         "Move it toward the centre.",
+    "layout_text_overflow": "The scene text exceeds its estimated readable box; shorten it and inspect actual rendered pixels.",
     "layout_geometry_unknown": "Pausio cannot model this element's geometry; inspect the frame in the preview.",
 }
 

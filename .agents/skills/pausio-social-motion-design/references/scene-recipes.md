@@ -94,3 +94,14 @@ at entry, middle and exit frames (`pausio-visual-qa`).
   moves during the beat.
 - `motion: "static"` replaces pop/slide with fades (scene templates keep their
   fixed motion).
+
+## Modular Editorial Tech overlays
+
+For concept comparisons, three-step process diagrams, or structured takeaway
+recipes, inspect the available footage at the intended output time. A bounded
+integer `y_offset_pct` (0–45) and `scale_pct` (80–100) can move/resize these
+three primitives; leave defaults when appropriate. Keep the existing voice,
+cut and subtitle timing. Review each reported text-fit field; shorten text
+that cannot fit at a readable size, and use an optional takeaway subline only
+if it adds information. Never treat estimated geometry as actual face or
+platform clearance. Inspect entry/mid/exit of real renders before accepting.

@@ -335,3 +335,13 @@ output position across reordering; any trim that would extend a scene outside
 the montage is rejected. All edits invalidate approval. The same typed event
 compiles in preview, review and final MP4. The volatile MCP staged candidate,
 grant and preview-sharing permissions are not serialized into the project.
+
+### Optional Editorial Tech placement (v10/v11)
+
+For `comparison_card`, `process_flow` and `takeaway_card`, optional integer
+content fields `y_offset_pct` (0–45) and `scale_pct` (80–100) persist explicit
+output-frame placement. Missing values are interpreted as 0 and 100 without
+mutating older histories. `takeaway_card.subline` may be absent or empty; the
+renderer omits the detail and divider. Other templates reject these fields.
+The same layout and text-fit function drives rendering, recipe D2 and D3
+geometry. Font estimates and face clearance are not measured pixels.

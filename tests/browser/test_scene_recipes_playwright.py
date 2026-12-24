@@ -102,6 +102,18 @@ class SceneRecipeUI(unittest.TestCase):
                     while project()["graphic_overlays"] and time.monotonic() < deadline:
                         time.sleep(0.1)
                     self.assertEqual(project()["graphic_overlays"], [])
+                    page.get_by_label("Momento").select_option("concept_comparison")
+                    for key, value in (("left_label", "PRIMA"), ("left_text", "Scrivere codice"),
+                                       ("right_label", "OGGI"), ("right_text", "Verificare"),
+                                       ("y_offset_pct", "35"), ("scale_pct", "85")):
+                        page.locator("#recipe-slot-"+key).fill(value)
+                    page.locator("#recipe-preview").click()
+                    wait_until(page, "() => !document.querySelector('#recipe-apply').disabled")
+                    page.locator("#recipe-apply").click()
+                    wait_until(page, "() => document.querySelector('#recipe-result').children.length===0")
+                    saved = project()["scene_templates"][0]
+                    self.assertEqual(saved["content"]["y_offset_pct"], 35)
+                    self.assertEqual(saved["content"]["scale_pct"], 85)
                     self.assertEqual(errors, [])
                     browser.close()
             finally:

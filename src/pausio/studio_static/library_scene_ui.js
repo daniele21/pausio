@@ -9,7 +9,7 @@ function createLibrarySceneUI({command,element,button,report,seconds,scope}){
     const t=template();fields.replaceChildren();if(!t)return;
     for(const f of t.fields){
       const label=element('label','',f.label), input=element(f.type==='textarea'?'textarea':'input');
-      input.dataset.sceneField=f.key;input.required=true;
+      input.dataset.sceneField=f.key;input.required=f.required!==false;
       if(f.type==='integer'){input.type='number';input.min=f.minimum;input.max=f.maximum;input.step='1';}
       else {input.maxLength=f.max_length;if(f.type==='textarea')input.rows=4;}
       input.value=content[f.key]??f.default;label.append(input);fields.append(label);
@@ -26,7 +26,7 @@ function createLibrarySceneUI({command,element,button,report,seconds,scope}){
   $('montage-scene-cancel').addEventListener('click',reset);
   form.addEventListener('submit',e=>{
     e.preventDefault();const t=template();if(!t||!form.reportValidity())return;
-    const content=Object.fromEntries(t.fields.map(f=>{const value=fields.querySelector('[data-scene-field="'+f.key+'"]').value;return [f.key,f.type==='integer'?Number(value):value.trim()];}));
+    const content=Object.fromEntries(t.fields.flatMap(f=>{const value=fields.querySelector('[data-scene-field="'+f.key+'"]').value.trim();return !value&&f.required===false?[]:[[f.key,f.type==='integer'?Number(value):value]];}));
     const scene={id:editing||crypto.randomUUID().replaceAll('-',''),template:t.id,
       start_ms:Math.round(Number($('montage-scene-start').value)*1000),duration_ms:Math.round(Number($('montage-scene-duration').value)*1000),
       accent:$('montage-scene-accent').value,content};

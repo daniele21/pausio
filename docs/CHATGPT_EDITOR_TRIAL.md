@@ -274,3 +274,15 @@ proven absent. Prioritize a candidate or the longest conflict, request the
 bounded source audio window under the existing Director permission and
 validate the speech and captions before proposing any change. Never apply
 an uncertain range automatically.
+
+### Editorial Tech overlay experiment
+
+Discover `pausio_get_scene_templates` and `style.profile.apply` first. Use
+`pausio_validate_montage_edits` with the `speaker_only` recipe, beat
+`concept_comparison` or `process`, optional integer slots `y_offset_pct`
+(0–45) and `scale_pct` (80–100). A structured `takeaway` can omit its
+subline. Inspect all text-fit and caption issues, look at frames before
+choosing a position, apply the returned commands unchanged under the grant,
+render a range and measure current readiness. Compare same output instants.
+Readiness can flag `layout_text_overflow`; it cannot prove the face is clear.
+Do not change existing cuts or audio in a graphics-only experiment.

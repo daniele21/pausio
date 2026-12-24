@@ -194,7 +194,7 @@ class EditorialCompositionContractTests(unittest.TestCase):
         self.assertNotIn(r"{\pos(0,0)}",rendered)
         self.assertIn(r"\N",rendered)
         self.assertIn("Avenir Next",rendered)
-        self.assertIn("&HF9E867&",rendered.upper())  # #67E8F9 in ASS BGR
+        self.assertIn(r"\C&H00F9E867",rendered.upper())  # #67E8F9 in ASS BGR
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
                          "Real FFmpeg/FFprobe needed for pixel oracle")
@@ -217,6 +217,7 @@ class EditorialCompositionContractTests(unittest.TestCase):
                 card("process_flow",3400,2500,identity="2"*32,accent="profile"),
                 card("takeaway_card",6600,2000,identity="3"*32,accent="profile"),
             ]
+            scenes[1]["content"].update(y_offset_pct=35, scale_pct=85)
             render(src,dst,(Interval(0,9500),),size=(540,960),
                    has_audio=True,scene_templates=scenes,graphic_style=style)
             info=probe(dst)
@@ -244,7 +245,8 @@ class EditorialCompositionContractTests(unittest.TestCase):
             self.assertGreater(cyan[1],150)
             self.assertGreater(cyan[2],170)
             # Process flow at 4.9s: dark upper card, untouched lower frame.
-            self.assertLess(max(rgb(4.9,270,120)),70)
+            self.assertGreater(rgb(4.9,270,120)[2],170)  # former top panel is clear
+            self.assertLess(max(rgb(4.9,100,430)),70)  # shifted and scaled real pixels
             self.assertGreater(rgb(4.9,270,760)[2],170)
             # Takeaway card at 7.6s: left accent bar + dark upper card, untouched lower frame.
             self.assertLess(max(rgb(7.6,270,115)),70)

@@ -21,6 +21,7 @@ from .project_commands import multi_output_captions, multi_output_graphics
 from .style_profiles import graphic_style
 from .graphic_overlays import _graphic_style as render_graphic_style, card_box
 from .text_fit import text_width
+from . import modular_scene_layout as modular
 
 LAYOUT_VERSION = 1
 CANVAS = (1080, 1920)
@@ -56,9 +57,6 @@ _SCENE_RECTS = {
     "floating_insight": (66, 168, 1014, 596),
     "permission_mock": (68, 142, 1012, 930),
     "code_inspector": (64, 124, 1016, 980),
-    "comparison_card": (64, 156, 1016, 644),
-    "process_flow": (64, 156, 1016, 584),
-    "takeaway_card": (64, 156, 1016, 544),
 }
 _FULLSCREEN = frozenset({"metric_spotlight", "stat_reveal", "permission_dialog", "code_highlight"})
 
@@ -135,6 +133,9 @@ def elements(tape, dims=None):
                 unknown.append({"kind": "scene", "id": scene["id"], "start": a, "end": b})
                 continue
             kind, rect = "scene_split", (0, 0, CANVAS[0], CANVAS[1] - CANVAS[1] * height // 100)
+        elif name in modular.RECTS:
+            x, y, w, h = modular.rect(name, scene["content"], shadow=True)
+            kind, rect = "scene_card", (x, y, x+w, y+h)
         elif name in _SCENE_RECTS:
             kind, rect = "scene_card", _SCENE_RECTS[name]
         else:
@@ -193,6 +194,22 @@ def preflight(tape, dims=None):
     """Layout issues (as montage_readiness._issue kwargs) and a summary."""
     rows, unknown = elements(tape, dims)
     issues = []
+    brand = graphic_style(getattr(tape.view, "style_profile", None))
+    family = brand["font_family"] if brand and brand.get("mapping") == 2 else "Arial"
+    for scene in tape.view.scene_templates:
+        if scene["template"] not in modular.RECTS:
+            continue
+        for field, block in modular.text_blocks(scene["template"], scene["content"], family).items():
+            if block["status"] != "overflow":
+                continue
+            issues.append(dict(
+                code="layout_text_overflow", severity="error",
+                start=scene["start_ms"], end=scene["start_ms"]+scene["duration_ms"],
+                evidence="layout_geometry",
+                measured={"a_kind": "scene_card", "a_id": scene["id"], "field": field,
+                          "width_px": block["width_px"], "max_width_px": block["max_width_px"],
+                          "font_size": block["font_size_px"], "geometry": "estimated"},
+                command="scene.template.update", target={"scene_id": scene["id"]}))
     rows.sort(key=lambda r: (r["start"], r["kind"], r["id"]))
     for i, a in enumerate(rows):
         for b in rows[i + 1:]:
@@ -237,6 +254,7 @@ def preflight(tape, dims=None):
                "overlaps": sum(r["code"] == "layout_overlap" for r in issues),
                "occlusions": sum(r["code"] == "layout_occluded" for r in issues),
                "safe_area": sum(r["code"] == "layout_safe_area" for r in issues),
+               "text_overflow": sum(r["code"] == "layout_text_overflow" for r in issues),
                "omitted": omitted, "safe_area_profile": SAFE_AREA_PROFILE, "canvas": "1080x1920",
                "conservative_elements": sum(r["geometry"] == "conservative" for r in rows),
                "face_clearance": "unknown"}

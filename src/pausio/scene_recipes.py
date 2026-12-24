@@ -30,6 +30,7 @@ from pausio.graphic_overlays import PANEL_KINDS
 from pausio.scene_templates import TEMPLATES
 from pausio.style_profiles import ANCHOR_POSITIONS
 from pausio.text_fit import fit_font_size, line_height, text_width
+from pausio import modular_scene_layout as modular
 
 FORMAT = "pausio.scene_recipe"
 RECIPE_VERSION = 1
@@ -134,23 +135,19 @@ BEATS: dict[str, dict[str, Any]] = {
                              {"key": "source", "type": _TEXT, "max_length": 28, "required": True, "label": "Fonte"},
                              {"key": "date", "type": "date", "required": True, "label": "Data"}]},
 }
+for _beat in ("concept_comparison", "process", "takeaway"):
+    BEATS[_beat]["slots"].extend(dict(field, required=False) for field in modular.PLACEMENT_FIELDS)
+
 # Text boxes of the scene templates a recipe can emit (centre y, size, bold, max width).
 _SCENE_TEXT = {
     "metric_spotlight": {"heading": (420, 51, True), "number": (810, 183, True), "unit": (1004, 78, True),
                          "detail": (1320, 39, False), "source_note": (1638, 27, False)},
     "dashboard_split": {"title": (169, 54, True), "task_one": (327, 39, True), "task_two": (470, 39, True),
                         "task_three": (612, 39, True), "budget": (935, 40, True)},
-    "comparison_card": {"left_label": (266, 26, True), "right_label": (266, 26, True)},
-    "process_flow": {"heading": (208, 26, True)},
-    "takeaway_card": {"kicker": (220, 26, True)},
 }
 _SCENE_MAX_WIDTH = {"task_one": 750, "task_two": 750, "task_three": 750, "budget": 780,
                     "left_label": 380, "right_label": 380, "heading": 860, "kicker": 860}
-_OVERLAY_SCENE_BOXES = {
-    "comparison_card": {"x": 64, "y": 156, "w": 952, "h": 460},
-    "process_flow": {"x": 64, "y": 156, "w": 952, "h": 400},
-    "takeaway_card": {"x": 64, "y": 156, "w": 952, "h": 360},
-}
+
 
 
 class RecipeError(ValueError):
@@ -181,7 +178,8 @@ def catalog() -> dict:
         "rules": ["date and source are required for evidence, stat and comparison beats",
                   "an evidence image must be an existing project image asset; without it a text source card "
                   "is used (never labelled or styled as a screenshot)",
-                  "one line per card; text is shrunk to >= 40 px, then reported as overflow",
+                  "legacy graphic cards: one line, shrink to >= 40 px; modular scenes: measured per-field width, up to two lines for body text and bounded shrink, otherwise overflow",
+                  "modular overlay y_offset_pct 0–45, scale_pct 80–100; face clearance remains unknown",
                   "graphic cards cannot span a cut (they are anchored to one clip)",
                   "captions: 2 lines assumed at the active caption position; face position unknown"],
     }
@@ -191,6 +189,10 @@ def catalog() -> dict:
 
 def _slot(spec: dict, value: Any) -> Any:
     label = spec["key"]
+    if spec["type"] == "integer":
+        if type(value) is not int or not spec["minimum"] <= value <= spec["maximum"]:
+            raise RecipeError(f"Ricetta: {label} deve essere un intero tra {spec['minimum']} e {spec['maximum']}.")
+        return value
     if spec["type"] == "date":
         if not isinstance(value, str) or not _DATE.fullmatch(value):
             raise RecipeError(f"Ricetta: {label} deve essere una data AAAA, AAAA-MM o AAAA-MM-GG.")
@@ -414,8 +416,9 @@ class _Plan:
         layout = TEMPLATES[template].get("layout", "fullscreen")
         if layout == "fullscreen":
             scene_box = {"x": 0, "y": 0, "w": W, "h": H}
-        elif layout == "overlay" and template in _OVERLAY_SCENE_BOXES:
-            scene_box = dict(_OVERLAY_SCENE_BOXES[template])
+        elif layout == "overlay" and template in modular.RECTS:
+            scene_box = dict(zip(("x", "y", "w", "h"), modular.rect(template, content)))
+            self.boxes.append((index, scene_box, "scene_panel"))
         else:
             scene_box = {"x": 0, "y": 0, "w": W, "h": H - H * content.get("presenter_height_pct", 45) // 100}
         self.layers.append({"command_index": index, "layer": "scene_template", "z": 3,
@@ -423,7 +426,18 @@ class _Plan:
                             "start_ms": self.start, "end_ms": self.end, "timebase": "output"})
         tokens = self.tokens if self.mapping == 2 and template != "dashboard_split" else None
         family = tokens["type"]["secondary_family"] if tokens else "Arial"
-        for key, (cy, size, bold) in _SCENE_TEXT[template].items():
+        if template in modular.RECTS:
+            for key, block in modular.text_blocks(template, content, family).items():
+                self.fit.append({"command_index": index, "field": key, "font_family": family,
+                                 "status": block["status"], "font_size": block["font_size_px"],
+                                 "width_px": block["width_px"], "max_width_px": block["max_width_px"],
+                                 "line_count": len(block["lines"])})
+                self.boxes.append((index, block["box_px"], "scene_text"))
+                if block["status"] == "overflow":
+                    self.issue("text_overflow", "error", f"Il campo {key} non entra nel riquadro a una dimensione leggibile: accorcialo.", index)
+                elif block["status"] == "unknown":
+                    self.issue("text_fit_unknown", "warning", f"Font non misurabile per {key}: controlla i pixel.", index)
+        for key, (cy, size, bold) in _SCENE_TEXT.get(template, {}).items():
             limit = _SCENE_MAX_WIDTH.get(key, W - 2 * self.safe["side_px"])
             width = text_width(content[key], family, size, weight=700 if bold else 400)
             status = "unknown" if width is None else "fits" if width <= limit else "overflow"
@@ -499,14 +513,15 @@ def _build(plan: _Plan) -> None:
         elif beat == "keyword":
             plan.graphic(s["keyword"], "stat", "pop", y_pct=top_y, accent=True, scale=1.15)
         elif beat == "takeaway":
-            if "kicker" in s or "subline" in s:
+            if any(k in s for k in ("kicker", "subline", "y_offset_pct", "scale_pct")):
                 if len(s["text"]) > 44:
                     plan.issue("slot_too_long", "error", "La tesi della card takeaway supera 44 caratteri: accorciala.")
                     return
                 plan.scene("takeaway_card", {
                     "kicker": s.get("kicker", "DA RICORDARE"),
                     "headline": s["text"],
-                    "subline": s.get("subline", s["text"]),
+                    **({"subline": s["subline"]} if s.get("subline") else {}),
+                    **{k: s[k] for k in ("y_offset_pct", "scale_pct") if k in s},
                 })
             else:
                 plan.graphic(s["text"], "tip", "fade", y_pct=top_y)
@@ -515,12 +530,14 @@ def _build(plan: _Plan) -> None:
                 "left_label": s["left_label"], "left_text": s["left_text"],
                 "right_label": s["right_label"], "right_text": s["right_text"],
                 "highlight_side": 2,
+                **{k: s[k] for k in ("y_offset_pct", "scale_pct") if k in s},
             })
         elif beat == "process":
             plan.scene("process_flow", {
                 "heading": s["heading"],
                 "step_one": s["step_one"], "step_two": s["step_two"], "step_three": s["step_three"],
                 "active_step": 3,
+                **{k: s[k] for k in ("y_offset_pct", "scale_pct") if k in s},
             })
         else:  # lower third: above the caption band, never inside it
             plan.graphic(s["name"], "headline", "slide", y_pct=56, x_pct=50, scale=.9)
@@ -614,7 +631,8 @@ def _geometry(plan: _Plan) -> dict:
     captions["overlapping_command_indexes"] = sorted(set(hits))
     own = [(i, b) for i, b, kind in plan.boxes if kind != "scene_text"]
     for index, box in own:
-        if box["y"] < plan.safe["top_px"] - 1 or box["x"] < 0 or box["x"] + box["w"] > W:
+        if (box["y"] < plan.safe["top_px"] - 1 or box["x"] < 0 or box["x"] + box["w"] > W
+                or box["y"] + box["h"] > plan.safe["bottom_px"]):
             plan.issue("outside_safe_area", "warning", "Elemento oltre l'area sicura.", index)
     for n, (i, a) in enumerate(own):
         for j, b in own[n + 1:]:

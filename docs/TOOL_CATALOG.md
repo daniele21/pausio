@@ -106,7 +106,7 @@ Sono valori **type** validi per **pausio_apply_command**; un tool e un edit comm
 
 ### Scene: quale scegliere?
 
-I template correnti sono otto; recuperarne sempre lo schema con **pausio_get_scene_templates**:
+I template correnti sono undici; recuperarne sempre lo schema con **pausio_get_scene_templates**:
 
 | Template | Funzione | Consiglio editoriale |
 | --- | --- | --- |
@@ -118,6 +118,18 @@ I template correnti sono otto; recuperarne sempre lo schema con **pausio_get_sce
 | **permission_dialog** | Dialogo full-screen legacy | Riprodurre/illustrare un permesso |
 | **code_highlight** | Codice full-screen legacy | Riprodurre/illustrare un passaggio di codice |
 | **dashboard_split** | Dashboard con creator in split | Solo quando il confronto simultaneo aggiunge valore, non layout costante |
+| **comparison_card** | Confronto concettuale in due colonne | Visualizzare una differenza, non ripetere una frase |
+| **process_flow** | Tre passaggi con comparsa progressiva | Spiegare un meccanismo |
+| **takeaway_card** | Tesi con dettaglio facoltativo | Sintesi, senza duplicare la headline |
+
+Per i tre overlay modulari: `content.y_offset_pct` (0–45) sposta verso il
+basso in percentuale del frame; `content.scale_pct` (80–100) ridimensiona il
+gruppo attorno al centro orizzontale. I campi sono opzionali, default 0/100.
+La ricetta `concept_comparison`, `process` o `takeaway` può riceverli negli
+`slots` come interi. Validare, leggere `geometry.text_fit` per ogni campo,
+verificare la fascia dei sottotitoli e il volto nei fotogrammi. D3 segnala
+`layout_text_overflow` anche per le scene immesse direttamente; posizione
+del volto non inferita.
 
 **Non confondere** la capacità di renderizzare una scheda o un template con la generazione automatica di un B-roll completo.
 

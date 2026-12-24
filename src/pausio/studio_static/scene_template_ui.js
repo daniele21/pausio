@@ -31,7 +31,7 @@
         node.maxLength=field.max_length;
       }
       node.value=String(values[field.key]??field.default);
-      node.required=true;
+      node.required=field.required!==false;
       node.setAttribute("aria-label",field.label);
       label.append(node);
       target.append(label);
@@ -42,6 +42,7 @@
     for(const field of fmt.fields){
       const node=target.querySelector('[data-scene-field="'+field.key+'"]');
       if(!node||!node.checkValidity())throw Error("Controlla: "+field.label);
+      if(field.required===false&&!node.value.trim())continue;
       const value=field.type==="integer"?Number(node.value):node.value.trim();
       if((field.type==="integer"&&!Number.isInteger(value))||value===""||
          (field.type!=="integer"&&!value))

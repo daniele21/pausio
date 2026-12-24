@@ -12,6 +12,7 @@ from typing import Any
 from pausio.captions import _ass_color, _ass_text, _ass_time
 from pausio.split_dashboard import compose_dashboard
 from pausio.editorial_cards import compose_editorial_card
+from pausio.modular_scene_layout import PLACEMENT_FIELDS, RECTS
 
 MAX_SCENES = 16
 SCENE_FIELDS = frozenset({"id", "template", "start_ms", "duration_ms", "accent", "content"})
@@ -222,12 +223,15 @@ TEMPLATES = {
             {"key": "headline", "label": "Tesi principale",
              "type": "text", "max_length": 44, "default": "Progetta. Verifica."},
             {"key": "subline", "label": "Dettaglio breve",
-             "type": "text", "max_length": 54,
-             "default": "Il valore non è scrivere più codice"},
+             "type": "text", "max_length": 54, "required": False,
+             "default": ""},
         ],
     },
 }
 
+
+for _template in RECTS:
+    TEMPLATES[_template]["fields"].extend(dict(field) for field in PLACEMENT_FIELDS)
 
 def catalog() -> list[dict]:
     """Return display metadata without exporting internal render expressions."""
@@ -264,10 +268,17 @@ def validate_scene(raw: Any, total_ms: int, *, profile_accent: bool = False) -> 
         raise ValueError("Scena: colore non supportato.")
     content = raw["content"]
     specs = TEMPLATES[template]["fields"]
-    if not isinstance(content, dict) or set(content) != {f["key"] for f in specs}:
+    required = {f["key"] for f in specs if f.get("required", True)}
+    allowed = {f["key"] for f in specs}
+    if not isinstance(content, dict) or not required <= set(content) <= allowed:
         raise ValueError("Scena: contenuti mancanti o sconosciuti.")
     for field in specs:
-        key, value = field["key"], content[field["key"]]
+        key = field["key"]
+        if key not in content:
+            continue
+        value = content[key]
+        if key == "subline" and template == "takeaway_card" and value == "":
+            continue
         if field["type"] == "integer":
             if type(value) is not int or not field["minimum"] <= value <= field["maximum"]:
                 raise ValueError(f"Scena: parametro numerico {key} non valido.")

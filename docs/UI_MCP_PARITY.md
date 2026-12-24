@@ -251,7 +251,18 @@ Contract (v11 multi-take only; see the v10 gap at the end):
   600 — `Inter`/`Geist` are not bundled/installed yet) and three modular
   overlay templates (`comparison_card`, `process_flow`, `takeaway_card`) with
   `speaker_only` recipes `concept_comparison`, `process` and structured
-  `takeaway` (`kicker`/`subline`). Real-footage/phone QA remains pending.
+  `takeaway` (`kicker`/`subline`). The three overlays expose optional
+  integer `y_offset_pct` (0–45 percent of full output height) and `scale_pct`
+  (80–100 percent, centred horizontally). Defaults 0/100 preserve placement
+  when absent; optional takeaway detail is omitted instead of copying its
+  headline. Both Studio editors and the recipe form read catalog fields;
+  MCP discovers the same typed content and validates through the existing
+  scene commands. The renderer, recipe geometry (including each text field)
+  and D3 outer scene rectangle share `modular_scene_layout`; width estimates
+  use measured font classes, <=2 lines with bounded font reduction. D2
+  recipes block readable-minimum overflow; D3 reports `layout_text_overflow`
+  for direct/manual commands, no private text in diagnostics. Real-footage,
+  actual font fallback, safe platform zones and face clearance remain to verify.
   Tests: `tests/test_scene_recipes.py`,
   `tests/browser/test_scene_recipes_playwright.py`. Gaps: face clearance
   (no face data), real-footage/phone review, live ChatGPT/Claude client run,
