@@ -762,3 +762,10 @@ Recipes emit `accent: "profile"` only under a v2 profile. Oracle: a SHA-256 of
 the ASS for every template × accent and graphic kind without a profile and
 with each built-in profile at v1, computed on the SP-03 base commit, is
 asserted unchanged.
+
+*Platform note (integration):* `text_fit` widths are calibrated on the macOS system fonts that
+Pausio renders with. Hosted Linux CI lacks Avenir Next, Helvetica Neue and Impact, so libass
+substitutes wider glyphs there; the calibration test checks only families libass actually
+resolves (detected by comparing against a nonexistent family) and requires at least one.
+Rendering on a machine without those fonts is outside the supported setup; geometry there
+may under-estimate width.

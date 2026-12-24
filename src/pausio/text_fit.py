@@ -8,6 +8,12 @@ safety margin so a box drawn from it is never narrower than the rendered text;
 
 Pure function: no FFmpeg, fonts, I/O or network at runtime. A family missing
 from the table is ``None`` (geometry ``unknown``), never a guess.
+
+Platform limit: the widths hold where libass resolves the requested family,
+i.e. the macOS system fonts Pausio renders with. On a machine where libass
+substitutes a missing family (seen on Linux CI for Avenir Next, Helvetica Neue
+and Impact) the drawn glyphs belong to another font and can be wider than this
+estimate; the calibration test therefore only checks resolved families.
 """
 from __future__ import annotations
 

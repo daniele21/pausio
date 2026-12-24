@@ -421,22 +421,35 @@ class RealFrames(unittest.TestCase):
     def test_text_width_estimate_is_conservative_against_libass(self):
         from pausio.captions import CAPTION_FONTS
         sample = "Il rischio è nei PERMESSI 1.379"
-        for family in CAPTION_FONTS:
-            for weight, bold in ((400, "0"), (700, "-1")):
-                ass = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\n[V4+ Styles]\n"
+
+        def measure(family, bold):
+            ass = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\n[V4+ Styles]\n"
                        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
                        "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
                        "Alignment, MarginL, MarginR, MarginV, Encoding\n"
                        f"Style: S,{family},48,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,{bold},0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n"
                        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
                        f"Dialogue: 0,0:00:00.00,0:00:06.00,S,,0,0,0,,{{\\pos(20,900)}}{sample}\n")
-                pixels = self.frame(ass, 0.5)
-                cols = {n % 1080 for n, (r, g, b) in enumerate(pixels) if r > 200 and g > 200 and b > 200}
-                actual = max(cols) - min(cols) + 1
-                estimate = text_width(sample, family, 48, weight=weight)
+            pixels = self.frame(ass, 0.5)
+            cols = {n % 1080 for n, (r, g, b) in enumerate(pixels) if r > 200 and g > 200 and b > 200}
+            return max(cols) - min(cols) + 1
+
+        # The table is calibrated on the macOS system fonts Pausio renders with.
+        # Where libass substitutes a family (e.g. Linux CI without Avenir Next),
+        # the drawn glyphs are another font's, so only resolved families are checked.
+        substitute = {bold: measure("PausioNoSuchFontFamily", bold) for bold in ("0", "-1")}
+        checked = 0
+        for family in CAPTION_FONTS:
+            for weight, bold in ((400, "0"), (700, "-1")):
+                actual = measure(family, bold)
                 with self.subTest(family=family, weight=weight):
+                    if actual == substitute[bold]:
+                        self.skipTest(f"{family} is not installed here; libass substitutes it")
+                    estimate = text_width(sample, family, 48, weight=weight)
                     self.assertGreaterEqual(estimate, actual)
                     self.assertLessEqual(estimate, actual * 1.3)
+                    checked += 1
+        self.assertGreater(checked, 0, "no allowlisted font is resolved by libass on this machine")
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
