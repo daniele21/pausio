@@ -716,7 +716,7 @@ function drawCaptionEditor(){
     save.className="text-button";save.textContent="Salva testo";save.disabled=working();
     save.addEventListener("click",()=>run(async()=>{
       if(input.value.trim()===cue.text)return;
-      await edit("caption.correct",{caption_id:cue.id,text:input.value.trim()});
+      await edit("caption.correct",{caption_id:cue.id,text:input.value.trim(),keep_word_timing:true});
     }));
     const timing=document.createElement("div");
     timing.className="caption-timing-fields";

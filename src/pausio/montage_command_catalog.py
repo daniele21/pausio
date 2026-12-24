@@ -17,8 +17,8 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .captions import (CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_STYLES, MAX_CAPTION_LENGTH,
-                       MAX_CAPTIONS)
+from .captions import (CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_STYLES, EMPHASIS_READABLE_MAX,
+                       MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_EMPHASIS_PER_CUE)
 from .graphic_overlays import ANIMATIONS, KINDS, MAX_GRAPHICS
 from .image_overlays import MAX_IMAGE_OVERLAYS
 from .montage_access import MAX_BATCH_BYTES, MAX_BATCH_EDITS, MONTAGE_EDIT_TYPES
@@ -116,10 +116,15 @@ _GRAPHIC_ROW = _obj(
      "text": {"type": "string", "minLength": 1, "maxLength": 100}, "kind": {"type": "string", "enum": sorted(KINDS)},
      "animation": {"type": "string", "enum": sorted(ANIMATIONS)}, "x_pct": _int(15, 85, "percent"),
      "y_pct": _int(8, 62, "percent"), "font_size": _int(36, 104, "px@1080x1920"), "color": _HEX_COLOR})
+_WORD_INDEX = {"type": "integer", "minimum": 0, "x-unit": "word index",
+               "description": "0-based index of a whitespace-separated word of the cue text"}
+_EMPHASIS = {"type": "array", "maxItems": MAX_EMPHASIS_PER_CUE, "uniqueItems": True, "items": _WORD_INDEX}
 _CUE = _obj({"id": _ID, "start_ms": _ms("source"), "end_ms": _ms("source"),
              "text": {"type": "string", "minLength": 1, "maxLength": MAX_CAPTION_LENGTH}},
-            {"words": {"type": "array", "minItems": 1, "maxItems": 12, "items": _obj(
-                {"text": {"type": "string", "minLength": 1}, "start_ms": _ms("source"), "end_ms": _ms("source")})}})
+            {"words": {"type": "array", "minItems": 1, "maxItems": MAX_CAPTION_WORDS, "items": _obj(
+                {"text": {"type": "string", "minLength": 1}, "start_ms": _ms("source"), "end_ms": _ms("source")})},
+             "emphasis": {**_EMPHASIS, "minItems": 1,
+                          "description": "Sorted key-term word indexes (omit when none)"}})
 _STYLE = {"type": "string", "enum": list(CAPTION_STYLES)}
 _CAPTION_CONFIG = _obj(
     {"preset": {"type": "string", "enum": [*CAPTION_STYLES, "custom"]},
@@ -272,15 +277,31 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                    requires=(*_CLIPS, "cached_transcripts"), consent=("text",),
                                    notes="Server builds cues from real cached ASR timings; stored as caption.sources.set."),
     "caption.correct": _d("none", _obj({"caption_id": _ref("caption id"),
-                                        "text": {"type": "string", "minLength": 1, "maxLength": MAX_CAPTION_LENGTH}}),
-                          {"caption_id": E["caption"], "text": "Ciao a tutti"},
+                                        "text": {"type": "string", "minLength": 1, "maxLength": MAX_CAPTION_LENGTH}},
+                                       {"keep_word_timing": {**_BOOL, "description":
+                                           "true = keep verified word timing that maps 1:1; absent/false = legacy drop"}}),
+                          {"caption_id": E["caption"], "text": "Ciao a tutti", "keep_word_timing": True},
                           requires=(*_CLIPS, "captions"), consent=("text",),
-                          notes="Drops word timings of that cue."),
+                          notes="Send keep_word_timing: true. Then verified word timing is kept only when every new "
+                                "word maps 1:1 to an old timed word (same word or a same-length rewrite); any "
+                                "inserted/merged word makes the cue untimed. Without it (legacy payload) the cue's "
+                                "word timing is always dropped. Emphasis is re-mapped in both modes."),
+    "caption.emphasis.set": _d("none", _obj({"caption_id": _ref("caption id"), "word_indexes": _EMPHASIS}),
+                               {"caption_id": E["caption"], "word_indexes": [0]},
+                               requires=(*_CLIPS, "captions"), consent=("text",),
+                               bounds=[f"0–{MAX_EMPHASIS_PER_CUE} distinct indexes < number of words in the cue text",
+                                       "empty list clears emphasis",
+                                       f"readiness warns above {EMPHASIS_READABLE_MAX} per cue or when every word is emphasized"],
+                               notes="Replaces the cue's key-term set. Words are the whitespace-separated tokens of "
+                                     "the source cue text. Rendered as a fixed key colour in every preset; kinetic "
+                                     "adds a pulse only on words with verified timing. Survives cuts, undo/redo and "
+                                     "corrections (re-mapped; dropped for removed words)."),
     "caption.retime": _d("source", _obj({"caption_id": _ref("caption id"), "start_ms": _ms("source"),
                                          "end_ms": _ms("source")}),
                          {"caption_id": E["caption"], "start_ms": 400, "end_ms": 1600},
                          requires=(*_CLIPS, "captions"), consent=("text",),
-                         bounds=["no overlap with neighbouring cues", "end_ms <= take duration"]),
+                         bounds=["no overlap with neighbouring cues", "end_ms <= take duration"],
+                         notes="Drops word timings of that cue (display window changed, speech did not); keeps emphasis."),
     "caption.style": _d("none", _obj({"style": _STYLE}), {"style": "boxed"}, requires=(*_CLIPS, "captions"),
                         consent=("text",), notes="Resets caption_config to the preset."),
     "caption.configure": _d("none", _obj({"config": _CAPTION_CONFIG}), {"config": _CONFIG_EXAMPLE},

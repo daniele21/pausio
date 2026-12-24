@@ -24,6 +24,7 @@ function createLibraryReadinessUI({element,button,post,scope,time,play}){
     caption_too_short:['Sottotitolo troppo breve','Resta a schermo troppo poco per essere letto.'],
     caption_too_long:['Sottotitolo troppo lungo','Supera le due righe di Pausio: accorcialo o dividilo.'],
     caption_reading_speed_high:['Lettura troppo veloce','Accorcia il testo o allunga la frase.'],
+    caption_emphasis_dense:['Troppe parole chiave','Evidenzia una o due parole per frase: se tutto è in risalto, niente lo è.'],
     caption_flicker_gap:['Pausa minima fra sottotitoli','Una pausa così breve può sfarfallare: chiudila o allargala.'],
     caption_font_outside_trial:['Dimensione sottotitoli fuori prova','La prova usa 60–72 px a 1080×1920: verifica la leggibilità sul telefono.'],
     captions_absent:['Nessun sottotitolo','Genera e rivedi i sottotitoli se la piattaforma li richiede.'],
