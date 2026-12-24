@@ -197,9 +197,8 @@ def word_intersections(base, candidate, *, text):
     """New clip boundaries falling strictly inside real aligned caption words."""
     if not text:
         return {"status": "unknown", "reason": "text_consent_required"}
-    words = {}
-    for entry in candidate.view.source_captions:
-        words[entry["sha256"]] = [w for cue in entry["cues"] for w in cue.get("words") or ()]
+    cues = {entry["sha256"]: entry["cues"] for entry in candidate.view.source_captions}
+    words = {sha: [w for cue in rows for w in cue.get("words") or ()] for sha, rows in cues.items()}
     old = {(c["source"]["sha256"], b) for c in base.view.clips for b in (c["start_ms"], c["end_ms"])}
     hits, unaligned, checked = [], 0, 0
     for clip in multi_output_clips(candidate):
@@ -209,7 +208,10 @@ def word_intersections(base, candidate, *, text):
             if (sha, boundary) in old or boundary in (0, clip["source"]["duration_ms"]):
                 continue
             checked += 1
-            if not words.get(sha):
+            # Coverage is decided at the cut, not per source: a cue whose words were
+            # invalidated (caption.correct/retime) leaves its span unchecked.
+            if not words.get(sha) or any(c["start_ms"] < boundary < c["end_ms"] and not c.get("words")
+                                         for c in cues[sha]):
                 unaligned += 1
                 continue
             for w in words[sha]:

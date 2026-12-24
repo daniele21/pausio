@@ -223,6 +223,44 @@ def _side(studio, lib, session, variant, current, index, tape, digest, disk, tex
     }, clips
 
 
+def _pair(before, after):
+    """Order-preserving pairing of two sorted time lists: every item of the
+    shorter list is paired, minimizing total time shift (ties keep the earlier
+    item). Returns the unpaired indexes of (before, after)."""
+    if len(before) > len(after):
+        extra_after, extra_before = _pair(after, before)
+        return extra_before, extra_after
+    n, m, inf = len(before), len(after), float("inf")
+    # cost[i][j]: first i of before paired within first j of after.
+    cost = [[0.0] * (m + 1)] + [[inf] * (m + 1) for _ in range(n)]
+    for i in range(1, n + 1):
+        for j in range(i, m + 1):
+            cost[i][j] = min(cost[i - 1][j - 1] + abs(before[i - 1] - after[j - 1]), cost[i][j - 1])
+    paired, i, j = set(), n, m
+    while i:
+        if cost[i][j] == cost[i][j - 1] and j > i:
+            j -= 1
+        else:
+            paired.add(j - 1); i -= 1; j -= 1
+    return [], [j for j in range(m) if j not in paired]
+
+
+def _join_delta(before, after):
+    """Added/removed join output times, keeping duplicate joins (same sources and
+    edges) as separate occurrences matched deterministically by output time."""
+    groups = {}
+    for side, joins in ((0, before), (1, after)):
+        for key, at in joins:
+            groups.setdefault(key, ([], []))[side].append(at)
+    added, removed = [], []
+    for old, new in groups.values():
+        old.sort(); new.sort()
+        gone, extra = _pair(old, new)
+        removed += [old[i] for i in gone]
+        added += [new[j] for j in extra]
+    return sorted(added), sorted(removed)
+
+
 def _clip_delta(before, after):
     def content(row):
         return json.dumps({k: v for k, v in row.items() if k not in ("output_start_ms", "output_end_ms")}, sort_keys=True)
@@ -305,8 +343,7 @@ def compare(studio, lib, session, variant, current, baseline_ref, candidate_ref,
     disk = _render_digests(studio, lib, session, variant, current)
     base, b_clips = _side(studio, lib, session, variant, current, b_index, baseline, digests[b_index], disk, text)
     cand, c_clips = _side(studio, lib, session, variant, current, c_index, candidate, digests[c_index], disk, text)
-    b_joins, c_joins = dict(_joins(b_clips)), dict(_joins(c_clips))
-    added_joins = sorted(at for key, at in c_joins.items() if key not in b_joins)
+    added_joins, removed_joins = _join_delta(_joins(b_clips), _joins(c_clips))
     b_cues, c_cues = _cue_ids(baseline), _cue_ids(candidate)
     cues_added = sorted(i for i in c_cues if c_cues[i] > b_cues.get(i, 0))
     cues_removed = sorted(i for i in b_cues if b_cues[i] > c_cues.get(i, 0))
@@ -335,7 +372,7 @@ def compare(studio, lib, session, variant, current, baseline_ref, candidate_ref,
             "changed_ranges": _filter_layers(montage_batch.changed_ranges(baseline, candidate),
                                              baseline, candidate, composition),
             "joins": {"count": cand["joins"]["count"] - base["joins"]["count"],
-                      "added": len(added_joins), "removed": sum(k not in c_joins for k in b_joins),
+                      "added": len(added_joins), "removed": len(removed_joins),
                       "added_output_ms": added_joins[:MAX_IDS],
                       "new_boundaries_inside_words": _strip_words(
                           montage_batch.word_intersections(baseline, candidate, text=text))},

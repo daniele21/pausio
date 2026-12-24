@@ -128,7 +128,7 @@ In the primary **Monta con AI** panel select an unapproved variant (or leave **N
 - Direct draft apply: `pausio_apply_montage_edits({scope,variant,revision,commands})`; same 1–24 command validation and reducer as stage, max 60 batches/grant. Illegal commands, stale revisions and unauthorized assets fail atomically.
 - Source observation: `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`, `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`; source time and verified hash, real bounded JPEG/WAV. Source and preview share rate limits and grant totals.
 - Preview observation: existing montage frame/audio tools reuse the selected Director modality permissions across draft revisions, not a stale artifact.
-- Dry run: `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
+- Dry run: `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`. Coverage is judged at each cut: a boundary on a take without word timing, or inside a cue whose word timing was dropped by `caption.correct`/`caption.retime`, counts in `boundaries_without_word_timing` and makes the status `partial`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
 - Proposal-only mode below remains supported, without any implicit upgrade.
 
 ## Multi-take proposal-only workflow and exact contract
@@ -446,12 +446,14 @@ inside_words (null without text consent), word_check, caption_cut_at_join,
 clip_very_short}`, `captions {cue_count, cue_overlaps, scene_template_overlaps,
 issues{caption_* counts}}`, `readiness {summary, status, issue_codes{code:count},
 issues_omitted}` (D3 `assess` run on that draft), `render {status:
-current|matched_digest|stale|absent|unknown, kind, matched_revision}` and
+current|matched_digest|measured_report|stale|absent|unknown, kind, matched_revision}` and
 `loudness {status: measured|unknown, reason, measured_on, integrated_lufs,
 true_peak_dbtp, loudness_range_lu, master_target_status}`. Deltas (candidate −
 baseline): `duration_ms`; `clips {added, removed, changed, moved}` by stable
 clip ID; `changed_ranges` (D2 `changed_ranges`); `joins {count, added, removed,
-added_output_ms, new_boundaries_inside_words}` (D2 `word_intersections`
+added_output_ms, new_boundaries_inside_words}` (a join is the pair of source
+edges; repeated identical joins count separately and are paired by output time,
+so A→B→A→B vs A→B→A adds the join at its own time; D2 `word_intersections`
 without the word text; `unknown` without text consent); `captions {cue_count,
 cue_overlaps, cues_added, cues_removed}` (IDs only); `issues {code: delta}`;
 `loudness {status, integrated_lu, true_peak_db}` only when both sides are
