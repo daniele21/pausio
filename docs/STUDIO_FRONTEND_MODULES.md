@@ -34,3 +34,11 @@ There is **no npm installation, bundler or framework dependency**.
   state, no chat networking, no automatic action on a montage. Revoke local
   playback URLs on discard/replacement/session switch. Requests use the
   existing same-origin Studio transport.
+
+- `library_readiness_ui.js` + `library_readiness_ui.css`: read-only D3
+  publication readiness section (collapsed, under *Genera anteprima*). It
+  calls `POST /api/library/montage-readiness` for the current revision, keeps
+  only the last report as ephemeral view state, seeks the rendered preview or
+  source take for an issue range and highlights timeline clips. It never
+  edits, renders or approves. Loaded before `library.js`, which calls
+  `readinessUI.draw(project,busy,key)` once per draw.

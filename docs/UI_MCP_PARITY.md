@@ -30,7 +30,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
 | Discover command payloads (D1) | Not yet: Studio advanced controls still hard-code their forms (deferred gap) | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
-| Publication readiness (D3) | **Backend only:** `POST /api/library/montage-readiness {session,variant,revision}` (no UI panel yet — gap) | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
+| Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
 | Compare drafts (D4) | **Backend only:** `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}` (no UI yet — gap) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
@@ -337,9 +337,34 @@ replay: zero-length or <100 ms clips, overlapping captions within a source,
 and image/video/audio overlays or scenes past the output end. Output caption
 overlaps across clips are impossible by construction.
 
-**Gap:** Studio has the endpoint but no readiness panel yet; linking each
-issue to the timeline (seek to `output_range.start_ms`) is a follow-up UI
-ticket in a focused `studio_static` module with Playwright coverage.
+**Studio UI.** `studio_static/library_readiness_ui.js` (+ `library_readiness_ui.css`)
+adds a collapsed *Pronto per pubblicare?* section under *Genera anteprima*
+in the montage review flow (no new primary panel). *Verifica ora* fetches the
+endpoint for the current session/variant/revision; once requested, the open
+section re-reads after each edit (new revision) and when a preview/review
+render finishes. It shows render status (current with measured integrated
+LUFS, target, true peak and LRA; stale/absent with a prompt to generate a
+preview), counts per severity, the blocked/needs-review verdict, and issues
+grouped by severity with Italian labels and hints per code, readable
+measured values and the evidence source (IDs omitted). It always states that
+listening and black frames are not verified and that final approval/export
+stay manual. Each issue with `output_range` is a keyboard-operable button:
+with a current preview it seeks `#assembly-player` to `start_ms` (edited
+output time); otherwise it seeks the source take at the projected source
+time of the containing clip and says so. Intersecting timeline clips are
+highlighted until the revision changes. The UI never edits, renders,
+approves or applies a `candidate_command`, and text is set via `textContent`
+only (the endpoint returns no caption text). Playwright
+(`tests/browser/test_readiness_playwright.py`) drives the real flow (UI
+session, upload, clips, readiness vs endpoint JSON, source seek, real FFmpeg
+preview → `current` with real LUFS, keyboard seek of the preview, trim →
+`stale`) and checks 1440/390/320 px without horizontal overflow.
+
+**Remaining gaps:** issue hints are Italian copies keyed by code (the server
+`suggestion` is English and only used for unknown future codes); clip-level
+ranges are highlighted per clip, not as a sub-clip range marker; no
+`candidate_command` shortcut (deliberately: edits stay explicit); screen
+reader and Safari behaviour are not verified.
 
 ## Compare drafts (D4)
 

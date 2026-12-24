@@ -109,15 +109,14 @@ adding a separate tool for each effect.
    unknown). Studio shows the same report on staged AI proposals. Not done:
    a Studio dry run for human-authored batches, layout-geometry caption
    collisions, ASR-transcript (non-caption) word checks, and real ChatGPT/Claude
-   client discovery of the 45-tool catalog.
+   client discovery of the 46-tool catalog.
 3. **D3 · Inspect publication readiness.** Proposed pausio_get_montage_readiness
    takes scope, variant and revision. Return render revision, measured values,
    issue codes, severity, output ranges, evidence availability and suggested
    fixes. Studio links each issue to its timeline location. Reuse preview jobs
    for expensive measures. A stale render or absent listening check stays
    unknown. Never return private text without grant or auto-approve.
-   *Status (D3): server + Studio backend implemented,
-   Studio UI pending.* `pausio_get_montage_readiness` and
+   *Status (D3): server, Studio backend and Studio UI implemented.* `pausio_get_montage_readiness` and
    `POST /api/library/montage-readiness` share `montage_readiness.collect` and
    return identical JSON (tested over real HTTP). It reads only, binds to the
    revision, is limited to 12/min, and never returns text. Its timeline checks
@@ -126,10 +125,13 @@ adding a separate tool for each effect.
    outside the trial size, and muted/absent audio. Integrated LUFS and true
    peak come only from the measured sidecar of a preview of the exact current
    tape. A stale or absent render, black frames (not detected by the renderer)
-   and listening stay `unknown`. Not done: the Studio panel linking issues to
-   the timeline (the endpoint exists, the UI gap is recorded in
-   UI_MCP_PARITY.md), black-frame detection, and a real-client tools/list
-   check after refresh. Contract: UI_MCP_PARITY.md § Publication readiness.
+   and listening stay `unknown`. Studio shows a collapsed *Pronto per
+   pubblicare?* section in the review flow (`library_readiness_ui.js`): render
+   status with measured LUFS, severity counts, Italian issue labels, and
+   keyboard-operable issues that seek the current preview (output time) or the
+   source take, with timeline highlight; covered by a real Playwright flow.
+   Not done: black-frame detection, a sub-clip range marker on the timeline,
+   and a real-client tools/list check after refresh. Contract: UI_MCP_PARITY.md § Publication readiness.
 4. **D4 · Compare drafts.** Design scoped snapshots and comparison only after
    D1–D3. Bind baseline and candidate to immutable revisions within authorized
    scope. Compare duration, join risk, captions, loudness and matched frames.

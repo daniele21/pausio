@@ -14,7 +14,7 @@ Pausio **non è un agente AI autonomo**: il client ChatGPT/Claude valuta contenu
 - [cli.py](../src/pausio/cli.py): interfaccia CLI.
 - [SCENE_TEMPLATES_V1.md](SCENE_TEMPLATES_V1.md) e [EDITORIAL_MOTION_SYSTEM_V1.md](EDITORIAL_MOTION_SYSTEM_V1.md): scene disponibili e loro limiti.
 
-**Attenzione: server ≠ client.** Il server dichiara **20 tool MCP**. L'elenco effettivamente invocabile da ChatGPT/Claude dipende dal connettore e dal suo aggiornamento: leggere le capability, quindi verificare il risultato reale di **tools/list** nel client. Un tool dichiarato dal codice non va considerato raggiungibile dalla chat finché non compare tra quelli connessi.
+**Attenzione: server ≠ client.** Il server dichiara **46 tool MCP** (`TOOLS` in mcp_tool_catalog.py): 20 dell'editor singolo legacy v10 elencati nella sezione 3, 23 del multi-take v11 (`pausio_list_sessions` … `pausio_compare_montage_drafts`, vedi in fondo e [UI_MCP_PARITY.md](UI_MCP_PARITY.md)) e 3 per campioni condivisi e code di lavoro (`pausio_list_shared_samples`, `pausio_read_shared_sample`, `pausio_get_batch_status`). L'elenco effettivamente invocabile da ChatGPT/Claude dipende dal connettore e dal suo aggiornamento: leggere le capability, quindi verificare il risultato reale di **tools/list** nel client. Un tool dichiarato dal codice non va considerato raggiungibile dalla chat finché non compare tra quelli connessi.
 
 ## 2. Mappa decisionale rapida
 
@@ -38,7 +38,9 @@ Pausio **non è un agente AI autonomo**: il client ChatGPT/Claude valuta contenu
 | Ascoltare un breve campione vero | **pausio_get_audio_context** | Solo con consenso audio separato in Studio; non misura LUFS |
 | Produrre il MP4 finale | **pausio_render_approved_video** | Solo **dopo approvazione manuale** della timeline in Studio; output locale |
 
-## 3. Tutti i 20 tool MCP
+## 3. I 20 tool MCP dell'editor singolo (legacy v10)
+
+Questa sezione elenca solo il sottoinsieme legacy v10 dei 46 tool dichiarati. I tool del multi-take v11 sono descritti in fondo alla pagina e in [UI_MCP_PARITY.md](UI_MCP_PARITY.md); `pausio_list_shared_samples`, `pausio_read_shared_sample` e `pausio_get_batch_status` sono documentati nello schema di mcp_tool_catalog.py.
 
 ### 3.1 Scoprire e osservare: 8 tool
 
@@ -182,13 +184,13 @@ La CLI e il MCP non espongono necessariamente le stesse operazioni o lo stesso c
 - **No invio dell'MP4 in ChatGPT** via MCP, né accesso generico ai file del Mac; solo export/download locali in Studio.
 - **No audio mastering LUFS**, trascrizione senza pesi in cache, né approvazione finale unattended.
 - **No tool di semantic editing autonomo** in Pausio: le scelte editoriali le produce il client e Pausio le valida/esegue.
-- **No garanzia** che i 20 tool server siano esposti dal connettore ChatGPT installato: controllare tools/list. I tool visual/audio possono inoltre dipendere dal supporto del client ai contenuti MCP multimediali.
+- **No garanzia** che i 46 tool server siano esposti dal connettore ChatGPT installato: controllare tools/list. I tool visual/audio possono inoltre dipendere dal supporto del client ai contenuti MCP multimediali.
 - Non dedurre che il **karaoke word-by-word** o transizioni non dichiarate siano implementati: verificarne il comportamento nel reducer e nel render effettivo prima di prometterli.
 
 ## 9. Manutenzione del catalogo
 
 Quando cambia l'API MCP, aggiornare contemporaneamente **mcp_tool_catalog.py**, **local_mcp.py**, questo documento e i test **tests/test_local_mcp.py**. Verificare che:
-1. ogni tool in **TOOLS** compaia nella sezione 3 e nelle decisioni pertinenti;
+1. ogni tool in **TOOLS** compaia nella sezione 3 (legacy v10) o nella parte multi-take v11 / [UI_MCP_PARITY.md](UI_MCP_PARITY.md), e nelle decisioni pertinenti;
 2. ogni tipo in **EDIT_TYPES** compaia nella sezione 4, senza tipi estranei;
 3. ogni comando nella CLI **build_parser** compaia nella sezione 5;
 4. i riferimenti SOURCE/OUTPUT, revisioni, consensi, limiti e approvazione corrispondano al comportamento dei test;

@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
-  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css">
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css">
   <script defer src="/library_audio_ui.js"></script>
   <script defer src="/library_evidence_ui.js"></script>
   <script defer src="/library_edit_ui.js"></script>
   <script defer src="/library_scene_ui.js"></script>
   <script defer src="/library_composition_ui.js"></script>
   <script defer src="/library_validation_ui.js"></script>
+  <script defer src="/library_readiness_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
 <body class="library-page">
@@ -125,6 +126,7 @@
           </section>
           <div class="library-inline"><button id="undo" class="button button-outline">↶ Annulla</button><button id="redo" class="button button-outline">↷ Ripeti</button></div>
           <button id="preview" class="button button-outline">Genera anteprima</button>
+          <details id="readiness-options" class="library-options"><summary>Pronto per pubblicare?</summary><div id="readiness-panel"></div></details>
           <button id="approve" class="button button-outline">Conferma montaggio</button>
           <button id="export" class="button button-primary">Esporta MP4</button>
           <a id="download" class="button button-primary" hidden download>Scarica MP4</a>

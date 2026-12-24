@@ -56,7 +56,10 @@ class StudioPlaywrightAudit(unittest.TestCase):
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
         self.thread.start()
         self.pw=sync_playwright().start()
-        self.browser=self.pw.chromium.launch(headless=True,args=["--no-sandbox"])
+        options={"headless":True,"args":["--no-sandbox"]}
+        # Same opt-in as test_library_playwright: a branded Chrome decodes H.264 on macOS.
+        if os.environ.get("PAUSIO_CHROMIUM_EXECUTABLE"):options["executable_path"]=os.environ["PAUSIO_CHROMIUM_EXECUTABLE"]
+        self.browser=self.pw.chromium.launch(**options)
         self.context=self.browser.new_context(viewport={"width":1440,"height":900},accept_downloads=True)
         self.page=self.context.new_page()
         self.errors=[]
@@ -1335,7 +1338,9 @@ class StudioPlaywrightAudit(unittest.TestCase):
         keyed=self.wait_state("revision",dragged["project_revision"]+1)
         self.assertEqual(keyed["caption_config"]["y_pct"],
                          dragged["caption_config"]["y_pct"]-1)
-        self.page.locator('[data-caption-setting="text_color"]').fill("#FFCC00")
+        # <input type=color> values are lowercase in the DOM; Playwright rejects
+        # an uppercase fill as malformed. Studio upper-cases the command value.
+        self.page.locator('[data-caption-setting="text_color"]').fill("#ffcc00")
         recolored=self.wait_state("revision",keyed["project_revision"]+1)
         self.assertEqual(recolored["caption_config"]["text_color"],"#FFCC00")
         self.page.locator("#caption-font-family").select_option("Georgia")
