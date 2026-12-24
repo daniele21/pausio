@@ -1,0 +1,36 @@
+/* Advanced typed-command batch editor (library_command_editor_ui.js). Reuses
+   Studio tokens; collapsed by default inside the timeline panel. */
+#montage-command-editor .command-editor-form { display:grid; gap:10px; margin:12px 0; min-width:0; }
+#montage-command-editor .command-editor-type { display:grid; gap:5px; max-width:420px; }
+#montage-command-editor .command-editor-type select { width:100%; }
+#montage-command-editor .command-editor-meta { margin:0; overflow-wrap:anywhere; }
+#montage-command-editor .command-editor-limits { font-size:.9rem; color:var(--ink-secondary); }
+#montage-command-editor .command-editor-limits ul { margin:.35rem 0 0; padding-inline-start:1.2rem; overflow-wrap:anywhere; }
+#montage-command-editor .command-editor-group { min-width:0; margin:0; padding:0; border:0; }
+#montage-command-editor fieldset.command-editor-group { padding:10px; border:1px solid var(--border-soft); border-radius:8px; }
+#montage-command-editor fieldset.command-editor-group > legend { padding:0 4px; font-weight:600; color:var(--ink-secondary); }
+#montage-command-editor .command-editor-grid { margin:6px 0; }
+#montage-command-editor .command-editor-grid > label:not(.library-check),
+#montage-command-editor .command-editor-optional > label:not(.library-check),
+#montage-command-editor .command-editor-json { display:grid; gap:5px; min-width:0; overflow-wrap:anywhere; }
+#montage-command-editor .command-editor-grid > fieldset,
+#montage-command-editor .command-editor-json { grid-column:1/-1; }
+#montage-command-editor .command-editor-optional { display:grid; gap:4px; min-width:0; }
+#montage-command-editor .command-editor-grid input:not([type=checkbox]),
+#montage-command-editor .command-editor-grid select { width:100%; }
+#montage-command-editor input:invalid { border-color:var(--danger); }
+#montage-command-editor textarea { width:100%; min-width:0; box-sizing:border-box; background:var(--bg); color:var(--ink); border:1px solid var(--border); border-radius:7px; padding:8px 10px; font:13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; resize:vertical; }
+#montage-command-editor small { font-size:.8rem; }
+#montage-command-editor .command-editor-title { margin:14px 0 6px; }
+#montage-command-editor .command-editor-rows { display:grid; gap:8px; margin:0 0 10px; padding-inline-start:1.6rem; min-width:0; }
+#montage-command-editor .command-editor-row { padding:8px 10px; border:1px solid var(--border-soft); border-radius:8px; background:var(--surface); min-width:0; }
+#montage-command-editor .command-editor-row.is-editing { border-color:var(--accent); }
+#montage-command-editor .command-editor-row.is-error { border-color:var(--danger); box-shadow:inset 3px 0 0 var(--danger); }
+#montage-command-editor .command-editor-row-text { display:flex; flex-wrap:wrap; gap:4px 10px; min-width:0; overflow-wrap:anywhere; }
+#montage-command-editor .command-editor-row-text .muted { font-variant-numeric:tabular-nums; }
+#montage-command-editor .command-editor-row-error { margin:6px 0; color:var(--danger); overflow-wrap:anywhere; }
+#montage-command-editor .command-editor-row .library-inline { margin-top:6px; }
+#montage-command-editor .command-editor-report { margin-top:10px; padding:10px; border:1px solid var(--border-soft); border-radius:8px; overflow-wrap:anywhere; }
+#montage-command-editor .command-editor-report.is-stale { opacity:.7; border-style:dashed; }
+#montage-command-editor .command-editor-report > p { margin:0 0 6px; }
+#montage-command-editor button { white-space:normal; overflow-wrap:anywhere; }

@@ -3,13 +3,14 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
-  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css">
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_command_editor_ui.css">
   <script defer src="/library_audio_ui.js"></script>
   <script defer src="/library_evidence_ui.js"></script>
   <script defer src="/library_edit_ui.js"></script>
   <script defer src="/library_scene_ui.js"></script>
   <script defer src="/library_composition_ui.js"></script>
   <script defer src="/library_validation_ui.js"></script>
+  <script defer src="/library_command_editor_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
 <body class="library-page">
@@ -330,6 +331,10 @@
             </form>
             <div id="montage-scene-list"></div>
           </details>
+      <details id="montage-command-editor" class="library-edit-panel" hidden>
+        <summary>Comandi avanzati <span id="command-editor-count" class="library-chip">0 comandi</span></summary>
+        <div id="command-editor-body"></div>
+      </details>
       <div id="rendered-preview" hidden><h3>Anteprima renderizzata dagli originali</h3><video id="assembly-player" controls playsinline preload="metadata"></video></div>
     </section>
     </div>

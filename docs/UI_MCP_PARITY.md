@@ -22,14 +22,14 @@ effects and validation, not that remote clients can bypass user consent.
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
 | Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Director: direct source frame/audio tools; legacy: evidence-pack review/consent; motion clips local/file handoff |
-| Validate a batch before writing (D2) | Staged AI proposal panel shows the same report (projected duration, changed range, word intersections, missing assets, caption overlaps) | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.build_candidate` shared with stage/apply; nothing saved, staged, rendered or added to history. Gap: no Studio form to dry-run a human-authored batch; Studio only displays the report for agent proposals |
+| Validate a batch before writing (D2) | Staged AI proposal panel shows the same report; **Comandi avanzati → Verifica** dry-runs a human-authored batch (`POST /api/library/command-dry-run`) with the same renderer and highlights the failing row | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.validate_batch`/`build_candidate` + `report` shared by MCP stage/apply/validate and Studio `command-batch`/`command-dry-run` (`studio_command_editor.py`); nothing saved, staged, rendered or added to history. Gap: the human dry run has no per-minute limiter (local CSRF-guarded Studio only) |
 | Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
 | Final approval/export | Human Studio UI | Human-only | Explicit final confirmation revokes Director; export stays local |
 | JSON project import/export | UI | Agent reads scoped projection and submits typed edits | File-level transfer remains human-controlled |
 | Music/riser/SFX buses, fades, source trims, PIP images, source graphics, silent B-roll video | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Separate asset consent; shared renderer |
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
-| Discover command payloads (D1) | Not yet: Studio advanced controls still hard-code their forms (deferred gap) | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
+| Discover command payloads (D1) | **Comandi avanzati** (collapsed, timeline panel) generates forms from the same descriptors via `POST /api/library/command-descriptors`; the existing specialised panels still hard-code their own forms | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
 | Publication readiness (D3) | **Backend only:** `POST /api/library/montage-readiness {session,variant,revision}` (no UI panel yet — gap) | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
@@ -76,8 +76,49 @@ checks declaration, bridge and the real handler agree on 13 cases.
 
 Unverified: a real ChatGPT/Claude client's tools/list after connector refresh
 (new description, lookup arguments and fingerprint) and end-to-end client use
-of paged descriptors. Studio advanced controls do not yet render from these
-descriptors.
+of paged descriptors.
+
+### Studio advanced command editor (D1 + D2, human side)
+
+`studio_static/library_command_editor_ui.js` is a collapsed **Comandi
+avanzati** section inside the montage timeline panel (not a primary panel;
+the Director card stays the main path). It loads
+`POST /api/library/command-descriptors {}` → `{protocol_version, batch,
+clocks, descriptors}`, where `descriptors` is exactly the concatenated
+`pausio_get_capabilities` cursor pages (tested equal). Commands are grouped
+by family; each payload form is generated from the JSON Schema: integers
+with `x-unit`/bounds as number inputs (labels name the source/output/asset
+clock), enums as selects, booleans as checkboxes, patterned strings as text
+inputs, optional fields behind an explicit "Includi" checkbox, nested
+objects as fieldsets and arrays / free-form objects (`clip.split` parts,
+`caption.sources.set`, scene `content`, transcript maps) as JSON textareas
+that must parse. Examples are prefilled with real IDs from the current
+project (clips, takes, composition assets, captions, overlay/effect/scene
+rows; fresh IDs for new rows). Out-of-range integers are deliberately sent so
+the server, the only validator, reports them on the row.
+
+A batch holds up to 24 commands. **Verifica** posts
+`POST /api/library/command-dry-run {session, variant, revision, commands}`
+(same CSRF/Origin/`X-Pausio-Client` guards as every Studio POST; 409 on a
+stale revision) and receives the MCP validate shape with
+`mode:"human"`, `persisted:false`, indexed `errors`, `error_collection`,
+`before_duration_ms`, `write_blockers` (`job_running`), `resets_approval`
+and the shared `montage_batch.report` (projected duration, changed ranges,
+word intersections, missing assets, caption collisions), rendered by
+`library_validation_ui.js`. **Applica** is enabled only for an `ok` report
+whose batch and revision are unchanged, and posts the same commands to the
+existing `command-batch` mutation at that revision. `command-batch` now runs
+`studio_command_editor.build` → `montage_batch.build_candidate` (previously it
+accepted only ≤18 `video.transform.add`), so dry run and apply cannot drift.
+The write is atomic (all or nothing); each command remains one undo step.
+
+Human authority: the creator's batch uses the same v11 allowlist as agents
+(`MONTAGE_EDIT_TYPES`) with all session takes, composition assets and text;
+`timeline.approve` is not batchable and a batch may not end by restoring
+final approval (explicit "Conferma montaggio" only). Unchanged: the
+single-command `command` path for the specialised panels. Not done: a dry
+run for the specialised panels' single edits, a rate limit on the human
+dry run, and real-footage usability testing of the generated forms.
 
 ## AI Director workflow (single initial authorization)
 
