@@ -381,7 +381,13 @@ class ReadinessStudioMCP(unittest.TestCase):
         remote = call_tool("pausio_get_montage_readiness", args, client)
         local = self.post("montage-readiness", {"session": "shoot", "variant": "angle-a",
                                                 "revision": p["revision"], "caption_limits": limits})
-        self.assertEqual(remote, local)
+        # Without text consent MCP gets the aggregate SP-01 speech issue while the
+        # local creator reads word timing (parity holds per consent, tested in
+        # test_speech_integrity); the SP-02 caption part must be identical.
+        def caption_part(report):
+            return (report["caption_grouping"],
+                    [i for i in report["issues"] if i["code"].startswith("caption_")])
+        self.assertEqual(caption_part(remote), caption_part(local))
         grouping = remote["caption_grouping"]
         self.assertEqual(grouping["limits"]["max_words"], 4)
         self.assertTrue(grouping["commands"])
