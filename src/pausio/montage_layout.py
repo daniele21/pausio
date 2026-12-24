@@ -18,6 +18,7 @@ import math
 
 from .captions import validate_caption_config, default_caption_config
 from .project_commands import multi_output_captions, multi_output_graphics
+from .style_profiles import graphic_style
 
 LAYOUT_VERSION = 1
 CANVAS = (1080, 1920)
@@ -95,6 +96,9 @@ def elements(tape, dims=None):
         rows.append({"kind": "caption", "id": cue["id"], "start": cue["start_ms"], "end": cue["end_ms"],
                      "rect": rect, "layer": "ass_caption", "geometry": "estimated", "lines": lines})
     fonts = {"headline": ("Arial", 5), "stat": ("Impact", 10), "code": ("Courier New", 12), "tip": ("Avenir Next", 9)}
+    brand = graphic_style(getattr(tape.view, "style_profile", None))
+    if brand:  # SP-03: the renderer draws every non-code card in the profile's secondary family
+        fonts = {k: (("Courier New" if k == "code" else brand["font_family"]), pad) for k, (_, pad) in fonts.items()}
     for g in multi_output_graphics(tape):
         font, pad = fonts[g["kind"]]
         x, y = g["x_pct"] * CANVAS[0] / 100, g["y_pct"] * CANVAS[1] / 100

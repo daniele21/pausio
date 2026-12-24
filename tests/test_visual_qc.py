@@ -188,6 +188,23 @@ class LayoutPreflight(unittest.TestCase):
         self.assertEqual(result["measurements"]["layout"]["overlaps"], 1)
         self.assertEqual(result["measurements"]["layout"]["face_clearance"], "unknown")
 
+    def test_style_profile_card_font_is_used_for_graphic_extents(self):
+        # Integration SP-03 x SP-05: the renderer draws non-code cards in the profile's
+        # secondary family, so the layout estimate must use the same family.
+        from pausio import style_profiles as sp
+        p = self.base().append("graphic.overlay.add", {"graphic": graphic("1" * 32, "f", 2000, 4000, size=64,
+                                                                          text="Titolo abbastanza lungo")})
+        p = p.append("graphic.overlay.add", {"graphic": {**graphic("1" * 32, "c", 2000, 4000, y=50, size=48,
+                                                                   text="x = 1"), "kind": "code"}})
+        def rects(t):
+            return {r["id"]: r["rect"] for r in ml.elements(t)[0] if r["kind"] == "graphic"}
+        styled = p.append("style.profile.apply", sp.request_payload(
+            {"profile_id": "clean_tech", "version": 1, "overrides": {"type.secondary_family": "Verdana"}}))
+        before, after = rects(p), rects(styled)
+        width = lambda r: r[2] - r[0]
+        self.assertGreater(width(after["f" * 32]), width(before["f" * 32]))   # Verdana wider than Arial
+        self.assertEqual(after["c" * 32], before["c" * 32])                   # code cards keep Courier New
+
     def test_safe_area_violation_and_clean_layout(self):
         p = self.base()
         clean = mr.assess(p, sources=OK, render=current(p, None))
