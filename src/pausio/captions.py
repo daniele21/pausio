@@ -7,6 +7,8 @@ No model dependency, FFmpeg subprocess or I/O in this module.
 from __future__ import annotations
 
 import re
+import unicodedata
+from difflib import SequenceMatcher
 from typing import Any
 
 from pausio.domain import Interval
@@ -87,6 +89,110 @@ def default_caption_config(preset: str = "social") -> dict[str, Any]:
 
 MAX_CAPTIONS = 500
 MAX_CAPTION_LENGTH = 300
+MAX_CAPTION_WORDS = 12
+# Selective key-term emphasis (v11 ``caption.emphasis.set``). Indexes address
+# the whitespace-separated tokens of the cue text. Hard cap is a validation
+# bound; readiness warns earlier (see EMPHASIS_READABLE_MAX).
+MAX_EMPHASIS_PER_CUE = 4
+EMPHASIS_READABLE_MAX = 2
+KEY_EMPHASIS_COLOR = "#4DE3FF"
+_KEY_EMPHASIS_FALLBACK = "#FFCD65"
+_FOCUS_COLOR = "#FFCD65"
+_ATTACHED = ",.;:!?%"
+
+
+def caption_tokens(text: str) -> list[str]:
+    """Display tokens addressed by emphasis indexes: whitespace-split text."""
+    return text.split()
+
+
+def _token_key(token: str) -> str:
+    folded = unicodedata.normalize("NFC", token).casefold()
+    stripped = "".join(ch for ch in folded if not unicodedata.category(ch).startswith("P"))
+    return stripped or folded
+
+
+def _joined_words(texts: list[str]) -> str:
+    return re.sub(r"\s+([,.;:!?%])", r"\1", " ".join(texts))
+
+
+def word_token_groups(text: str, words: list[dict] | None) -> list[list[int]] | None:
+    """Verified word indexes composing each display token of ``text``.
+
+    Mirrors the join rule used to build cue text from ASR words (a word that
+    starts with ``,.;:!?%`` attaches to the previous token). Returns None when
+    a word holds whitespace or the words do not rebuild the text exactly, so
+    callers fall back to "untimed" instead of guessing.
+    """
+    if not words:
+        return None
+    groups: list[list[int]] = []
+    for index, word in enumerate(words):
+        value = word.get("text") if isinstance(word, dict) else None
+        if not isinstance(value, str) or not value or value != value.strip() or len(value.split()) != 1:
+            return None
+        if groups and value[0] in _ATTACHED:
+            groups[-1].append(index)
+        else:
+            groups.append([index])
+    tokens = caption_tokens(text)
+    rebuilt = ["".join(words[i]["text"] for i in group) for group in groups]
+    if rebuilt != tokens or _joined_words([w["text"] for w in words]) != text:
+        return None
+    return groups
+
+
+def correct_caption(cue: dict, text: str) -> dict:
+    """Apply a text correction, keeping only timing that maps one-to-one.
+
+    Old and new display tokens are aligned with a deterministic difflib diff on
+    case/punctuation-normalized tokens. A new token inherits the exact verified
+    clock of its old token only inside ``equal`` blocks or equal-length
+    ``replace`` blocks (a spelling fix keeps its slot). Inserted tokens and
+    unequal replacements have no verified clock: the whole cue then becomes
+    untimed (no partial ``words``), so cut checks and the renderer never treat
+    it as aligned. Deleted tokens simply disappear. Emphasis follows the same
+    mapping; emphasis on removed or re-written (unmapped) tokens is dropped.
+    """
+    old_tokens, new_tokens = caption_tokens(cue["text"]), caption_tokens(text)
+    matcher = SequenceMatcher(None, [_token_key(t) for t in old_tokens],
+                              [_token_key(t) for t in new_tokens], autojunk=False)
+    mapping: dict[int, int] = {}
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal" or (tag == "replace" and i2 - i1 == j2 - j1):
+            for k in range(j2 - j1):
+                mapping[j1 + k] = i1 + k
+    result = {k: v for k, v in cue.items() if k not in ("words", "emphasis")}
+    result["text"] = text
+    emphasized = set(cue.get("emphasis") or ())
+    kept = sorted(j for j, i in mapping.items() if i in emphasized)
+    if kept:
+        result["emphasis"] = kept
+    groups = word_token_groups(cue["text"], cue.get("words"))
+    if groups is not None and len(mapping) == len(new_tokens) and new_tokens:
+        words = [{"text": new_tokens[j],
+                  "start_ms": min(cue["words"][w]["start_ms"] for w in groups[mapping[j]]),
+                  "end_ms": max(cue["words"][w]["end_ms"] for w in groups[mapping[j]])}
+                 for j in range(len(new_tokens))]
+        if len(words) <= MAX_CAPTION_WORDS and _joined_words([w["text"] for w in words]) == text:
+            result["words"] = words
+    return result
+
+
+def validate_emphasis(raw: object, text: str) -> list[int]:
+    """Canonical (sorted, unique) bounded token indexes for ``text``."""
+    count = len(caption_tokens(text))
+    if (not isinstance(raw, list) or len(raw) > MAX_EMPHASIS_PER_CUE
+            or any(type(i) is not int or not 0 <= i < count for i in raw)
+            or len(set(raw)) != len(raw)):
+        raise ValueError(
+            f"Enfasi: fino a {MAX_EMPHASIS_PER_CUE} indici di parola distinti del sottotitolo.")
+    return sorted(raw)
+
+
+def emphasis_density(cue: dict) -> tuple[int, int]:
+    """(emphasized tokens, total tokens) for the readability guard."""
+    return len(cue.get("emphasis") or ()), len(caption_tokens(cue["text"]))
 
 
 def _text(words: list[str]) -> str:
@@ -197,6 +303,12 @@ def propose_captions(
     return cleaned
 
 
+def _emphasized_words(cue: dict) -> set[int]:
+    groups = word_token_groups(cue["text"], cue.get("words")) or []
+    emphasis = set(cue.get("emphasis") or ())
+    return {w for token, group in enumerate(groups) if token in emphasis for w in group}
+
+
 def remap_captions(
     cues: tuple[dict, ...] | list[dict], keep: tuple[Interval, ...],
 ) -> list[dict]:
@@ -221,11 +333,17 @@ def remap_captions(
                 continue
             aligned = cue.get("words")
             clipped_words = []
+            # Emphasis rides on verified words through a cut: a kept word of an
+            # emphasized token keeps its token emphasized in the output text.
+            emphasized = _emphasized_words(cue) if aligned else set()
+            kept_emphasis = set()
             if aligned:
-                for word in aligned:
+                for index, word in enumerate(aligned):
                     # A clipped partial word must not become a fabricated
                     # full-word highlight in the output timeline.
                     if start <= word["start_ms"] and word["end_ms"] <= end:
+                        if index in emphasized:
+                            kept_emphasis.add(len(clipped_words))
                         clipped_words.append({
                             "start_ms": offset + word["start_ms"]-segment.start_ms,
                             "end_ms": offset + word["end_ms"]-segment.start_ms,
@@ -240,6 +358,12 @@ def remap_captions(
             }
             if clipped_words:
                 mapped["words"] = clipped_words
+                groups = word_token_groups(mapped["text"], clipped_words) or []
+                emphasis = [t for t, group in enumerate(groups) if kept_emphasis.intersection(group)]
+            else:
+                emphasis = list(cue.get("emphasis") or ())
+            if emphasis:
+                mapped["emphasis"] = emphasis
             output.append(mapped)
         offset += segment.end_ms - segment.start_ms
     return output
@@ -265,6 +389,43 @@ def _ass_text(value: str) -> str:
 def _ass_color(rgb: str, *, alpha: str = "00") -> str:
     """ASS requires the AABBGGRR color channel order."""
     return f"&H{alpha}{rgb[5:7]}{rgb[3:5]}{rgb[1:3]}".upper()
+
+
+def _render_emphasis(cue: dict, count: int) -> set[int]:
+    """Emphasis indexes the renderer trusts; malformed rows render plain."""
+    raw = cue.get("emphasis")
+    if (not isinstance(raw, list) or len(raw) > MAX_EMPHASIS_PER_CUE
+            or any(type(i) is not int or not 0 <= i < count for i in raw)):
+        return set()
+    return set(raw)
+
+
+def _verified_token_clocks(cue: dict, start: int, end: int) -> list[tuple[int, int, int]]:
+    """(token index, start, end) from verified word clocks, clamped to the cue.
+
+    Defense in depth: words must be integer, ordered, non-overlapping and
+    rebuild the text exactly; otherwise nothing is animated (never guessed).
+    """
+    words = cue.get("words")
+    groups = word_token_groups(cue["text"], words)
+    if groups is None:
+        return []
+    previous = None
+    for word in words:
+        a, b = word.get("start_ms"), word.get("end_ms")
+        if type(a) is not int or type(b) is not int or a < 0 or b <= a or (
+                previous is not None and a < previous):
+            return []
+        previous = b
+    if words[-1]["end_ms"] > end:
+        return []
+    clocks = []
+    for token, group in enumerate(groups):
+        a = max(start, words[group[0]]["start_ms"])
+        b = min(end, words[group[-1]]["end_ms"])
+        if b - a >= 50:
+            clocks.append((token, a, b))
+    return clocks
 
 
 def ass_document(
@@ -300,49 +461,73 @@ def ass_document(
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, "
         "MarginV, Effect, Text\n"
     )
+    key = _ass_color(KEY_EMPHASIS_COLOR if config["text_color"] != KEY_EMPHASIS_COLOR
+                     else _KEY_EMPHASIS_FALLBACK)
+    focus = _ass_color(_FOCUS_COLOR)
+    position = f"{{\\an5\\pos({x},{y})}}"
+
+    def line(tokens: list[str], emphasis: set[int], active: int | None = None,
+             pop: int | None = None) -> str:
+        # Fixed allowlisted override tags only; tokens are already escaped.
+        parts = []
+        for index, token in enumerate(tokens):
+            if not token:
+                continue
+            if index == active:
+                tags = "\\c" + focus + ("\\3c" + key if index in emphasis else "")
+            elif index == pop:
+                tags = "\\3c" + key + "\\blur2"
+            elif index in emphasis:
+                tags = "\\c" + key
+            else:
+                parts.append(token)
+                continue
+            parts.append("{" + tags + "}" + token +
+                         "{\\c" + foreground + "\\3c" + stroke + "\\blur0}")
+        return " ".join(parts)
+
     events = []
     for cue in cues:
         start, end = cue["start_ms"], cue["end_ms"]
         if end - start < 80:
             continue
         value = _ass_text(cue["text"])
-        if value:
-            # This is a phrase entrance, not synthesized per-word alignment.
-            # Source times remain authoritative and ASS tags are allowlisted.
-            if config["preset"] == "kinetic":
-                up = min(180, max(50, (end - start) // 3))
-                down = min(110, max(30, (end - start) // 5))
-                motion = (f"\\fscx86\\fscy86\\fad({up},{down})"
-                          f"\\t(0,{up},\\fscx100\\fscy100)")
-            else:
-                motion = ""
-            events.append(
-                f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},"
-                f"Caption,,0,0,0,,{{\\an5\\pos({x},{y}){motion}}}{value}\n"
-            )
-            if config["preset"] == "word_focus" and cue.get("words"):
-                # Highlight only timed, verified words. Full-phrase base text
-                # remains stable in gaps; overlays use a fixed local ASS
-                # template and exact word starts/ends, never estimated timing.
-                cursor = 0
-                for word in cue["words"]:
-                    token = _ass_text(word["text"])
-                    position = value.find(token, cursor)
-                    if not token or position < 0:
-                        continue
-                    cursor = position + len(token)
-                    word_start = max(start, word["start_ms"])
-                    word_end = min(end, word["end_ms"])
-                    if word_end - word_start < 50:
-                        continue
-                    normal = foreground
-                    emphasis = _ass_color("#FFCD65")
-                    prefix = value[:position]
-                    suffix = value[cursor:]
-                    highlighted = (prefix + "{\\c" + emphasis + "}" + token +
-                                   "{\\c" + normal + "}" + suffix)
-                    events.append(
-                        f"Dialogue: 1,{_ass_time(word_start)},{_ass_time(word_end)},"
-                        f"Caption,,0,0,0,,{{\\an5\\pos({x},{y})}}{highlighted}\\n"
-                    )
+        if not value:
+            continue
+        tokens = [_ass_text(token) for token in caption_tokens(cue["text"])]
+        emphasis = _render_emphasis(cue, len(tokens))
+        timed = _verified_token_clocks(cue, start, end)
+        # This is a phrase entrance, not synthesized per-word alignment.
+        # Source times remain authoritative and ASS tags are allowlisted.
+        up = down = 0
+        if config["preset"] == "kinetic":
+            up = min(180, max(50, (end - start) // 3))
+            down = min(110, max(30, (end - start) // 5))
+            motion = (f"\\fscx86\\fscy86\\fad({up},{down})"
+                      f"\\t(0,{up},\\fscx100\\fscy100)")
+        else:
+            motion = ""
+        # Static key-term emphasis needs no timing: colour only, all presets.
+        base = line(tokens, emphasis) if emphasis else value
+        events.append(
+            f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},"
+            f"Caption,,0,0,0,,{{\\an5\\pos({x},{y}){motion}}}{base}\n"
+        )
+        overlays = []
+        if config["preset"] == "word_focus":
+            # Highlight only timed, verified words. Full-phrase base text
+            # remains stable in gaps; overlays use a fixed local ASS
+            # template and exact word starts/ends, never estimated timing.
+            overlays = [(a, b, line(tokens, emphasis, active=token)) for token, a, b in timed]
+        elif config["preset"] == "kinetic":
+            # Animated emphasis pulse only for an emphasized token with a
+            # verified clock, after the phrase entrance and before its fade.
+            overlays = [(max(a, start + up), min(b, end - down), line(tokens, emphasis, pop=token))
+                        for token, a, b in timed if token in emphasis]
+        for a, b, text in overlays:
+            if b - a >= 50:
+                events.append(
+                    f"Dialogue: 1,{_ass_time(a)},{_ass_time(b)},"
+                    f"Caption,,0,0,0,,{position}{text}\n"
+                )
     return header + "".join(events)

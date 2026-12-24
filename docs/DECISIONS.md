@@ -380,3 +380,31 @@ reports `render.status = measured_report` and never offers frames for it.
 Videos are still not retained; no snapshot or history semantics changed. If those
 become important, add explicit immutable snapshots in a later ADR rather than
 changing undo semantics.
+
+## Captions: keep only verified word timing through corrections (#64)
+
+Word clocks in captions come exclusively from local ASR timestamps. A text
+correction used to drop all of a cue's words. Now `captions.correct_caption`
+aligns old and new whitespace tokens with `difflib.SequenceMatcher`
+(`autojunk=False`, NFC + casefold + punctuation-stripped keys, so the result is
+deterministic and replayable). A new token inherits its old token's exact clock
+only in `equal` or equal-length `replace` blocks; deleted tokens vanish.
+Inserted tokens and unequal replacements have no verified clock, and the
+**whole cue then becomes untimed** rather than storing partial `words` with
+untimed entries. Reasons: one invariant for every consumer (`_captions`
+validation, `remap_captions`, `word_intersections`, speech protection, the
+renderer and the Studio/MCP projections) — a cue's `words` either rebuild its
+text completely with verified clocks or are absent; a cut inside an untimed cue
+is already reported as `boundaries_without_word_timing`; no new schema state.
+Trade-off: adding one word to a long cue loses its karaoke/pulse until the cue
+is regenerated from ASR. Known limitation: after deleting a word, a cut inside
+that word's former span is not a caption-word intersection (the remaining
+words are still verified); source-take speech protection continues to use the
+ASR transcript, not caption words.
+
+`caption.retime` still drops words: moving the display window is not evidence
+that the speech moved, so shifting clocks would invent timing. Emphasis
+(`caption.emphasis.set`, token indexes on the source cue) follows the same
+token alignment and survives retime, cuts (via kept verified words) and
+undo/redo. It renders as a static colour in all presets and is animated only
+from verified clocks (kinetic pulse, word_focus overlay).

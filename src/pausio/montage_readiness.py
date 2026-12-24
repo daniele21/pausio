@@ -15,6 +15,7 @@ import re
 
 from . import composition_assets
 from .media_library import LibraryError
+from .captions import EMPHASIS_READABLE_MAX, emphasis_density
 from .project_commands import multi_output_captions, multi_output_clips
 
 READINESS_VERSION = 1
@@ -47,7 +48,7 @@ ISSUE_CODES = frozenset({
     "composition_asset_mismatch", "clip_very_short", "audio_absent", "voice_muted",
     "caption_cut_at_join", "caption_too_short", "caption_too_long", "caption_reading_speed_high",
     "caption_flicker_gap", "caption_font_outside_trial", "captions_absent", "caption_source_orphaned",
-    "render_absent", "render_stale", "loudness_unmeasured", "loudness_off_target",
+    "caption_emphasis_dense", "render_absent", "render_stale", "loudness_unmeasured", "loudness_off_target",
     "true_peak_over_ceiling", "black_frames_not_measured", "listening_not_performed",
     "final_approval_pending",
 })
@@ -284,6 +285,15 @@ def _captions(tape, clips, duration, has_voice, add):
                        measured={"caption_id": cue["id"], "chars_per_second": cps, "threshold": CAPTION_MAX_CHARS_PER_SECOND},
                        suggestion="Reading speed is high. Shorten the text or extend the cue.",
                        command="caption.correct", target=target))
+        emphasized, words = emphasis_density(cue)
+        if emphasized > EMPHASIS_READABLE_MAX or (emphasized == words >= 2):
+            # Highlighting many (or all) words removes the contrast that makes
+            # a key term stand out; counts only, never caption text.
+            add(_issue("caption_emphasis_dense", "warning", start=a, end=b,
+                       measured={"caption_id": cue["id"], "emphasized_words": emphasized, "words": words,
+                                 "threshold": EMPHASIS_READABLE_MAX},
+                       suggestion="Too many emphasized words in one caption: keep one or two key terms.",
+                       command="caption.emphasis.set", target=target))
         if previous is not None and 0 < a - previous["end_ms"] < CAPTION_MIN_GAP_MS:
             gap_start = previous["end_ms"]
             add(_issue("caption_flicker_gap", "info", start=gap_start, end=a,
