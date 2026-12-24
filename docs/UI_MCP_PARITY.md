@@ -21,7 +21,8 @@ effects and validation, not that remote clients can bypass user consent.
 | Voice mastering / clip gain | Audio panel | `pausio_stage_montage_edits` | Same typed v11 audio events, existing real loudness reports |
 | Undo / redo | UI | Stage history operation | Same history cursor; agent may not restore final approval |
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
-| Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
+| Range preview (#65) | Collapsed **Anteprima intervallo** under *Genera anteprima* (`library_range_ui.js`): centre (s) or **Usa posizione del player**, 2/5/8 s, plays the range; undo/edit unloads it with an explicit message | `pausio_prepare_montage_preview({…,kind:"range",start_ms,duration_ms})`, `pausio_get_montage_job` | `SessionStudio.start_job("range")` → `montage_range.run` → `media.render(range_window=…)`, same compiler and render arguments as the full preview; fingerprint cache, current revision only, never measured. See [Range preview](#range-preview-65) |
+| Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` (optional `render:"range"`) | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Director: direct source frame/audio tools; legacy: evidence-pack review/consent; motion clips local/file handoff |
 | Validate a batch before writing (D2) | Staged AI proposal panel shows the same report; **Comandi avanzati → Verifica** dry-runs a human-authored batch (`POST /api/library/command-dry-run`) with the same renderer and highlights the failing row | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.validate_batch`/`build_candidate` + `report` shared by MCP stage/apply/validate and Studio `command-batch`/`command-dry-run` (`studio_command_editor.py`); nothing saved, staged, rendered or added to history. Gap: the human dry run has no per-minute limiter (local CSRF-guarded Studio only) |
 | Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
@@ -223,6 +224,58 @@ In the primary **Monta con AI** panel select an unapproved variant (or leave **N
    invalidates consent. The client must support MCP image/audio blocks.
 7. Iterate, then creator confirms and exports manually. UI/MCP differ in
    authority intentionally, not in editing semantics.
+
+## Range preview (#65)
+
+Render 0.5–8 s of the edited output without re-rendering the whole montage.
+
+- **Shared service:** Studio `POST /api/library/job {kind:"range",session,variant,revision,start_ms,duration_ms}`
+  and MCP `pausio_prepare_montage_preview({scope,variant,revision,kind:"range",start_ms,duration_ms})`
+  both call `SessionStudio.start_job`. `start_ms`/`duration_ms` are only valid with
+  `kind:"range"`. The window is on the **rendered preview clock** (what the
+  player and the frame/audio tools show; it differs from the integer-ms editor
+  clock by under one frame per cut), floored/rounded to 100 ms, clamped to the
+  timeline end (start shifted back) and must keep 500–8000 ms. The effective
+  window is returned (`window`) and reported by `pausio_get_montage_job`
+  (`window`, then `range` once published and still current).
+- **Renderer:** `media.render(range_window=(start,duration))` with exactly the
+  arguments of the full preview (`SessionStudio._render_inputs`). Only the KEEP
+  pieces intersecting the window (plus a 500 ms pre-roll / 300 ms post-roll for
+  stateful audio) are decoded; piece heads are 100 ms aligned so motion frame
+  indices, dip fades and the 30 fps grid are unchanged; pieces are placed at the
+  exact frame/sample offsets the full render's concat uses
+  (`preview_window.plan_range`); captions, graphics, scene templates, PIP,
+  B-roll and the music/SFX mix run on the absolute output clock; the result is
+  cut by absolute PTS and 48 kHz sample index. Tests compare decoded frames and
+  audio of range vs full renders.
+- **Audio/mastering:** with mastering enabled the range applies the plan that
+  `audio_master.prepare_master` computes over the **whole** montage (audio-only
+  analysis, same numbers as the full render, so loudnorm's linear gain is
+  identical). Range audio is never measured: `loudness_measured:false`,
+  `audio_master` = `full_timeline_plan` | `not_requested` | `no_audio`. A range
+  never writes the measurement ledger and never counts as a preview for
+  readiness, compare or legacy consent measurement.
+- **Cache:** `assemblies/<session>/<variant>/ranges/range-<fp>.{json,mp4}` (a
+  subfolder, invisible to the `preview-*`/`review-*` globs), `fp` = SHA-256 of
+  tape document digest (all source SHA-256s, revision, commands) + window +
+  renderer profile + FFmpeg identity. Sidecar then video are published
+  atomically under the library writer lease, after re-reading the saved tape;
+  newest 6 per variant. The same fingerprint returns `status:"done"`,
+  `range.reused:true` without rendering.
+- **Staleness:** `preview_ranges` (Studio state, `pausio_get_montage`) lists only
+  ranges of the current tape digest; media URLs, frames and audio require the
+  current revision and digest. One job at a time per Studio: edits wait for a
+  running range (seconds) and a new request while busy is rejected, never queued.
+- **Observation:** `pausio_get_montage_frame/audio` accept `render:"range"`; the
+  newest current range containing `at_ms` (or the whole excerpt) is used, with
+  the same grants/consents, quotas and Director budget as the full preview;
+  structured content reports `render` and `range`. Legacy per-revision consent
+  can be enabled when a full preview or a current range exists.
+- **Permissions:** `studio_grant.prepare` (feature flag `range_preview`).
+- **Gaps:** if FFmpeg's loudnorm falls back to dynamic mode (linear gain would
+  exceed the true-peak ceiling) range loudness is approximate; the mastering
+  analysis still reads the whole montage's audio; no "go to effect" shortcut yet
+  (use the player position or a time); one window per request.
 
 ## Required PR gate
 

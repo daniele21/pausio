@@ -104,8 +104,12 @@ def _peak_limiter(target):
     return f"alimiter=limit={limit:.6f}:level=0:latency=1"
 
 
-def mix_chains(effects, mix, output_ms, input_count, *, voice="[joineda]"):
-    """Build the same numeric-only mix for measurement and finished video."""
+def mix_chains(effects, mix, output_ms, input_count, *, voice="[joineda]", start_sample=0):
+    """Build the same numeric-only mix for measurement and finished video.
+
+    ``start_sample`` (48 kHz) is where a range render's voice starts on the
+    montage clock: each effect is placed exactly as in the full mix and then
+    started at that sample, so fades and offsets are unchanged."""
     voice_volume = "0" if mix["voice_muted"] else f'{mix["voice_gain_db"]}dB'
     chains = [f"{voice}aresample=48000,aformat=channel_layouts=stereo,volume={voice_volume}[voice]"]
     labels = ["[voice]"]
@@ -122,7 +126,8 @@ def mix_chains(effects, mix, output_ms, input_count, *, voice="[joineda]"):
             fades += f"afade=t=out:st={(length-fade_out)/1000:.3f}:d={fade_out/1000:.3f},"
         chains.append(f"[{input_count+i}:a:0]aresample=48000,aformat=channel_layouts=stereo,"
                       f"atrim=start={offset/1000:.3f}:duration={length/1000:.3f},asetpts=PTS-STARTPTS,"
-                      f"{fades}volume={volume},adelay={start}:all=1[fx{i}]")
+                      f"{fades}volume={volume},adelay={start}:all=1"
+                      + (f",atrim=start_sample={start_sample},asetpts=PTS-STARTPTS" if start_sample else "") + f"[fx{i}]")
         labels.append(f"[fx{i}]")
     chains.append("".join(labels) + (f"amix=inputs={len(labels)}:duration=first:dropout_transition=0:normalize=0"
                   if len(labels)>1 else "anull") + "[mixeda]")

@@ -71,6 +71,8 @@ ASSETS = {
     "/library_validation_ui.js": ("library_validation_ui.js", "text/javascript; charset=utf-8"),
     "/library_readiness_ui.js": ("library_readiness_ui.js", "text/javascript; charset=utf-8"),
     "/library_readiness_ui.css": ("library_readiness_ui.css", "text/css; charset=utf-8"),
+    "/library_range_ui.js": ("library_range_ui.js", "text/javascript; charset=utf-8"),
+    "/library_range_ui.css": ("library_range_ui.css", "text/css; charset=utf-8"),
     "/library_audio_ui.js": ("library_audio_ui.js", "text/javascript; charset=utf-8"),
     "/library_command_editor_ui.js": ("library_command_editor_ui.js", "text/javascript; charset=utf-8"),
     "/library_command_editor_ui.css": ("library_command_editor_ui.css", "text/css; charset=utf-8"),
@@ -1449,7 +1451,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Disposition", 'attachment; filename="pausio-multi.pausio.json"')
                 self.end_headers()
                 self.wfile.write(data)
-            elif action == "media" and set(args) in ({"session", "asset"}, {"session", "asset", "proxy"}, {"session", "variant", "kind", "revision"}):
+            elif action == "media" and (set(args) in ({"session", "asset"}, {"session", "asset", "proxy"}, {"session", "variant", "kind", "revision"})
+                                        or (set(args) == {"session", "variant", "kind", "revision", "start_ms", "duration_ms"} and args["kind"] == "range")):
                 path = service.media_path(**args)
                 self._stream_media(path, path.stat().st_size, headers_only, exported=args.get("kind") == "export")
             else:

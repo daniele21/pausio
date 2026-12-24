@@ -51,13 +51,13 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='vad-benchmark'?'Confronto VAD '+job.done+' / '+job.total:job.kind==='face-reframe'?'Analisi inquadratura locale…':job.kind==='pause-analysis'?'Analisi delle pause…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
+      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='vad-benchmark'?'Confronto VAD '+job.done+' / '+job.total:job.kind==='face-reframe'?'Analisi inquadratura locale…':job.kind==='pause-analysis'?'Analisi delle pause…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='range'?(data.project?.audio_master?.enabled?'Analisi audio del montaggio e render dell’intervallo…':'Render dell’intervallo dagli originali…'):job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
       if (['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
       $('library-progress').hidden=true;
       if (job.status==='error' && lastJob!==job.status) report(job.error||'Elaborazione non riuscita.',true);
-      if (job.status==='done' && lastJob!==job.status) report(job.failed?`Elaborazione terminata: ${job.failed} ${job.kind==='evidence-pack'?'intervalli con componenti mancanti':'take non riusciti'}.`:job.kind==='proxy'?'Proxy pronti.':job.kind==='export'?'Video pronto da scaricare.':'Elaborazione completata.',!!job.failed);
+      if (job.status==='done' && lastJob!==job.status) report(job.failed?`Elaborazione terminata: ${job.failed} ${job.kind==='evidence-pack'?'intervalli con componenti mancanti':'take non riusciti'}.`:job.kind==='proxy'?'Proxy pronti.':job.kind==='export'?'Video pronto da scaricare.':job.kind==='range'?'Intervallo pronto.':'Elaborazione completata.',!!job.failed);
     }
     lastJob = job.status;
     draw();
@@ -82,6 +82,8 @@
   const audioUI = createLibraryAudioUI({command,element,button,report});
   const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,
     play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
+  const rangeUI = createLibraryRangeUI({element,button,post,scope,time,apiURL,perform,player:assembly,
+    playhead:()=>assembly.hasAttribute('src')&&Number.isFinite(assembly.currentTime)&&assembly.readyState>=1?Math.round(assembly.currentTime*1000):null});
   const readinessUI = createLibraryReadinessUI({element,button,post,scope,time,play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
   const commandEditorUI = createLibraryCommandEditorUI({element,button,report,perform,post,scope,seconds});
   const evidenceUI = createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time,seconds,locked,monitor:()=>chosen?{asset_id:chosen.asset_id,start_ms:Math.round(Number($('clip-start').value)*1000),end_ms:Math.round(Number($('clip-end').value)*1000)}:null});
@@ -456,6 +458,7 @@
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
     drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     readinessUI.draw(p,busy,session+':'+variant);
+    rangeUI.draw(p,data.job,busy,session+':'+variant);
     commandEditorUI.draw(p,data.takes,data.composition_assets,busy);
     for(const id of ['clip-start','clip-end'])$(id).disabled=busy||!chosen;
     for(const id of ['mark-in','mark-out'])$(id).disabled=busy||!chosen||player.readyState<1;

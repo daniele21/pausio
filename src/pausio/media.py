@@ -23,7 +23,7 @@ from pausio.video_overlays import validate_video_overlays, VIDEO_EXTENSIONS, MAX
 from pausio.domain import Interval
 from pausio.visual_fx import motion_filter, prepare_motion_fx
 from pausio.visual_transitions import compile_dips
-from pausio.preview_window import validate_window, append_window_filters
+from pausio.preview_window import validate_window, append_window_filters, plan_range, range_window as quantize_range
 
 
 class MediaError(RuntimeError):
@@ -309,11 +309,19 @@ def render(
     multi_audio: dict | None = None,
     clip_gains: tuple[int, ...] | None = None,
     audio_report: dict | None = None,
+    range_window: tuple[int, int] | None = None,
 ) -> list[str]:
     """Render ordered intervals in one re-encode; preserve aspect ratio with padding.
 
     No shell execution, destructive overwrite disabled by default. Intended for
     short vertical social content, not frame-accurate preservation of every codec.
+
+    ``range_window=(start_ms, duration_ms)`` (multi-source only) compiles the
+    SAME graph for just the KEEP pieces intersecting that window of the rendered
+    preview clock (see preview_window.plan_range): only those pieces are
+    decoded, output-time layers (captions, graphics, scenes, PIP, B-roll, mix)
+    run on the absolute timeline, and audio uses the full-timeline mastering
+    plan. Range audio is never measured or reported.
     """
     if not source.is_file():
         raise MediaError(f"source not found: {source}")
@@ -329,8 +337,10 @@ def render(
                 ):
             raise MediaError("Invalid multi-source render or unsupported v11 effects.")
         has_audio = any(audio for _, audio in clip_sources) or bool(audio_fx)
-    elif multi_audio is not None or clip_gains is not None or audio_report is not None:
+    elif multi_audio is not None or clip_gains is not None or audio_report is not None or range_window is not None:
         raise MediaError("Multi-take mastering requires the multi-source renderer.")
+    if range_window is not None and (output_window is not None or audio_report is not None):
+        raise MediaError("A range render is a bounded preview, never a measured or windowed full render.")
     if source.resolve() == output.resolve():
         raise MediaError("input and output must be different files")
     if output.suffix.lower() != ".mp4":
@@ -363,8 +373,19 @@ def render(
     output_ms = sum(s.end_ms - s.start_ms for s in segments)
     try:
         validate_window(output_window, output_ms)
+        if range_window is not None:
+            if (type(range_window) is not tuple or len(range_window) != 2
+                    or quantize_range(*range_window, output_ms) != range_window):
+                raise ValueError("Intervallo di anteprima non quantizzato o fuori dal montaggio.")
+            plan = plan_range([s.end_ms - s.start_ms for s in segments], range_window, has_audio=has_audio)
+        else:
+            plan = None
     except ValueError as exc:
         raise MediaError(str(exc)) from exc
+    # Pieces actually decoded: (segment index, clip-local head ms, clip-local end ms).
+    pieces = [p[:3] for p in plan["pieces"]] if plan else [(i, 0, s.end_ms - s.start_ms) for i, s in enumerate(segments)]
+    frame_offset = plan["frame_offset"] if plan else 0
+    sample_offset = plan["sample_offset"] if plan else 0
     try:
         validate_image_overlays([clip for _, clip in images], output_ms)
         validate_video_overlays([clip for _, clip in videos], output_ms)
@@ -431,20 +452,34 @@ def render(
         raise MediaError(str(exc)) from exc
     components: list[str] = []
     concat_inputs: list[str] = []
-    for i, seg in enumerate(segments):
+    # Multi-source inputs are one per decoded piece; a full render has one
+    # complete piece per segment, so `j` is both the input and segment index.
+    piece_inputs = [Interval(segments[k].start_ms + head, segments[k].start_ms + tail) for k, head, tail in pieces]
+    for j, (i, head, tail) in enumerate(pieces):
+        seg = segments[i]
         start, end = seg.start_ms / 1000, seg.end_ms / 1000
         if clip_sources is not None:
             # Per-input accurate seeking: no decode through long preceding takes.
             # Normalize each clip BEFORE concat; 30fps output is frame-quantized.
-            span = end-start
-            chain = (f"[{i}:v:0]fps=30:start_time=0,"
+            # A range piece starts `head` (a whole number of frames) into the clip.
+            span = (tail-head)/1000
+            chain = (f"[{j}:v:0]fps=30:start_time=0,"
                      f"scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                      f"pad={size[0]}:{size[1]}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
                      f"tpad=stop_mode=clone:stop_duration=0.1,trim=duration={span:.3f},setpts=PTS-STARTPTS")
             if motion_groups.get(i):
-                chain += "," + motion_filter(motion_groups[i], seg.start_ms, size)
-            chain += "".join("," + part for part in transition_fades.get(i, []))
-            components.append(chain + f"[v{i}]")
+                # Frame windows are relative to the piece start: same frames.
+                chain += "," + motion_filter(motion_groups[i], seg.start_ms + head, size)
+            if transition_fades.get(i):
+                # Dip fades are clip-local; evaluate them on the clip clock.
+                shift = head * 30 // 1000
+                chain += (f",settb=1/30,setpts=PTS+{shift}" if shift else "")
+                chain += "".join("," + part for part in transition_fades[i])
+                chain += ",setpts=PTS-STARTPTS" if shift else ""
+            if plan and plan["pieces"][j][3] > frame_offset:
+                # Range: place the piece where the full render's concat puts it.
+                chain += f",settb=1/30,setpts=PTS+{plan['pieces'][j][3] - frame_offset}"
+            components.append(chain + f"[v{j}]")
         elif motion_groups:
             # Native 30fps vertical source per KEEP. Each zoompan d=1 outputs
             # exactly one frame for each normalized input frame. A no-FX region
@@ -466,20 +501,40 @@ def render(
                 chain+=",format=yuv420p"
                 chain+="".join(","+part for part in transition_fades.get(i,[]))
             components.append(chain+f"[v{i}]")
-        concat_inputs.append(f"[v{i}]")
+        concat_inputs.append(f"[v{j}]")
         if has_audio:
             if clip_sources is not None:
-                components.append(clip_chain(i, end-start, clip_sources[i][1],
-                                             gain_plan[i], denoise) + f"[a{i}]")
+                delay = plan["pieces"][j][4] - sample_offset if plan else 0
+                components.append(clip_chain(j, (tail-head)/1000, clip_sources[i][1], gain_plan[i], denoise)
+                                  + (f",adelay={delay}S:all=1" if delay else "") + f"[a{j}]")
             else:
                 components.append(
-                    f"[0:a:0]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{i}]"
+                    f"[0:a:0]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{j}]"
                 )
-            concat_inputs.append(f"[a{i}]")
-    components.append(
-        f"{''.join(concat_inputs)}concat=n={len(segments)}:v=1:a={1 if has_audio else 0}"
-        + ("[joinedv][joineda]" if has_audio else "[joinedv]")
-    )
+            concat_inputs.append(f"[a{j}]")
+    piece_count = len(pieces)
+    if plan:
+        # Pieces already carry their absolute offsets; no second concat whose
+        # own rounding could move a cut by a frame or a few samples.
+        components.append("".join(f"[v{j}]" for j in range(piece_count))
+                          + (f"interleave=nb_inputs={piece_count}" if piece_count > 1 else "null") + "[joinedv]")
+        if has_audio:
+            components.append("".join(f"[a{j}]" for j in range(piece_count))
+                              + (f"amix=inputs={piece_count}:duration=longest:dropout_transition=0:normalize=0"
+                                 if piece_count > 1 else "anull") + "[joineda]")
+    else:
+        components.append(
+            f"{''.join(concat_inputs)}concat=n={piece_count}:v=1:a={1 if has_audio else 0}"
+            + ("[joinedv][joineda]" if has_audio else "[joinedv]")
+        )
+    # Output-time effects inside a range: only those audible in the decoded span.
+    if plan:
+        first_ms = min(frame_offset * 1000 / 30, sample_offset / 48)
+        last_ms = plan["window"][0] + plan["window"][1] + plan["post_roll_ms"]
+        audible_fx = [(p, c) for p, c in audio_fx or []
+                      if c["start_ms"] < last_ms and c["start_ms"] + c["duration_ms"] > first_ms]
+    else:
+        audible_fx = list(audio_fx or [])
     # B-roll is composed AFTER zoom/crop, but BEFORE subtitles and textual
     # graphics, which remain readable over the PIP. Each image is referenced
     # exclusively by its validated local hash and numeric presentation fields.
@@ -488,7 +543,8 @@ def render(
     normalized = "[normalv]" if split_scenes else (
         "[pipbase]" if overlays else "[basev]" if has_text else "[outv]")
     components.append(
-        f"[joinedv]fps=30,scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease,"
+        "[joinedv]" + (f"settb=1/30,setpts=PTS+{frame_offset}," if frame_offset else "") +
+        f"fps=30,scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease,"
         f"pad={size[0]}:{size[1]}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"
         + normalized
     )
@@ -500,7 +556,8 @@ def render(
         last = "[pipbase]"
         for i, (_, clip, is_video) in enumerate(overlays):
             # Input order: original video, sound FX, then image assets.
-            input_index = (len(clip_sources) if clip_sources is not None else 1) + len(audio_fx or []) + i
+            input_index = (piece_count + len(audible_fx)) if clip_sources is not None else 1 + len(audio_fx or [])
+            input_index += i
             width = max(2, round(size[0]*clip["width_pct"]/100)//2*2)
             height = max(2, round(size[1]*0.58)//2*2)
             start = clip["start_ms"]/1000
@@ -518,7 +575,9 @@ def render(
                 components.append(f"[{input_index}:v:0]trim=start={offset:.3f}:duration={duration:.3f},"
                                   f"setpts=PTS-STARTPTS+{start:.3f}/TB,{geometry},setsar=1,format=rgba[pipimage{i}]")
             else:
-                components.append(f"[{input_index}:v:0]scale={width}:{height}:force_original_aspect_ratio=decrease,format=rgba[pipimage{i}]")
+                # A looped still starts with the range on the absolute clock.
+                components.append(f"[{input_index}:v:0]" + (f"settb=1/30,setpts=PTS+{frame_offset}," if frame_offset else "")
+                                  + f"scale={width}:{height}:force_original_aspect_ratio=decrease,format=rgba[pipimage{i}]")
             target = "[basev]" if has_text and i==len(overlays)-1 else (
                 "[outv]" if i==len(overlays)-1 else f"[pipstage{i}]"
             )
@@ -544,8 +603,11 @@ def render(
         effects = audio_fx or []
         # Even projects with no imported FX can modify the voice level.
         mixing = (bool(effects) or mix != default_audio_mix()) and (has_audio or clip_sources is None)
+        if clip_sources is not None:
+            effects = audible_fx
         if mixing and clip_sources is not None:
-            filters.extend(mix_chains(effects, mix, output_ms, len(clip_sources)))
+            # Range: effects keep their absolute placement, then start with the range.
+            filters.extend(mix_chains(effects, mix, output_ms, piece_count, start_sample=sample_offset))
             filters.append(f"[mixeda]{master_filter or 'anull'}[outa]")
         elif mixing:
             output_duration = sum(s.end_ms - s.start_ms for s in segments) / 1000
@@ -586,8 +648,8 @@ def render(
         args = [render_ffmpeg, "-hide_banner", "-nostdin", "-y"]
         if clip_sources is not None:
             args += ["-filter_complex_threads", "2"]
-            for seg, (path, _) in zip(segments, clip_sources):
-                args += input_args(path, seg)
+            for (i, _, _), seg in zip(pieces, piece_inputs):
+                args += input_args(clip_sources[i][0], seg)
         else:
             args += ["-i", str(source)]
         for path, _ in effects:
@@ -596,11 +658,21 @@ def render(
             args.extend((asset_input_options(path) if clip_sources is not None else []) + ["-loop", "1", "-framerate", "30", "-i", str(path)])
         for path, _ in videos:
             args.extend(asset_input_options(path) + ["-i", str(path)])
-        video_label, audio_label = append_window_filters(
-            filters, output_window,
-            audio_label=("[outa]" if mixing or master_filter else "[joineda]")
-            if has_audio or effects else None,
-        )
+        audio_out = ("[outa]" if mixing or master_filter else "[joineda]") if has_audio or effects else None
+        if plan:
+            # Exact cut on the rendered preview clock: frames by absolute PTS,
+            # audio by 48 kHz sample index relative to the first decoded piece.
+            first_ms, length_ms = plan["window"]
+            skip = first_ms * 48 - sample_offset
+            filters.append(f"[outv]trim=start={first_ms/1000:.1f}:end={(first_ms+length_ms)/1000:.1f},"
+                           "setpts=PTS-STARTPTS[rangev]")
+            video_label, audio_label = "[rangev]", None
+            if audio_out:
+                filters.append(f"{audio_out}atrim=start_sample={skip}:end_sample={skip + length_ms * 48},"
+                               "asetpts=PTS-STARTPTS[rangea]")
+                audio_label = "[rangea]"
+        else:
+            video_label, audio_label = append_window_filters(filters, output_window, audio_label=audio_out)
         args.extend(["-filter_complex", ";".join(filters), "-map", video_label])
         if audio_label:
             args.extend(["-map", audio_label,
@@ -632,12 +704,12 @@ def render(
                     encoding="utf-8"
                 )
                 args = make_args(staged_output, subtitle_file)
-                _run(args, timeout_s=300 if output_window else 1200)
+                _run(args, timeout_s=300 if output_window or plan else 1200)
         else:
             args = make_args(staged_output)
-            _run(args, timeout_s=300 if output_window else 1200)
+            _run(args, timeout_s=300 if output_window or plan else 1200)
         verified_report = None
-        if diagnostics is not None and (audio_report is not None or master["enabled"] or any(manual_gains)):
+        if plan is None and diagnostics is not None and (audio_report is not None or master["enabled"] or any(manual_gains)):
             verified_report = measure_render(staged_output, has_audio, diagnostics, render_ffmpeg)
         if output.exists() and not overwrite:
             # Another process may have written the destination during rendering.

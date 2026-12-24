@@ -233,6 +233,10 @@ variant grant; do not assume all catalog entries are present in a live tunnel.
 
 - `pausio_get_montage_readiness({scope,variant,revision})`: read-only, revision-bound readiness report (issue codes, severity, edited-output ranges, measured values, evidence, suggested fixes and optional candidate command types to stage yourself). Loudness/true peak only from a current preview report; stale/absent renders, black frames and listening stay `unknown`. Never returns text; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#publication-readiness-d3).
 
+### Range preview (#65)
+
+- `pausio_prepare_montage_preview({scope,variant,revision,kind:"range",start_ms,duration_ms})`: renders only 0.5–8 s of the edited output (window quantized to 100 ms, clamped; effective `window` returned) with the same compiler and full-timeline audio plan as the full preview; a cached fingerprint returns `range.reused:true` immediately. Range audio is never loudness-measured and never counts for readiness/compare. `pausio_get_montage_frame`/`pausio_get_montage_audio` accept `render:"range"` for times inside a current range; `pausio_get_montage` lists `preview_ranges`. No new tool: the count stays 46. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#range-preview-65).
+
 ### Draft comparison (D4)
 
 - `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})`: read-only comparison of two positions of the authorized variant's existing undo/redo history, referenced as `{history_index, digest}` from `pausio_get_montage` `draft_history` (null = position before active / active). Stale or unknown digests, other variants and drafts using takes outside the grant are rejected. Per side: duration, clips, joins, caption counts, D3 issue counts, loudness only from a measured report of that exact draft (its render, or the bounded measurement ledger kept after the render is replaced); deltas and up to 6 matched source instants to fetch with existing frame tools. No text, pixels, snapshots or history changes; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#compare-drafts-d4).
