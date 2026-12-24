@@ -49,3 +49,7 @@
 - OWASP API4 Unrestricted Resource Consumption: https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/
 - MCP Security Best Practices: https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices
 - GitHub Actions Secure Use, self-hosted runner warnings: https://docs.github.com/en/actions/reference/security/secure-use
+
+## Director lifetime change
+
+An explicit local opt-in keeps only the selected Director working grant active beyond the default 60 minutes while the Studio process is alive. Risk: a compromised connected client has a longer window to use the same authorized content/actions. Mitigations: default remains timed; informed same-origin local activation only, fixed scope/modalities and unchanged total/per-minute caps, no disk persistence, no grant/renewal MCP tool, immediate explicit revocation, replacement, final approval or process shutdown. This is not permission to relax separate TunnelPulse or future HTTPS gateway authentication/token expiry. Disconnect an untrusted tunnel and revoke Studio access if needed. No new public exposure.
