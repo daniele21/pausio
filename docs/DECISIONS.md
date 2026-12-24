@@ -537,6 +537,13 @@ pilots show truncated candidates being needed; it must ship with its own ADR,
 consent review (no grant widening across variants) and replay tests. Not
 trivial and not risk-free, so not implemented here.
 
+*Amendment (grant scoping):* review found that `experiment_log` returned every entry of the
+variant to any agent. Entries recorded by Studio (always text evidence) or under a wider grant
+could expose word-evidence counts and measures of drafts using takes the current grant does not
+cover. Entries now record their asset footprint and `text_evidence`; agent reads are filtered to
+the current take/composition grant (`omitted_outside_grant`) and redacted without text consent.
+Pre-amendment entries have no footprint and are hidden from agents (Studio still shows them).
+
 ## Captions: editable grouping and deterministic proposals (SP-02)
 
 Grouping is two new typed v11 commands, not a new meaning of an existing

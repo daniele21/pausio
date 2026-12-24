@@ -897,10 +897,23 @@ false`) uses the compare grant path: edit grant for that variant, current
 revision, both drafts within the take allowlist, active grant, own 12/min
 limiter; no new consent, no Director batch budget. Returns `{schema_version,
 variant, revision, entry (no note), log {count, max_entries, by_verdict,
-recent[≤10]}, timeline_changed:false}`. Reads ride on compare:
-`experiment_log` is in every `pausio_compare_montage_drafts` /
-`montage-compare` result (identical in both clients). Capability flag
-`experiment_log` (requires `studio_grant.edit`). Tool count 47.
+omitted_outside_grant, recent[≤10]}, timeline_changed:false}`. Reads ride on
+compare: `experiment_log` is in every `pausio_compare_montage_drafts` /
+`montage-compare` result. Capability flag `experiment_log` (requires
+`studio_grant.edit`). Tool count 47.
+
+**Grant scoping of the log.** Each entry stores its footprint (`assets
+{takes, composition}` used by both drafts) and whether it was measured with
+text evidence (`text_evidence`). An agent reading the log (compare or record
+response) only sees entries whose footprint is inside its *current* grant
+(takes and composition assets); the rest are counted in
+`omitted_outside_grant`, as are older entries without a footprint. Without
+text consent, entries measured with text evidence are redacted: joins
+`word_check:"unknown"`, `inside_words:null`, `speech_*` issue counts removed,
+`word_evidence_redacted` added to `evidence_unavailable` — the same answer
+D2/D3/D4 give that reader. The local Studio creator sees every entry
+unfiltered, so Studio and MCP logs are identical only for a grant covering
+every entry with text consent.
 
 **Tests.** `tests/test_montage_experiments.py` (bounds, crash-safe atomic
 write, malformed files, note validation, MCP/Studio parity of measures and

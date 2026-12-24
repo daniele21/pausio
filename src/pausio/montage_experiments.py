@@ -107,16 +107,45 @@ def public(row):
     return {**{k: v for k, v in row.items() if k != "note"}, "has_note": bool(row.get("note"))}
 
 
-def summary(entries):
+_WORD_EVIDENCE_REDACTED = "word_evidence_redacted"
+
+
+def visible(row, scope):
+    """An agent sees an entry only if every asset both drafts used is in its
+    current grant. Entries without a recorded footprint (pre-scope) are hidden."""
+    if scope is None:
+        return True
+    assets = row.get("assets")
+    if not isinstance(assets, dict):
+        return False
+    takes = set(assets.get("takes", ()))
+    return takes <= scope["takes"] and set(assets.get("composition", ())) <= scope["composition"]
+
+
+def scoped(row, scope):
+    """Projection for the reader: word-timing evidence recorded under text
+    consent is redacted for a reader without it (D2/D3/D4 would say unknown)."""
+    if scope is None or scope["text"] or not row.get("text_evidence", True):
+        return row
+    m = dict(row["measures"])
+    m["joins"] = {**m["joins"], "word_check": "unknown", "inside_words": None}
+    m["issues"] = {c: d for c, d in m["issues"].items() if not c.startswith("speech_")}
+    flags = [f for f in row["evidence_unavailable"] if not f.startswith("word_coverage_")]
+    return {**row, "measures": m, "evidence_unavailable": [*flags, _WORD_EVIDENCE_REDACTED]}
+
+
+def summary(entries, scope=None):
+    shown = [scoped(row, scope) for row in entries if visible(row, scope)]
     by = {v: 0 for v in VERDICTS}
-    for row in entries:
+    for row in shown:
         by[row["verdict"]] += 1
-    return {"count": len(entries), "max_entries": KEEP, "by_verdict": by,
-            "recent": [public(row) for row in reversed(entries[-RECENT:])], "notes_included": False}
+    return {"count": len(shown), "max_entries": KEEP, "by_verdict": by,
+            "omitted_outside_grant": len(entries) - len(shown),
+            "recent": [public(row) for row in reversed(shown[-RECENT:])], "notes_included": False}
 
 
-def log_summary(studio, lib, session, variant, tape):
-    return summary(read(_folder(studio, lib, session, variant, tape)))
+def log_summary(studio, lib, session, variant, tape, scope=None):
+    return summary(read(_folder(studio, lib, session, variant, tape)), scope)
 
 
 def measures(result):
@@ -167,7 +196,8 @@ def _note(value):
     return value.strip() or None
 
 
-def record(studio, lib, session, variant, tape, args, *, actor, text, check_tape=None, composition=None):
+def record(studio, lib, session, variant, tape, args, *, actor, text, check_tape=None, composition=None,
+           scope=None):
     """Compare the exact pair now and append one entry; the tape is never written."""
     if args.get("variable") not in VARIABLES:
         raise LibraryError("Variabile dell'esperimento non valida.")
@@ -175,19 +205,28 @@ def record(studio, lib, session, variant, tape, args, *, actor, text, check_tape
         raise LibraryError("Esito dell'esperimento non valido.")
     note = _note(args.get("note"))
     result = montage_compare.compare(studio, lib, session, variant, tape, args.get("baseline"), args.get("candidate"),
-                                     text=text, check_tape=check_tape, composition=composition)
+                                     text=text, check_tape=check_tape, composition=composition, log_scope=scope)
     cursor = tape.history_cursor
     digests = montage_compare.chain(tape)
+    footprint = {"takes": set(), "composition": set()}
+    for side in ("baseline", "candidate"):
+        _, draft = montage_compare.resolve(tape, digests, {"history_index": result[side]["history_index"],
+                                                           "digest": result[side]["digest"]}, 0, side)
+        used = montage_compare.draft_assets(draft)
+        footprint["takes"] |= set(used["takes"]); footprint["composition"] |= set(used["composition"])
     ref = lambda side: {"history_index": result[side]["history_index"], "digest": result[side]["digest"]}
     entry = {"id": uuid.uuid4().hex, "recorded_at": int(time.time()), "actor": actor, "revision": tape.revision,
              "baseline": ref("baseline"), "candidate": ref("candidate"),
              "active_after": {"history_index": cursor, "digest": digests[cursor]},
              "variable": args["variable"], "verdict": args["verdict"], "note": note,
-             "measures": measures(result), "evidence_unavailable": evidence_unavailable(result)}
+             "measures": measures(result), "evidence_unavailable": evidence_unavailable(result),
+             # Grant footprint, so later readers only see entries their own grant covers.
+             "assets": {"takes": sorted(footprint["takes"]), "composition": sorted(footprint["composition"])},
+             "text_evidence": bool(text)}
     folder = _folder(studio, lib, session, variant, tape)
     entries = append(folder, entry)
     return {"schema_version": LOG_VERSION, "variant": variant, "revision": tape.revision,
-            "entry": public(entry), "log": summary(entries), "timeline_changed": False}
+            "entry": public(scoped(entry, scope)), "log": summary(entries, scope), "timeline_changed": False}
 
 
 # ----------------------------------------------------------------- services
@@ -232,4 +271,5 @@ def for_mcp(montage, access, studio, args):
         if not access.summary().get("active"):
             raise LibraryError("Consenso scaduto.")
         return record(studio, lib, access.session, access.variant, tape, args, actor="mcp", text=access.text,
-                      check_tape=lambda t: montage.check_tape(access, t), composition=access.composition)
+                      check_tape=lambda t: montage.check_tape(access, t), composition=access.composition,
+                      scope=montage_compare.log_scope(access))
