@@ -13,3 +13,21 @@ Test oracle: same-origin grant, direct edits refused outside director, atomic in
 Import takes, choose an existing draft in the single **Monta con AI** card or leave **Nuovo montaggio** selected, then click **Avvia AI Director**. The latter creates a new named empty draft (never replaces an existing variant). The card shows the exact scope before consent, active variant, remaining time and revocation. Manual analysis, proposal-only, custom permission switches and named variant creation remain in **Personalizza accesso e montaggi**. Project files and lightweight review downloads are grouped separately. No new MCP tool or weaker backend authorization is needed.
 
 Studio state advertises `director_ui_version: 1` from the running Python process, not the static package on disk. A newly served page talking to an older process must disable the Director start action, explain how to restart Studio, and never silently downgrade to a proposal grant. This covers the mixed-version state possible after `git pull` while Studio is running.
+
+## Experimental loop (SP-06)
+
+One authorized variant, one editorial variable per round, everything reversible. Tools and fields are the real ones (`pausio_get_capabilities` for payloads).
+
+Guard rails: change **one variable** per experiment (`variable` enum of `pausio_record_montage_experiment`); at most **6 experiments** and **3 full previews** per session unless the creator asks for more (60 batches and the frame/audio caps of the grant still apply); use **range previews** (`kind:"range"`, 0.5–8 s around the changed join) for local checks and a **full preview** only for cross-timeline QA and the final review (range audio is never loudness-measured); **stop** and report to the creator after 2 consecutive failed/invalid batches, any `word_check` that is `partial`/`unknown` at a new cut you cannot verify by listening, 2 consecutive experiments without a measurable or observed improvement, or any concurrent edit (revision moved unexpectedly). Never approve or export; never pick a draft only because it is shorter.
+
+Worked loop:
+
+1. `pausio_get_montage({scope,variant})` → note `revision` and `draft_history.cursor`; the active point's `{history_index, digest}` is the **baseline**.
+2. Plan one change (e.g. variable `cut_timing`: trim the end of clip `c1`). `pausio_validate_montage_edits` with `[{type:"clip.trim",payload:{clip_id,start_ms,end_ms}}]` → `ok`, `projected_duration_ms`, `word_intersections.status`.
+3. `pausio_apply_montage_edits` (same commands, current `revision`) → new revision; the new active position is the **candidate**.
+4. `pausio_prepare_montage_preview({…,kind:"range",start_ms,duration_ms})` around the changed join, poll `pausio_get_montage_job`, inspect with `pausio_get_montage_frame`/`pausio_get_montage_audio` and `render:"range"`.
+5. `pausio_compare_montage_drafts({scope,variant,revision,baseline})` (candidate omitted = active) → read `deltas.duration_ms`, `deltas.clips`, `deltas.joins.added_output_ms` and `new_boundaries_inside_words.status`, `deltas.issues`, `deltas.loudness.status` (and each side's `loudness.status`/`render.status`), `matched_frames.matches` for same-instant checks; `experiment_log.count` tells how many experiments this variant already has.
+6. Decide. Keep: `pausio_record_montage_experiment({…,baseline,candidate,variable:"cut_timing",verdict:"kept"})`. Revert: `pausio_apply_montage_edits` with `history.undo` (as many as the steps back), then record `verdict:"reverted"` with the same two references (undo keeps them valid). Unsure: `verdict:"undecided"` and ask the creator. Record **before** making a new edit after an undo: that edit truncates the redo tail and the candidate reference becomes stale.
+7. Next variable, or full preview → `pausio_get_montage_readiness` → hand over to the creator for listening, final confirmation and export in Studio.
+
+In Studio the creator sees the same comparison in **Confronta bozze** and the same choice («Mantieni» / «Torna a questa bozza»), with the private experiment diary (local notes never reach the Director).

@@ -458,3 +458,48 @@ that the speech moved, so shifting clocks would invent timing. Emphasis
 token alignment and survives retime, cuts (via kept verified words) and
 undo/redo. It renders as a static colour in all presets and is animated only
 from verified clocks (kinetic pulse, word_focus overlay).
+
+## SP-06: experiment log beside history; durable A/B refs deferred
+
+**Experiment log.** Director/human trials are recorded per variant in a
+private `experiments.json` next to the D4 measurement ledger (newest 100,
+atomic replace, 0600). Each entry stores the two history references, one
+tested variable (enum), the verdict and the *server-recomputed* D4 measures
+and evidence gaps, so a log row can never claim numbers the compare service
+did not produce. Writing it is not an edit: no command, cursor, revision,
+render or Director budget changes, and it needs exactly the compare grant (no
+new consent). Free notes are private local text: stored only on the Mac and
+never returned over MCP. One write tool (`pausio_record_montage_experiment`)
+was added instead of a pair; reads ride on compare's `experiment_log`, which
+the loop already calls before every decision. Extending compare itself was
+rejected because it would turn a read-only tool into a write tool for every
+client. «Torna a questa bozza» uses the existing history commands in one
+atomic batch instead of a new "jump" command, so saved histories replay
+unchanged and the move stays undoable.
+
+**Durable A/B refs — evaluated, not implemented.** Today a draft is a history
+position; Undo + new edit truncates the redo tail and its references become
+stale (by design: D4). Options considered:
+
+1. *History only (current).* Zero storage, exact replay, no new consent or
+   eviction semantics. Loses truncated candidates; the Director must compare
+   before branching (compare → decide → only then new edit), which the skill
+   now requires.
+2. *Capped immutable refs inside the variant.* Store up to N (e.g. 8) pinned
+   `{media, commands[:k]}` prefixes per variant (≤ 4 MiB each, the project
+   import cap), addressed by the same chain digest, with explicit LRU eviction
+   reported as `evicted`. Compare would resolve a digest from history first,
+   then from pins. Cost: a second source of replayable state that must pass the
+   same take/composition/text checks as history on every read (a pinned
+   prefix can reference takes later removed from the grant), project export
+   would need to decide whether pins travel, and the UI needs a pin/unpin
+   lifecycle. Undo semantics stay unchanged.
+3. *Private preview cache.* Keep rendered videos of pinned drafts for pixel
+   A/B. Highest disk cost (hundreds of MB per pilot) and a new eviction policy
+   for media; only worth it after option 2.
+
+Decision: keep (1) now; it covers the SP-06 loop (baseline → candidate →
+measure → compare → keep/undo) without new state. Revisit (2) only when real
+pilots show truncated candidates being needed; it must ship with its own ADR,
+consent review (no grant widening across variants) and replay tests. Not
+trivial and not risk-free, so not implemented here.

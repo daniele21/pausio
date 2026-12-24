@@ -360,8 +360,18 @@ class DirectorProductionContract(unittest.TestCase):
         schemas = {t["name"]: t["inputSchema"] for t in TOOLS}
         self.assertEqual(len(schemas), len(TOOLS))
         # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness,
-        # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history).
-        self.assertEqual(len(TOOLS), 46)
+        # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history),
+        # +1 SP-06 experiment log write (its reads ride on compare's experiment_log).
+        self.assertEqual(len(TOOLS), 47)
+        record = schemas["pausio_record_montage_experiment"]
+        self.assertSetEqual(set(record["required"]), {"scope", "variant", "revision", "variable", "verdict"})
+        self.assertSetEqual(set(record["properties"]), {"scope", "variant", "revision", "baseline", "candidate",
+                                                        "variable", "verdict", "note"})
+        self.assertFalse(record["additionalProperties"])
+        self.assertEqual(record["properties"]["verdict"]["enum"], ["kept", "reverted", "undecided"])
+        self.assertEqual(record["properties"]["note"]["maxLength"], 280)
+        self.assertNotIn("anyOf", json.dumps(record))
+        self.assertFalse(next(t for t in TOOLS if t["name"] == "pausio_record_montage_experiment")["annotations"]["readOnlyHint"])
         compare = schemas["pausio_compare_montage_drafts"]
         self.assertSetEqual(set(compare["required"]), {"scope", "variant", "revision"})
         self.assertSetEqual(set(compare["properties"]), {"scope", "variant", "revision", "baseline", "candidate"})

@@ -355,7 +355,8 @@ class CapabilityDiscovery(unittest.TestCase):
         names = set(report["tool_names"])
         for flag, tool in (("dry_run_validation", "pausio_validate_montage_edits"),
                            ("publication_readiness", "pausio_get_montage_readiness"),
-                           ("draft_comparison", "pausio_compare_montage_drafts")):
+                           ("draft_comparison", "pausio_compare_montage_drafts"),
+                           ("experiment_log", "pausio_record_montage_experiment")):
             self.assertEqual(report["feature_flags"][flag]["available"], tool in names, flag)
         self.assertFalse(report["feature_flags"]["final_approval_export"]["available"])
         for forbidden in ("/Users/", "granted\"", "session_id", "transcript\":"):
