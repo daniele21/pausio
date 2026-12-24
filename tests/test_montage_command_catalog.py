@@ -123,9 +123,13 @@ def stage(kind, payload, *, requires=None, access=None):
     base = fixture(descriptor(kind)["requires"] if requires is None else requires)
     studio = SyntheticStudio(base)
     montage = MontageAccess()
-    result = montage.handle(access or _Access(), studio, "pausio_stage_montage_edits",
-                            {"scope": "0" * 32, "variant": "angle-a", "revision": base.revision,
-                             "commands": [{"type": kind, "payload": copy.deepcopy(payload)}]})
+    # Staging also attaches the D2 validation report; its on-disk file presence
+    # check needs a real MediaLibrary, which this in-memory stub does not model.
+    with patch("pausio.montage_batch.missing_assets",
+               return_value={"status": "checked", "check": "stub", "hash_verified": False, "assets": []}):
+        result = montage.handle(access or _Access(), studio, "pausio_stage_montage_edits",
+                                {"scope": "0" * 32, "variant": "angle-a", "revision": base.revision,
+                                 "commands": [{"type": kind, "payload": copy.deepcopy(payload)}]})
     assert studio.saved == [] and result["applied"] is False
     return montage.pending["candidate"]
 

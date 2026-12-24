@@ -359,8 +359,8 @@ class DirectorProductionContract(unittest.TestCase):
         from pausio.montage_access import MONTAGE_OPERATIONS, MONTAGE_EDIT_TYPES, MAX_BATCH_EDITS
         schemas = {t["name"]: t["inputSchema"] for t in TOOLS}
         self.assertEqual(len(schemas), len(TOOLS))
-        # Explicit catalog size: 43 at the social-production baseline, +1 for D3 readiness.
-        self.assertEqual(len(TOOLS), 44)
+        # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness.
+        self.assertEqual(len(TOOLS), 45)
         readiness = schemas["pausio_get_montage_readiness"]
         self.assertSetEqual(set(readiness["required"]), {"scope", "variant", "revision"})
         self.assertFalse(readiness["additionalProperties"])
@@ -370,7 +370,8 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertSetEqual(set(report["tools"]), set(MONTAGE_OPERATIONS))
         self.assertSetEqual(set(report["commands"]), set(MONTAGE_EDIT_TYPES))
         self.assertNotIn("timeline.approve", report["commands"])
-        for action in ("stage", "apply"):
+        self.assertTrue(next(t for t in TOOLS if t["name"] == "pausio_validate_montage_edits")["annotations"]["readOnlyHint"])
+        for action in ("stage", "apply", "validate"):
             batch = schemas[f"pausio_{action}_montage_edits"]
             self.assertTrue({"scope", "variant", "revision", "commands"} <= set(batch["required"]))
             commands = batch["properties"]["commands"]
