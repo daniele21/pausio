@@ -50,6 +50,11 @@
 - MCP Security Best Practices: https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices
 - GitHub Actions Secure Use, self-hosted runner warnings: https://docs.github.com/en/actions/reference/security/secure-use
 
-## Director lifetime change
+## Legacy restricted Director lifetime change (v2)
 
 An explicit local opt-in keeps only the selected Director working grant active beyond the default 60 minutes while the Studio process is alive. Risk: a compromised connected client has a longer window to use the same authorized content/actions. Mitigations: default remains timed; informed same-origin local activation only, fixed scope/modalities and unchanged total/per-minute caps, no disk persistence, no grant/renewal MCP tool, immediate explicit revocation, replacement, final approval or process shutdown. This is not permission to relax separate TunnelPulse or future HTTPS gateway authentication/token expiry. Disconnect an untrusted tunnel and revoke Studio access if needed. No new public exposure.
+
+
+## Full Director v3
+
+The primary full Director action is an explicit opt-in to all disclosed bounded draft workflow capabilities, including the selected session's evolving composition catalog and bounded uploads. It is process-lifetime, not persistent, and limited to selected take IDs and a single unapproved variant. This broadens the default working scope relative to restricted legacy Director, but never changes tunnel authentication or exposes full originals, arbitrary paths/URLs, final approval/export or other sessions. Revoke/disconnect for unexpected clients. The same 120-frame, 40-audio and 60-batch ceilings replenish in rolling 60-minute windows, alongside unchanged per-minute, body, file, catalog and job budgets. Legacy selected modality and lifetime grants remain unchanged; no implicit upgrade. Verify malformed markers and optional flags, no-origin/MCP grant attempts, cross-scope access, renewal-free quotas and revocation.

@@ -147,9 +147,9 @@ class MontageAccess:
             for _ in range(frames - 1):
                 self.frame_reads.append(self.frame_reads[-1])
             if access.director is not None:
-                if access.director_reads["frames"] + frames > 120:
-                    raise LibraryError("Budget campioni AI Director esaurito.")
-                access.director_reads["frames"] += frames
+                if not access.director_capacity("frames", frames):
+                    raise LibraryError("Limite campioni AI Director raggiunto. Riprova più tardi." if access.full_director else "Budget campioni AI Director esaurito.")
+                access.director_record("frames", frames)
             result = montage_contact.sheet(studio, lib, access.session, access.variant, tape, issues=issues)
             if not access.summary().get("active"):
                 raise LibraryError("Consenso scaduto.")
@@ -203,9 +203,9 @@ class MontageAccess:
                 raise LibraryError("Intervallo di anteprima non valido.")
             access.limit(self.frame_reads if frame else self.audio_reads,12 if frame else 4)
             if access.director is not None:
-                if access.director_reads[modality] >= (120 if frame else 40):
-                    raise LibraryError("Budget campioni AI Director esaurito.")
-                access.director_reads[modality] += 1
+                if not access.director_capacity(modality):
+                    raise LibraryError("Limite campioni AI Director raggiunto. Riprova più tardi." if access.full_director else "Budget campioni AI Director esaurito.")
+                access.director_record(modality)
             base={"timebase":"source" if source else "edited_output","project_revision":tape.revision,"variant":access.variant}
             if not source:
                 base["render"] = target
@@ -243,6 +243,8 @@ class MontageAccess:
             raise LibraryError("Autorizza il montaggio di questa variante in Studio.")
         tape = studio._tape(lib, access.session, access.variant)
         MontageAccess.check_tape(access, tape)
+        if getattr(access, "full_director", False):
+            access.refresh_composition(lib)
         return tape
 
     @staticmethod
@@ -268,7 +270,7 @@ class MontageAccess:
         if op == "pausio_import_montage_asset":
             studio._keys(args, ("scope", "variant", "revision", "role", "filename", "origin", "data_base64"))
             if not access.asset_upload:
-                raise LibraryError("In Studio, nella scheda Monta con AI, seleziona Consenti import di nuovi asset AI e premi Rinnova accesso (oppure Avvia AI Director). Verifica Import AI autorizzato.")
+                raise LibraryError("Avvia AI Director in Studio: l'importazione AI è inclusa. In modalità Solo proposte è necessario il consenso asset.")
             role = args["role"]
             if not isinstance(role, str) or role not in {"music", "riser", "sfx", "image", "video"}:
                 raise LibraryError("Ruolo asset non valido.")
@@ -354,8 +356,8 @@ class MontageAccess:
             direct = op == "pausio_apply_montage_edits"
             if direct and access.director is None:
                 raise LibraryError("Autorizza AI Director in Studio per applicare direttamente le modifiche.")
-            if direct and access.director_batches >= 60:
-                raise LibraryError("Budget modifiche AI Director esaurito.")
+            if direct and not access.director_capacity("batches"):
+                raise LibraryError("Limite modifiche AI Director raggiunto. Riprova più tardi." if access.full_director else "Budget modifiche AI Director esaurito.")
             studio._keys(args, ("scope", "variant", "revision", "commands"))
             commands = args["commands"]
             montage_batch.check_batch_shape(commands)
@@ -376,7 +378,7 @@ class MontageAccess:
                 if direct:
                     studio._check_sources(lib, access.session, candidate)
                     studio._save(lib, access.session, access.variant, candidate)
-                    access.director_batches += 1
+                    access.director_record("batches")
                     self.sharing = None
                     return {"applied": True, "revision": candidate.revision, "commands": len(commands),
                             "duration_ms": describe(candidate)["duration_ms"]}
@@ -464,7 +466,7 @@ class MontageAccess:
             if access.director is not None:
                 if base.view.approved:
                     blockers.append("approved_variant")
-                if access.director_batches >= 60:
+                if not access.director_capacity("batches"):
                     blockers.append("director_budget_exhausted")
             if self.pending and self.pending["base"] == fingerprint(base):
                 blockers.append("pending_proposal")

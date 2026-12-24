@@ -9,7 +9,7 @@ A creator converses directly with **ChatGPT or Claude Chat using their existing 
 
 The chat platform's support for raw video, attachments, custom connectors, tool writes, generated images and feedback into the chat **must be tested on the actual subscription and client**. Never assert blanket native MP4 or remote-MCP support. If video analysis is unavailable in a chosen chat client, Pausio supplies *data* (storyboard/contact sheets with timestamps, optionally short clips, transcript, technical measurements). It does not semantically interpret frames on behalf of the model. This is a capability-aware fallback, not silent degradation.
 
-Updated v11 authority contract: [AI Director](AI_DIRECTOR.md) permits a single explicit scoped working grant for direct reversible edits and iterative observations; proposal-only mode is retained. Final approval/export stays human-only.
+Updated v11 authority contract: [AI Director](AI_DIRECTOR.md) permits a single explicit full working grant for bounded imports, direct reversible edits and iterative observations until revoked or Studio closes; proposal-only mode is retained. Final approval/export stays human-only.
 
 Agent loop: OBSERVE -> PROPOSE -> VALIDATE -> APPLY -> RENDER PREVIEW -> INSPECT -> REVISE -> HUMAN APPROVAL -> EXPORT. Approval is explicit. The user can open the same project in Studio and undo/modify every edit. AI output is untrusted input, not executable code.
 
@@ -32,7 +32,7 @@ PR #26 (desktop/webcam portrait capture + Studio import) **conflicts with main**
 5. **Separation of concerns**. Pausio runs no LLM for creative analysis. Technical metadata, actual FFmpeg loudness, waveform, thumbnails, transcript and render diagnostics are observations. The chat model interprets them. Avoid calling processing tools 'AI analysis'.
 6. **Trust boundaries**. Studio's loopback HTTP server stays local; do not expose its existing session/CSRF endpoints directly to the internet. Any remote connector uses a separate authenticated, scoped HTTPS gateway with deny-by-default capabilities. Do not embed private GitHub credentials in project files. Avoid logging transcripts/assets/tokens.
 7. **Reproducible, not necessarily bit-identical**. Pin renderer profile + FFmpeg version, font availability and asset hashes; preview/final use the same composition rules. Identical binary hashes across OS/codecs are not promised.
-8. **Explicit authority**. Reading/analyzing the project is safe within user-granted scope; importing private video, starting runner jobs, uploading asset bytes and exporting are distinct consent-checked actions. No agent may silently delete originals, overwrite, publish or export to third-party destinations.
+8. **Explicit authority**. Reading/analyzing the project is safe within user-granted scope; importing private source video, starting runner jobs and exporting are distinct consent-checked actions; bounded AI asset uploads are included in full Director's explicit initial scope. No agent may silently delete originals, overwrite, publish or export to third-party destinations.
 
 ## Work packages, order and acceptance
 

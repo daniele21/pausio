@@ -739,7 +739,7 @@ class MultiSourceHTTP(unittest.TestCase):
         def grant(**kw):
             self.assertEqual(self.req("POST","/api/library/grant-session",{**body,**kw},origin)[0],200)
             return call_tool("pausio_list_sessions",{},client)["sessions"][0]
-        self.assertEqual(self.state()["director_ui_version"],2)
+        self.assertEqual(self.state()["director_ui_version"],3)
         g=grant(); args=dict(scope=g["scope"],variant="angle-a")
         def call(name, **kw): return call_tool("pausio_"+name,{**args,**kw},client)
         def edit(revision, commands): return call("apply_montage_edits",revision=revision,commands=commands)
@@ -865,6 +865,46 @@ class MultiSourceHTTP(unittest.TestCase):
         studio.close()
         self.assertFalse(studio.access.summary()["active"])
         self.assertFalse(SessionStudio(self.root).access.summary()["active"])
+
+    def test_full_director_scope_and_rolling_limits(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        self.post("variant", {"session":"shoot","variant":"angle-b"})
+        a, b = self.upload(self.a), self.upload(self.b)
+        origin = {"Origin":"http://"+self.host}
+        path = "/api/library/grant-session"
+        body = dict(session="shoot", assets=[a], text=True, prepare=True,
+                    variant="angle-a", edit=True, director="full")
+        self.assertNotEqual(self.req("POST", path, body)[0], 200)
+        for field, value in (("asset_upload", False), ("composition", True),
+                             ("director_until_revoked", False), ("text", False)):
+            self.assertNotEqual(self.req("POST", path, {**body, field:value}, origin)[0], 200)
+        self.assertEqual(self.req("POST", path, body, origin)[0], 200)
+        client = StudioClient(self.server.server_port)
+        g = call_tool("pausio_list_sessions", {}, client)["sessions"][0]
+        self.assertTrue(g["full_director"])
+        self.assertEqual((g["asset_upload"], g["until_revoked"], g["seconds"]), (True, True, None))
+        self.assertEqual(g["director"], {"frames":True, "audio":True})
+        args = dict(scope=g["scope"], variant="angle-a", revision=0)
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_take_frame", {**args, "asset_id":b, "at_ms":100}, client)
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_take_frame", {**args, "variant":"angle-b", "asset_id":a, "at_ms":100}, client)
+        access = self.server.library_studio.access
+        for kind, limit in access.DIRECTOR_LIMITS.items():
+            access.director_record(kind, limit)
+            self.assertFalse(access.director_capacity(kind))
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_take_frame", {**args, "asset_id":a, "at_ms":100}, client)
+        with patch("pausio.session_access.time.monotonic", return_value=time.monotonic()+3601):
+            for kind in access.DIRECTOR_LIMITS:
+                self.assertTrue(access.director_capacity(kind))
+            self.assertEqual(call_tool("pausio_list_sessions", {}, client)["sessions"][0]["scope"], g["scope"])
+        self.assertEqual(self.req("POST", "/api/library/revoke-session", {}, origin)[0], 200)
+        self.assertEqual(call_tool("pausio_list_sessions", {}, client)["sessions"], [])
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_take_frame", {**args, "asset_id":a, "at_ms":100}, client)
 
     def test_scoped_session_preparation(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool

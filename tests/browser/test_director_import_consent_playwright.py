@@ -1,4 +1,4 @@
-"""Director exposes new AI asset consent and shows the effective live grant."""
+"""Full Director starts once, imports and edits directly, and revokes safely."""
 from __future__ import annotations
 
 import base64
@@ -15,7 +15,7 @@ from pausio.studio import StudioWorkspace, create_server
 
 
 class DirectorImportConsentUI(unittest.TestCase):
-    def test_import_choice_is_visible_and_requires_start_or_renewal(self):
+    def test_one_click_includes_asset_import_and_reversible_edits(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "synthetic.mp4"
@@ -55,55 +55,63 @@ class DirectorImportConsentUI(unittest.TestCase):
                     page.on("pageerror", lambda e: errors.append(str(e)))
                     page.goto(f"http://127.0.0.1:{server.server_port}/library?session=synthetic&variant=draft")
                     page.wait_for_function("() => !document.querySelector('#director-grant').disabled && document.querySelector('#assistant-summary').textContent.includes('1 video')")
-                    checkbox = page.locator("#asset-upload-consent")
-                    self.assertTrue(checkbox.is_visible())
-                    self.assertFalse(checkbox.is_checked())
+                    self.assertFalse(page.locator("#asset-upload-consent").is_visible())
                     self.assertFalse(page.locator("#director-consent").evaluate("el => el.open"))
+                    self.assertEqual(call_tool("pausio_list_sessions", {}, client)["sessions"], [])
                     for width, height in [(1440, 900), (390, 844), (320, 700)]:
                         page.set_viewport_size({"width": width, "height": height})
                         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width + 1)
                         button_box = page.locator("#director-grant").bounding_box()
                         self.assertLessEqual(button_box["y"] + button_box["height"], height)
-                        self.assertTrue(checkbox.is_visible())
                         artifacts = Path(os.environ.get("PAUSIO_UI_ARTIFACTS", "/tmp/pausio-ui-audit"))
                         artifacts.mkdir(parents=True, exist_ok=True)
-                        page.screenshot(path=str(artifacts / f"director-import-{width}.png"))
+                        page.screenshot(path=str(artifacts / f"director-full-{width}.png"))
                     page.set_viewport_size({"width": 1440, "height": 900})
-                    button = page.locator("#director-grant")
-                    button.click()
-                    page.wait_for_function("() => document.querySelector('#assistant-status').textContent.includes('Import AI non autorizzato') && !document.querySelector('#director-grant').disabled")
+                    page.locator("#director-grant").click()
+                    page.wait_for_function("() => document.querySelector('#assistant-status').textContent.includes('import incluso')")
                     original = grant()
-                    self.assertFalse(original["asset_upload"])
-                    with self.assertRaisesRegex(MCPToolError, "Consenti import di nuovi asset AI"):
-                        imp(original)
-
-                    # Checking the option has no power without the same-origin grant action.
-                    checkbox.check()
-                    self.assertIn("Premi Rinnova accesso", page.locator("#assistant-status").inner_text())
-                    self.assertEqual(grant()["scope"], original["scope"])
-                    self.assertFalse(grant()["asset_upload"])
-                    button.click()
-                    page.wait_for_function("() => document.querySelector('#assistant-status').textContent.includes('Import AI autorizzato') && !document.querySelector('#director-grant').disabled")
-                    renewed = grant()
-                    self.assertTrue(renewed["asset_upload"])
-                    self.assertNotEqual(renewed["scope"], original["scope"])
-                    self.assertEqual(renewed["director"], original["director"])
-                    imported = imp(renewed)
+                    self.assertTrue(original["full_director"])
+                    self.assertTrue(original["asset_upload"])
+                    self.assertTrue(original["until_revoked"])
+                    self.assertIsNone(original["seconds"])
+                    self.assertEqual(original["director"], {"frames": True, "audio": True})
+                    self.assertTrue(page.locator("#director-grant").is_hidden())
+                    imported = imp(original)
                     self.assertFalse(imported["placed"])
-                    montage = call_tool("pausio_get_montage", {"scope": renewed["scope"], "variant": "draft"}, client)
+                    params = {"scope": original["scope"], "variant": "draft"}
+                    montage = call_tool("pausio_get_montage", params, client)
                     self.assertEqual(montage["revision"], 1)
                     self.assertEqual(len(montage["composition_assets"]), 1)
                     self.assertFalse(montage["video_overlays"])
-                    page.reload()
-                    page.wait_for_function("() => document.querySelector('#assistant-status').textContent.includes('Import AI autorizzato')")
-                    self.assertTrue(checkbox.is_checked())
-                    checkbox.uncheck()
-                    self.assertIn("Premi Rinnova accesso", page.locator("#assistant-status").inner_text())
-                    button.click()
-                    page.wait_for_function("() => document.querySelector('#assistant-status').textContent.includes('Import AI non autorizzato') && !document.querySelector('#director-grant').disabled")
-                    self.assertFalse(grant()["asset_upload"])
+                    # A second asset added locally during this same full grant
+                    # becomes visible without asking the creator to renew.
+                    second = root / "second.mp4"
+                    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                                    "color=blue:s=160x288:r=30:d=1", "-c:v",
+                                    "libx264", "-threads", "1", str(second)], check=True, timeout=30)
+                    with second.open("rb") as f:
+                        service.import_stream("synthetic", second.name, f, second.stat().st_size, role="video")
+                    self.assertEqual(grant()["composition_count"], 2)
+                    self.assertEqual(grant()["scope"], original["scope"])
+                    self.assertEqual(len(call_tool("pausio_get_montage", params, client)["composition_assets"]), 2)
+                    asset = imported["asset"]
+                    command = {"type": "video.overlay.add", "payload": {"video": {
+                        "id": "a" * 32, "asset_sha256": asset["sha256"], "filename": asset["filename"],
+                        "start_ms": 0, "duration_ms": 1000, "source_start_ms": 0,
+                        "x_pct": 50, "y_pct": 50, "width_pct": 50, "full_frame": True}}}
+                    outcome = call_tool("pausio_apply_montage_edits", {**params, "revision": 1, "commands": [command]}, client)
+                    self.assertTrue(outcome["applied"])
+                    self.assertEqual(call_tool("pausio_get_montage", params, client)["revision"], 2)
                     with self.assertRaises(MCPToolError):
-                        imp(grant())
+                        call_tool("pausio_prepare_montage_preview", {**params, "revision": 2, "kind": "export"}, client)
+                    page.reload()
+                    page.wait_for_function("() => document.querySelector('#assistant-status').textContent.includes('import incluso')")
+                    self.assertEqual(grant()["scope"], original["scope"])
+                    page.locator("#access-revoke").click()
+                    page.wait_for_function("() => document.querySelector('#assistant-next').hidden")
+                    self.assertEqual(call_tool("pausio_list_sessions", {}, client)["sessions"], [])
+                    with self.assertRaises(MCPToolError):
+                        imp(original)
                     self.assertEqual(errors, [])
                     browser.close()
             finally:
