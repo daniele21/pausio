@@ -458,3 +458,60 @@ that the speech moved, so shifting clocks would invent timing. Emphasis
 token alignment and survives retime, cuts (via kept verified words) and
 undo/redo. It renders as a static colour in all presets and is animated only
 from verified clocks (kinetic pulse, word_focus overlay).
+
+## SP-03: brand/style profiles are their own typed event with persisted resolved tokens
+
+**Decision.** A reusable style profile is applied with one new v11 command,
+`style.profile.apply {profile_id, version, overrides, resolved}`, that keeps
+its own reducer state (`ProjectView.style_profile`) and *also* sets the
+existing `caption_config`. It does not expand into a batch of existing
+`caption.style`/`caption.configure` commands.
+
+Why not a macro expansion: (1) `caption.configure` cannot carry the profile
+id/version, the overrides or the graphic/motion/density tokens, so the
+"which profile, which version, what did the creator change" record would be
+lost and Studio/MCP could not show or re-apply it; (2) graphic card
+typography/backdrop/timing has no existing command to expand into, and
+rewriting every existing graphic row would turn one brand choice into N
+unrelated row edits that later graphics would not follow; (3) `caption.*`
+commands require captions and text consent, while a profile is meaningful
+before captions exist (voice-only/static-visual fallback) and writes no text.
+
+**Replay stability.** The client sends `{profile_id, version, overrides}`;
+`SessionStudio.edit_tape` (the single Studio/MCP service, like `clip.add`
+resolving a take) expands it with `resolved` from the built-in registry. The
+reducer validates `resolved` as a complete strict token set and its agreement
+with every override, but never consults the registry, so a future change or
+removal of a built-in version cannot change an old history. Clients cannot
+send `resolved` themselves. The token-to-renderer mappings
+(`style_profiles.caption_config`, `graphic_style`) are fixed v1 format
+semantics; changing them requires a new field/version, not an edit.
+
+**Preset vs overrides.** The built-in preset (id + version) and the flat,
+allowlisted `group.field` overrides are stored separately; the resolved set is
+derived and stored for replay only. Bounds: colours `#RRGGBB`, fonts only from
+`CAPTION_FONTS` (resolved by libass from installed fonts, nearest weight;
+never paths/URLs/files), weights 400–800, caption size 60–72 px (the SP-02
+trial), caption inside the profile's bottom safe area, WCAG contrast ≥ 4.5:1
+for text and ≥ 3:1 for the key-term accent against the outline or box colour.
+
+**Captions.** `caption_config` gains three opt-in keys accepted only with
+preset `custom`: `behavior` (static/kinetic/word_focus, so a branded config can
+keep kinetic/word_focus behaviour), `emphasis_color` and `font_weight`. Absent
+keys reproduce the previous ASS byte-for-byte, so saved histories are
+unchanged. Caption state is last-writer-wins: a later `caption.style`,
+`caption.configure` or `caption.sources.set` replaces the caption part (its
+explicit payload is honoured), the profile stays for graphics and Studio shows
+"riapplica" (`style_caption_matches:false`). Rejected alternative: making
+`caption.sources.set` silently follow an active profile would ignore that
+command's explicit `style` field.
+
+**Graphics.** `_render_inputs` passes `graphic_style` (secondary family/weight,
+palette background backdrop, fade/pop/slide timing from `motion.duration_ms`)
+to the one ASS composer for preview, review, export and range; code cards keep
+Courier New. Per-card `color`, size and position stay the card's own values.
+Easing, corner radius, spacing, anchors (new-card defaults), density and
+audio targets are stored tokens and hints only until SP-04 recipes consume
+them; nothing is applied implicitly (no auto loudness change, no density
+enforcement). Preview is the existing D2 dry run, extended with a text-free
+`style_changes` diff; no new MCP tool, one capability flag (`style_profiles`).

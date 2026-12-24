@@ -404,6 +404,7 @@ FEATURE_FLAGS = {
     "dry_run_validation": {"available": True, "requires": ["studio_grant.edit"]},
     "publication_readiness": {"available": True, "requires": ["studio_grant"]},
     "draft_comparison": {"available": True, "requires": ["studio_grant.edit"]},
+    "style_profiles": {"available": True, "requires": ["studio_grant.edit"]},
     "final_approval_export": {"available": False, "requires": ["human_in_studio"]},
 }
 

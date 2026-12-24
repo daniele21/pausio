@@ -51,6 +51,12 @@ CAPTION_CONFIG_RANGES = {
     "font_size": (32, 100), "outline_size": (0, 10),
 }
 _COLOR_RE = re.compile(r"^#[0-9A-F]{6}$")
+# Opt-in keys (SP-03 style profiles), accepted only with preset "custom".
+# Absent keys keep the legacy rendering exactly: behaviour from the preset,
+# fixed key-term colour, bold (700) caption weight.
+CAPTION_BEHAVIORS = ("static", "kinetic", "word_focus")
+CAPTION_WEIGHTS = (400, 500, 600, 700, 800)
+CAPTION_OPTIONAL_FIELDS = frozenset({"behavior", "emphasis_color", "font_weight"})
 
 
 def validate_caption_config(raw: object) -> dict[str, Any]:
@@ -59,10 +65,18 @@ def validate_caption_config(raw: object) -> dict[str, Any]:
     # Normalize only this known legacy omission. Other unknown/missing fields
     # remain rejected; replay of older .pausio.json stays deterministic.
     old_fields = CAPTION_CONFIG_FIELDS - {"font_family"}
-    if not isinstance(raw, dict) or set(raw) not in (
+    optional = set(raw) - CAPTION_CONFIG_FIELDS if isinstance(raw, dict) else set()
+    if not isinstance(raw, dict) or (set(raw) - optional) not in (
         CAPTION_CONFIG_FIELDS, old_fields
-    ):
+    ) or not optional <= CAPTION_OPTIONAL_FIELDS or (optional and raw.get("preset") != "custom"):
         raise ValueError("Configurazione sottotitoli incompleta o non valida.")
+    if "behavior" in raw and (not isinstance(raw["behavior"], str) or raw["behavior"] not in CAPTION_BEHAVIORS):
+        raise ValueError("Animazione sottotitoli non supportata.")
+    if "emphasis_color" in raw and (not isinstance(raw["emphasis_color"], str)
+                                    or not _COLOR_RE.fullmatch(raw["emphasis_color"])):
+        raise ValueError("emphasis_color: usa un colore esadecimale #RRGGBB.")
+    if "font_weight" in raw and (type(raw["font_weight"]) is not int or raw["font_weight"] not in CAPTION_WEIGHTS):
+        raise ValueError("font_weight: usa 400, 500, 600, 700 o 800.")
     config = {"font_family": DEFAULT_CAPTION_FONT, **raw}
     preset = config["preset"]
     if not isinstance(preset, str) or preset not in (*CAPTION_STYLES, "custom"):
@@ -448,6 +462,10 @@ def ass_document(
     foreground = _ass_color(config["text_color"])
     stroke = _ass_color(config["outline_color"])
     background = _ass_color(config["background_color"], alpha="30")
+    # Legacy configs: behaviour = preset, bold (-1), fixed key colour.
+    behavior = config.get("behavior", config["preset"])
+    weight = config.get("font_weight", 700)
+    bold = "-1" if weight == 700 else "0" if weight == 400 else str(weight)
     header = (
         "[Script Info]\nScriptType: v4.00+\n"
         "PlayResX: 1080\nPlayResY: 1920\nScaledBorderAndShadow: yes\n"
@@ -458,13 +476,14 @@ def ass_document(
         "ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
         "MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Caption,{font_family},{font_size},{foreground},{foreground},"
-        f"{stroke},{background},-1,0,0,0,100,100,0,0,"
+        f"{stroke},{background},{bold},0,0,0,100,100,0,0,"
         f"{border_style},{outline},1,5,105,105,0,1\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, "
         "MarginV, Effect, Text\n"
     )
-    key = _ass_color(KEY_EMPHASIS_COLOR if config["text_color"] != KEY_EMPHASIS_COLOR
+    key = _ass_color(config["emphasis_color"] if "emphasis_color" in config else
+                     KEY_EMPHASIS_COLOR if config["text_color"] != KEY_EMPHASIS_COLOR
                      else _KEY_EMPHASIS_FALLBACK)
     focus = _ass_color(_FOCUS_COLOR)
     position = f"{{\\an5\\pos({x},{y})}}"
@@ -503,7 +522,7 @@ def ass_document(
         # This is a phrase entrance, not synthesized per-word alignment.
         # Source times remain authoritative and ASS tags are allowlisted.
         up = down = 0
-        if config["preset"] == "kinetic":
+        if behavior == "kinetic":
             up = min(180, max(50, (end - start) // 3))
             down = min(110, max(30, (end - start) // 5))
             motion = (f"\\fscx86\\fscy86\\fad({up},{down})"
@@ -517,12 +536,12 @@ def ass_document(
             f"Caption,,0,0,0,,{{\\an5\\pos({x},{y}){motion}}}{base}\n"
         )
         overlays = []
-        if config["preset"] == "word_focus":
+        if behavior == "word_focus":
             # Highlight only timed, verified words. Full-phrase base text
             # remains stable in gaps; overlays use a fixed local ASS
             # template and exact word starts/ends, never estimated timing.
             overlays = [(a, b, line(tokens, emphasis, active=token)) for token, a, b in timed]
-        elif config["preset"] == "kinetic":
+        elif behavior == "kinetic":
             # Animated emphasis pulse only for an emphasized token with a
             # verified clock, after the phrase entrance and before its fade.
             overlays = [(max(a, start + up), min(b, end - down), line(tokens, emphasis, pop=token))

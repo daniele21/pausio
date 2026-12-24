@@ -256,7 +256,9 @@ rejected; the branch schemas are in `pausio_get_capabilities.tool_argument_branc
 
 `pausio_get_capabilities` now returns `protocol_version`, `tools_fingerprint`
 (compare with the client's cached tools/list), scoped `feature_flags` and a
-compact index of the 41 multi-take edit types (including `caption.emphasis.set`). Optional arguments, exactly one
+compact index of the 42 multi-take edit types (including `caption.emphasis.set` and
+`style.profile.apply`; profiles, versions and override bounds under
+`multi_take.command_discovery.style_profiles`, flag `style_profiles`). Optional arguments, exactly one
 of: `command_types` (1–8 types) or `cursor` ("0", then `next_cursor`) return
 full payload descriptors with field types, required/optional, integer ms units,
 bounds, source/output/asset clock, consent requirements and a minimal example

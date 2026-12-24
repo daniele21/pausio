@@ -287,6 +287,17 @@ reject unfamiliar commands rather than silently dropping edits.
   (optional in `caption.sources.set` cues, rejected in v10 `caption.set`),
   re-mapped through corrections and cuts, rendered as a fixed key colour
   (animated only from verified word clocks). See UI_MCP_PARITY.md.
+- `style.profile.apply` `{profile_id, version, overrides, resolved}`
+  (SP-03, v11 only) stores a brand/style profile: id, version, the
+  bounded flat overrides and the complete resolved tokens (palette, type,
+  caption, safe_area, graphics, layout, motion, density, audio). Replay
+  validates `resolved` and its agreement with `overrides` and never reads
+  the built-in registry. It sets `caption_config` to a `custom` config
+  with the opt-in keys `behavior`, `emphasis_color`, `font_weight` (also
+  accepted by `caption.configure` with preset `custom`; absent = legacy
+  rendering) and the card typography/backdrop/fade the renderer uses.
+  Later caption commands replace the caption part (last writer wins).
+  See `style_profiles.py` and DECISIONS.md (SP-03).
 - `video.transform.add/update/remove` and
   `video.transition.add/update/remove` reuse v10 shapes; segment IDs
   in this mode are **clip IDs**, not source asset IDs. Motion is on

@@ -56,3 +56,12 @@ There is **no npm installation, bundler or framework dependency**.
   and renders it with `library_validation_ui.js`; "Applica" uses the existing
   `command-batch` mutation. No second edit state, no client-side validator
   standing in for the server.
+
+- `library_style_ui.js` + `library_style_ui.css`: collapsed **Stile**
+  section above *Genera anteprima* (SP-03). One radio choice per profile from
+  `project.style_catalog`, collapsed bounded customization, **Mostra
+  modifiche** via the read-only `command-dry-run` (`style_changes`), then
+  **Applica stile** (typed `style.profile.apply`, enabled only for the exact
+  previewed draft and revision). Ephemeral draft only; undo is the shared
+  history. Loaded before `library.js`, which calls
+  `styleUI.draw(project,busy,key)` once per draw.

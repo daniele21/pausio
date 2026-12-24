@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
-  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css"><link rel="stylesheet" href="/library_range_ui.css"><link rel="stylesheet" href="/library_command_editor_ui.css">
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css"><link rel="stylesheet" href="/library_range_ui.css"><link rel="stylesheet" href="/library_command_editor_ui.css"><link rel="stylesheet" href="/library_style_ui.css">
   <script defer src="/library_audio_ui.js"></script>
   <script defer src="/library_evidence_ui.js"></script>
   <script defer src="/library_edit_ui.js"></script>
@@ -12,6 +12,7 @@
   <script defer src="/library_validation_ui.js"></script>
   <script defer src="/library_readiness_ui.js"></script>
   <script defer src="/library_range_ui.js"></script>
+  <script defer src="/library_style_ui.js"></script>
   <script defer src="/library_command_editor_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
@@ -127,6 +128,7 @@
             </div>
           </section>
           <div class="library-inline"><button id="undo" class="button button-outline">↶ Annulla</button><button id="redo" class="button button-outline">↷ Ripeti</button></div>
+          <details id="style-options" class="library-options"><summary>Stile</summary><div id="style-panel"></div></details>
           <button id="preview" class="button button-outline">Genera anteprima</button>
           <details id="range-options" class="library-options"><summary>Anteprima intervallo</summary><div id="range-panel"></div></details>
           <details id="readiness-options" class="library-options"><summary>Pronto per pubblicare?</summary><div id="readiness-panel"></div></details>
