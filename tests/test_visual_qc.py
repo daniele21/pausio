@@ -260,6 +260,18 @@ class LayoutPreflight(unittest.TestCase):
         self.assertEqual([i["code"] for i in issues], ["layout_geometry_unknown"])
         self.assertEqual(summary["status"], "partial")
 
+    def test_editorial_tech_overlay_templates_have_known_geometry(self):
+        for kind, expected in (
+            ("comparison_card", (64, 156, 1016, 644)),
+            ("process_flow", (64, 156, 1016, 584)),
+            ("takeaway_card", (64, 156, 1016, 544)),
+        ):
+            with self.subTest(kind=kind):
+                p = self.base().append("scene.template.add", {"scene": scene(kind, "e", 3500, 2000)})
+                row = next(r for r in ml.elements(p)[0] if r["kind"] == "scene_card")
+                self.assertEqual(row["geometry"], "template")
+                self.assertEqual(row["rect"], expected)
+
 
 class ContactPlan(unittest.TestCase):
     def test_bounded_instants_with_reasons_and_provenance(self):

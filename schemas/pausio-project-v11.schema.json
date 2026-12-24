@@ -2583,6 +2583,216 @@
               }
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "comparison_card"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1400,
+              "maximum": 7000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange",
+                "profile"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "left_label",
+                "left_text",
+                "right_label",
+                "right_text",
+                "highlight_side"
+              ],
+              "properties": {
+                "left_label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16
+                },
+                "left_text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 34
+                },
+                "right_label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16
+                },
+                "right_text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 34
+                },
+                "highlight_side": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 2
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "process_flow"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1600,
+              "maximum": 8000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange",
+                "profile"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "heading",
+                "step_one",
+                "step_two",
+                "step_three",
+                "active_step"
+              ],
+              "properties": {
+                "heading": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 34
+                },
+                "step_one": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                "step_two": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                "step_three": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                "active_step": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "takeaway_card"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1200,
+              "maximum": 6000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange",
+                "profile"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kicker",
+                "headline",
+                "subline"
+              ],
+              "properties": {
+                "kicker": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 28
+                },
+                "headline": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 44
+                },
+                "subline": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 54
+                }
+              }
+            }
+          }
         }
       ]
     },

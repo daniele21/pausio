@@ -56,6 +56,9 @@ _SCENE_RECTS = {
     "floating_insight": (66, 168, 1014, 596),
     "permission_mock": (68, 142, 1012, 930),
     "code_inspector": (64, 124, 1016, 980),
+    "comparison_card": (64, 156, 1016, 644),
+    "process_flow": (64, 156, 1016, 584),
+    "takeaway_card": (64, 156, 1016, 544),
 }
 _FULLSCREEN = frozenset({"metric_spotlight", "stat_reveal", "permission_dialog", "code_highlight"})
 

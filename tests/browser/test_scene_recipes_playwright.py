@@ -59,7 +59,7 @@ class SceneRecipeUI(unittest.TestCase):
                     page.locator("#scene-recipes > summary").click()
                     layout = page.get_by_label("Layout")
                     self.assertEqual(layout.locator("option").count(), 4)
-                    self.assertEqual(page.get_by_label("Momento").locator("option").count(), 4)
+                    self.assertEqual(page.get_by_label("Momento").locator("option").count(), 6)
                     self.assertTrue(page.locator("#recipe-apply").is_disabled())
                     # An overflowing title is reported by the dry run and cannot be applied.
                     page.get_by_label("Titolo d'apertura *").fill("W" * 42)

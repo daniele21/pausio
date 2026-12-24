@@ -12,6 +12,7 @@ function createLibraryStyleUI({element,button,post,scope,command,report}){
   const root=$('style-panel');
   const NAMES={clean_tech:['Pulito tecnico','Parla la persona: testo sobrio con contorno, un solo colore per le parole chiave, schede rare in alto.'],
     editorial_explainer:['Editoriale','Brevi schede con fonti e numeri: sottotitoli in riquadro, parole chiave calde, schede in alto a sinistra.'],
+    editorial_tech:['Editorial Tech','Divulgazione tecnologica: antracite e ciano, sottotitoli bianchi sobri con parole chiave in ciano, grafiche modulari pulite in alto.'],
     dynamic_social:['Social dinamico','Gancio più forte: testo grande e animato (impulso solo con tempi parola verificati), accento acceso. Non a ogni taglio.']};
   const FIELDS={'caption.font_size':'Dimensione sottotitoli','caption.font_family':'Font sottotitoli','caption.font_weight':'Peso sottotitoli',
     'caption.text_color':'Colore testo','caption.emphasis_color':'Colore parole chiave','caption.outline_color':'Colore contorno',

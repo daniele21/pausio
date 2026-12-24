@@ -47,7 +47,8 @@ MAX_SCENE_MOTION_SHARE = 0.5  # entrance+exit may use at most half of a beat
 _TEXT = "text"
 LAYOUTS: dict[str, dict[str, Any]] = {
     "speaker_only": {
-        "label": "Solo speaker", "beats": ("hook", "keyword", "lower_third", "takeaway"),
+        "label": "Solo speaker", "beats": ("hook", "keyword", "lower_third", "takeaway",
+                                          "concept_comparison", "process"),
         "intent": "Face stays full-frame; one short card in the upper safe area (or a lower third above captions).",
     },
     "speaker_corner_evidence": {
@@ -75,9 +76,31 @@ BEATS: dict[str, dict[str, Any]] = {
                     "slots": [{"key": "name", "type": _TEXT, "max_length": 32, "required": True, "label": "Nome"},
                               {"key": "role", "type": _TEXT, "max_length": 40, "required": False,
                                "label": "Ruolo o contesto"}]},
-    "takeaway": {"label": "Messaggio finale", "duration": (1500, 5000), "recommended_ms": 2600,
+    "takeaway": {"label": "Messaggio finale", "duration": (1200, 6000), "recommended_ms": 2800,
                  "slots": [{"key": "text", "type": _TEXT, "max_length": 52, "required": True,
-                            "label": "Cosa ricordare"}]},
+                            "label": "Cosa ricordare"},
+                           {"key": "kicker", "type": _TEXT, "max_length": 28, "required": False,
+                            "label": "Etichetta (opzionale, usa card strutturata)"},
+                           {"key": "subline", "type": _TEXT, "max_length": 54, "required": False,
+                            "label": "Dettaglio breve (opzionale)"}]},
+    "concept_comparison": {"label": "Confronto concettuale", "duration": (1400, 7000), "recommended_ms": 3200,
+                           "slots": [{"key": "left_label", "type": _TEXT, "max_length": 16, "required": True,
+                                      "label": "Prima etichetta"},
+                                     {"key": "left_text", "type": _TEXT, "max_length": 34, "required": True,
+                                      "label": "Primo concetto"},
+                                     {"key": "right_label", "type": _TEXT, "max_length": 16, "required": True,
+                                      "label": "Seconda etichetta"},
+                                     {"key": "right_text", "type": _TEXT, "max_length": 34, "required": True,
+                                      "label": "Secondo concetto"}]},
+    "process": {"label": "Diagramma di processo", "duration": (1600, 8000), "recommended_ms": 3600,
+                "slots": [{"key": "heading", "type": _TEXT, "max_length": 34, "required": True,
+                           "label": "Titolo processo"},
+                          {"key": "step_one", "type": _TEXT, "max_length": 20, "required": True,
+                           "label": "Passaggio 1"},
+                          {"key": "step_two", "type": _TEXT, "max_length": 20, "required": True,
+                           "label": "Passaggio 2"},
+                          {"key": "step_three", "type": _TEXT, "max_length": 20, "required": True,
+                           "label": "Passaggio 3"}]},
     "evidence": {"label": "Fonte / prova", "duration": (1500, 6000), "recommended_ms": 3000,
                  "slots": [{"key": "source", "type": _TEXT, "max_length": 40, "required": True,
                             "label": "Fonte (testata, sito, documento)"},
@@ -117,8 +140,17 @@ _SCENE_TEXT = {
                          "detail": (1320, 39, False), "source_note": (1638, 27, False)},
     "dashboard_split": {"title": (169, 54, True), "task_one": (327, 39, True), "task_two": (470, 39, True),
                         "task_three": (612, 39, True), "budget": (935, 40, True)},
+    "comparison_card": {"left_label": (266, 26, True), "right_label": (266, 26, True)},
+    "process_flow": {"heading": (208, 26, True)},
+    "takeaway_card": {"kicker": (220, 26, True)},
 }
-_SCENE_MAX_WIDTH = {"task_one": 750, "task_two": 750, "task_three": 750, "budget": 780}
+_SCENE_MAX_WIDTH = {"task_one": 750, "task_two": 750, "task_three": 750, "budget": 780,
+                    "left_label": 380, "right_label": 380, "heading": 860, "kicker": 860}
+_OVERLAY_SCENE_BOXES = {
+    "comparison_card": {"x": 64, "y": 156, "w": 952, "h": 460},
+    "process_flow": {"x": 64, "y": 156, "w": 952, "h": 400},
+    "takeaway_card": {"x": 64, "y": 156, "w": 952, "h": 360},
+}
 
 
 class RecipeError(ValueError):
@@ -380,10 +412,14 @@ class _Plan:
                "duration_ms": self.r["duration_ms"], "accent": accent, "content": content}
         self.commands.append({"type": "scene.template.add", "payload": {"scene": row}})
         layout = TEMPLATES[template].get("layout", "fullscreen")
+        if layout == "fullscreen":
+            scene_box = {"x": 0, "y": 0, "w": W, "h": H}
+        elif layout == "overlay" and template in _OVERLAY_SCENE_BOXES:
+            scene_box = dict(_OVERLAY_SCENE_BOXES[template])
+        else:
+            scene_box = {"x": 0, "y": 0, "w": W, "h": H - H * content.get("presenter_height_pct", 45) // 100}
         self.layers.append({"command_index": index, "layer": "scene_template", "z": 3,
-                            "anchor": {"layout": layout}, "box_px": {"x": 0, "y": 0, "w": W, "h": H}
-                            if layout == "fullscreen" else {"x": 0, "y": 0, "w": W,
-                                                            "h": H - H * content.get("presenter_height_pct", 45) // 100},
+                            "anchor": {"layout": layout}, "box_px": scene_box,
                             "start_ms": self.start, "end_ms": self.end, "timebase": "output"})
         tokens = self.tokens if self.mapping == 2 and template != "dashboard_split" else None
         family = tokens["type"]["secondary_family"] if tokens else "Arial"
@@ -463,7 +499,29 @@ def _build(plan: _Plan) -> None:
         elif beat == "keyword":
             plan.graphic(s["keyword"], "stat", "pop", y_pct=top_y, accent=True, scale=1.15)
         elif beat == "takeaway":
-            plan.graphic(s["text"], "tip", "fade", y_pct=top_y)
+            if "kicker" in s or "subline" in s:
+                if len(s["text"]) > 44:
+                    plan.issue("slot_too_long", "error", "La tesi della card takeaway supera 44 caratteri: accorciala.")
+                    return
+                plan.scene("takeaway_card", {
+                    "kicker": s.get("kicker", "DA RICORDARE"),
+                    "headline": s["text"],
+                    "subline": s.get("subline", s["text"]),
+                })
+            else:
+                plan.graphic(s["text"], "tip", "fade", y_pct=top_y)
+        elif beat == "concept_comparison":
+            plan.scene("comparison_card", {
+                "left_label": s["left_label"], "left_text": s["left_text"],
+                "right_label": s["right_label"], "right_text": s["right_text"],
+                "highlight_side": 2,
+            })
+        elif beat == "process":
+            plan.scene("process_flow", {
+                "heading": s["heading"],
+                "step_one": s["step_one"], "step_two": s["step_two"], "step_three": s["step_three"],
+                "active_step": 3,
+            })
         else:  # lower third: above the caption band, never inside it
             plan.graphic(s["name"], "headline", "slide", y_pct=56, x_pct=50, scale=.9)
             if "role" in s:

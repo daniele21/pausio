@@ -171,6 +171,61 @@ TEMPLATES = {
              "max_length": 60, "default": "Il segreto può finire nella regola"},
         ],
     },
+    "comparison_card": {
+        "recommended_duration_ms": 3200,
+        "label": "Overlay · Confronto concettuale",
+        "layout": "overlay",
+        "min_duration_ms": 1400, "max_duration_ms": 7000,
+        "fields": [
+            {"key": "left_label", "label": "Prima etichetta",
+             "type": "text", "max_length": 16, "default": "PRIMA"},
+            {"key": "left_text", "label": "Primo concetto",
+             "type": "text", "max_length": 34,
+             "default": "Scrivere codice riga per riga"},
+            {"key": "right_label", "label": "Seconda etichetta",
+             "type": "text", "max_length": 16, "default": "OGGI"},
+            {"key": "right_text", "label": "Secondo concetto",
+             "type": "text", "max_length": 34,
+             "default": "Progettare e verificare"},
+            {"key": "highlight_side",
+             "label": "Lato evidenziato (0 nessuno, 1 primo, 2 secondo)",
+             "type": "integer", "minimum": 0, "maximum": 2, "default": 2},
+        ],
+    },
+    "process_flow": {
+        "recommended_duration_ms": 3600,
+        "label": "Overlay · Diagramma di processo",
+        "layout": "overlay",
+        "min_duration_ms": 1600, "max_duration_ms": 8000,
+        "fields": [
+            {"key": "heading", "label": "Titolo processo",
+             "type": "text", "max_length": 34, "default": "COME FUNZIONA"},
+            {"key": "step_one", "label": "Passaggio 1",
+             "type": "text", "max_length": 20, "default": "Requisiti"},
+            {"key": "step_two", "label": "Passaggio 2",
+             "type": "text", "max_length": 20, "default": "Codice"},
+            {"key": "step_three", "label": "Passaggio 3",
+             "type": "text", "max_length": 20, "default": "Verifica"},
+            {"key": "active_step",
+             "label": "Passaggio evidenziato (0 nessuno, 1–3)",
+             "type": "integer", "minimum": 0, "maximum": 3, "default": 3},
+        ],
+    },
+    "takeaway_card": {
+        "recommended_duration_ms": 2800,
+        "label": "Overlay · Takeaway visivo",
+        "layout": "overlay",
+        "min_duration_ms": 1200, "max_duration_ms": 6000,
+        "fields": [
+            {"key": "kicker", "label": "Etichetta",
+             "type": "text", "max_length": 28, "default": "DA RICORDARE"},
+            {"key": "headline", "label": "Tesi principale",
+             "type": "text", "max_length": 44, "default": "Progetta. Verifica."},
+            {"key": "subline", "label": "Dettaglio breve",
+             "type": "text", "max_length": 54,
+             "default": "Il valore non è scrivere più codice"},
+        ],
+    },
 }
 
 
@@ -305,7 +360,9 @@ def compose_scene_events(rows: list[dict], total_ms: int, style: dict | None = N
             out.append(compose_dashboard(scene, _rect, _label, accent=profile if own else None))
             continue
         if scene["template"] in ("floating_insight", "permission_mock",
-                                 "code_inspector", "metric_spotlight"):
+                                 "code_inspector", "metric_spotlight",
+                                 "comparison_card", "process_flow",
+                                 "takeaway_card"):
             out.append(compose_editorial_card(scene, _event, _safe, tokens=tokens,
                                               accent=profile if own else None))
             continue

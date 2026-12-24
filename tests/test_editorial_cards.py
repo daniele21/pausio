@@ -28,7 +28,10 @@ def card(kind, at=0, duration=2500, *, identity=None, accent="orange"):
 class EditorialCompositionContractTests(unittest.TestCase):
     def test_discoverable_modular_catalog_and_replay_v10(self):
         formats={f["id"]:f for f in catalog()}
-        self.assertEqual(len(formats),8)
+        self.assertEqual(len(formats),11)
+        self.assertEqual(formats["comparison_card"]["layout"],"overlay")
+        self.assertEqual(formats["process_flow"]["layout"],"overlay")
+        self.assertEqual(formats["takeaway_card"]["layout"],"overlay")
         self.assertEqual(formats["floating_insight"]["layout"],"overlay")
         self.assertEqual(formats["metric_spotlight"]["layout"],"fullscreen")
         self.assertEqual(formats["permission_mock"]["min_duration_ms"],1600)
@@ -156,3 +159,95 @@ class EditorialCompositionContractTests(unittest.TestCase):
             # After the insert all graphic layers are gone; natural video resumes.
             self.assertLess(pixel(5.20,110,175),100)
             self.assertLess(pixel(5.20,110,750),100)
+
+    def test_editorial_tech_modular_cards_validation_and_escaping(self):
+        from pausio import style_profiles as sp
+        tape=ProjectTape(media(15000)).append("timeline.keep_all",{})
+        for kind,duration in (
+            ("comparison_card",1400),
+            ("process_flow",1600),
+            ("takeaway_card",1200),
+        ):
+            item=tape.append("scene.template.add",{"scene":card(kind,1000,duration)})
+            self.assertEqual(item.view.scene_templates[0]["template"],kind)
+        for kind,duration in (
+            ("comparison_card",1399),
+            ("process_flow",1599),
+            ("takeaway_card",1199),
+        ):
+            with self.subTest(kind=kind,duration=duration),self.assertRaises(ProjectFormatError):
+                tape.append("scene.template.add",{"scene":card(kind,0,duration)})
+        bad_side=card("comparison_card",0,2000)
+        bad_side["content"]["highlight_side"]=3
+        with self.assertRaises(ProjectFormatError):
+            tape.append("scene.template.add",{"scene":bad_side})
+        bad_step=card("process_flow",0,2000)
+        bad_step["content"]["active_step"]=4
+        with self.assertRaises(ProjectFormatError):
+            tape.append("scene.template.add",{"scene":bad_step})
+        inject=card("comparison_card",0,2400,accent="mint")
+        inject["content"]["left_text"]=r"{\pos(0,0)} prima scelta lunga"
+        inject["content"]["right_text"]=r"seconda scelta \b1 ok"
+        style=sp.graphic_style({"graphics_mapping":2,"resolved":sp.resolve("editorial_tech",1,{})})
+        rendered=compose_scene_events([{**inject,"accent":"profile"}],10000,style=style)
+        self.assertIn("｛＼pos(0,0)｝",rendered)
+        self.assertNotIn(r"{\pos(0,0)}",rendered)
+        self.assertIn(r"\N",rendered)
+        self.assertIn("Avenir Next",rendered)
+        self.assertIn("&HF9E867&",rendered.upper())  # #67E8F9 in ASS BGR
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
+                         "Real FFmpeg/FFprobe needed for pixel oracle")
+    def test_editorial_tech_cards_render_dark_panel_cyan_and_keep_speaker(self):
+        if not ffmpeg_has_filter("ass"):
+            self.skipTest("libass filter unavailable")
+        from pausio import style_profiles as sp
+        style=sp.graphic_style({"graphics_mapping":2,"resolved":sp.resolve("editorial_tech",1,{})})
+        with tempfile.TemporaryDirectory() as td:
+            src=Path(td)/"phone.mp4"
+            dst=Path(td)/"edited.mp4"
+            subprocess.run([
+                "ffmpeg","-hide_banner","-loglevel","error","-nostdin","-y",
+                "-f","lavfi","-i","color=c=#3B82F6:s=180x320:r=30:d=10",
+                "-f","lavfi","-i","sine=frequency=440:duration=10",
+                "-shortest","-c:v","mpeg4","-c:a","aac",str(src)
+            ],check=True,timeout=45)
+            scenes=[
+                card("comparison_card",500,2200,identity="1"*32,accent="profile"),
+                card("process_flow",3400,2500,identity="2"*32,accent="profile"),
+                card("takeaway_card",6600,2000,identity="3"*32,accent="profile"),
+            ]
+            render(src,dst,(Interval(0,9500),),size=(540,960),
+                   has_audio=True,scene_templates=scenes,graphic_style=style)
+            info=probe(dst)
+            self.assertTrue(info.has_audio)
+            self.assertEqual((info.width,info.height),(540,960))
+
+            def rgb(seconds,x,y,size=8):
+                result=subprocess.run([
+                    "ffmpeg","-hide_banner","-loglevel","error",
+                    "-nostdin","-ss",str(seconds),"-i",str(dst),
+                    "-frames:v","1","-vf",
+                    f"crop={size}:{size}:{x}:{y},scale=1:1,format=rgb24",
+                    "-f","rawvideo","-",
+                ],check=True,capture_output=True,timeout=30)
+                self.assertEqual(len(result.stdout),3)
+                return tuple(result.stdout)
+
+            # Comparison card at 1.6s: dark anthracite upper card, untouched blue lower frame.
+            top=rgb(1.6,270,115)
+            self.assertLess(max(top),70)
+            speaker=rgb(1.6,270,760)
+            self.assertGreater(speaker[2],170)
+            # Cyan accent bar on highlighted right side of comparison card (y~196 -> 98 at 960p).
+            cyan=rgb(1.6,385,98,size=4)
+            self.assertGreater(cyan[1],150)
+            self.assertGreater(cyan[2],170)
+            # Process flow at 4.9s: dark upper card, untouched lower frame.
+            self.assertLess(max(rgb(4.9,270,120)),70)
+            self.assertGreater(rgb(4.9,270,760)[2],170)
+            # Takeaway card at 7.6s: left accent bar + dark upper card, untouched lower frame.
+            self.assertLess(max(rgb(7.6,270,115)),70)
+            self.assertGreater(rgb(7.6,270,760)[2],170)
+            # After all scenes: pure source frame resumes.
+            self.assertGreater(rgb(9.1,270,120)[2],170)

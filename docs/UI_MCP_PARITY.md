@@ -19,7 +19,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Brand/style profile (SP-03) | Collapsed **Stile** above *Genera anteprima* (`library_style_ui.js`): one profile choice, collapsed **Personalizza** (parole chiave/testo/riquadro colours, font, weight, caption size, contorno/riquadro), **Mostra modifiche** (dry run) then **Applica stile**; shared ↶ Annulla | `pausio_get_capabilities` (`feature_flags.style_profiles`, `multi_take.command_discovery.style_profiles`, descriptor `style.profile.apply` with `x-profiles` tokens) → `pausio_validate_montage_edits` (`style_changes`) → stage/apply | `style_profiles.request_payload` in `SessionStudio.edit_tape` → v11 reducer → `caption_config` + `graphic_style` in `_render_inputs` (preview/export/range); see contract below |
 | Manual video FX / dips | FX panel | `pausio_stage_montage_edits` | Shared source-time transform/transition validators |
 | Suggested motion | Naturale / Educativo / Dinamico | `pausio_suggest_montage_visual_fx` then stage | Same deterministic cut/caption-boundary engine; no semantic/face/energy claims |
-| Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eight existing templates; same libass/FFmpeg output-time composition |
+| Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eleven templates (including `comparison_card`, `process_flow`, `takeaway_card`); same libass/FFmpeg output-time composition |
 | Scene recipes (SP-04) | Collapsed **Ricette scena** inside *Scene grafiche* (`library_recipe_ui.js`): layout + momento, typed slots, **Anteprima (verifica)** (dry run) then **Applica ricetta**; result edited/removed in the existing scene/graphic/image panels; shared ↶ Annulla | `pausio_get_scene_templates` (`recipes`) → `pausio_validate_montage_edits {recipe}` (`recipe.commands`, geometry, issues) → stage/apply those commands unchanged | `scene_recipes.expand` (pure) via `montage_batch.plan_recipe` in both dry runs; output is existing `graphic.overlay.add` / `scene.template.add` / `image.overlay.add`; see contract below |
 | Voice mastering / clip gain | Audio panel | `pausio_stage_montage_edits` | Same typed v11 audio events, existing real loudness reports |
 | Undo / redo | UI | Stage history operation | Same history cursor; agent may not restore final approval |
@@ -245,7 +245,14 @@ Contract (v11 multi-take only; see the v10 gap at the end):
 - **Profile tokens**: with an SP-04 profile event (`graphics_mapping: 2`,
   default for new applications) cards render a rounded profile panel, eased
   fades and scene accent `profile`; v1 events and no profile are
-  byte-identical to before. Tests: `tests/test_scene_recipes.py`,
+  byte-identical to before.
+- **Editorial Tech increment (SP-03/SP-04):** added `editorial_tech` v1
+  (`#111827`/`#F8FAFC`/`#67E8F9`/`#94A3B8`, natively installed `Avenir Next`
+  600 — `Inter`/`Geist` are not bundled/installed yet) and three modular
+  overlay templates (`comparison_card`, `process_flow`, `takeaway_card`) with
+  `speaker_only` recipes `concept_comparison`, `process` and structured
+  `takeaway` (`kicker`/`subline`). Real-footage/phone QA remains pending.
+  Tests: `tests/test_scene_recipes.py`,
   `tests/browser/test_scene_recipes_playwright.py`. Gaps: face clearance
   (no face data), real-footage/phone review, live ChatGPT/Claude client run,
   legacy single-take Studio (recipes are multi-take only).

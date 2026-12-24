@@ -123,6 +123,25 @@ BUILTINS: dict[tuple[str, int], dict[str, Any]] = {
             "audio": dict(_BASE_AUDIO),
         },
     },
+    ("editorial_tech", 1): {
+        "label": "Editorial Tech",
+        "intent": "Strategic tech explainer: anthracite panels, crisp white captions with cyan "
+                  "key-term emphasis, modular upper-frame cards over the speaker.",
+        "tokens": {
+            "palette": {"primary": "#111827", "secondary": "#94A3B8", "accent": "#67E8F9",
+                        "text": "#F8FAFC", "background": "#111827"},
+            "type": {"primary_family": "Avenir Next", "primary_weight": 600,
+                     "secondary_family": "Avenir Next", "secondary_weight": 600},
+            "caption": {"behavior": "static", "treatment": "outline", "font_size": 64,
+                        "outline_size": 3, "outline_color": "#000000", "y_pct": 79},
+            "safe_area": {"top_pct": 8, "bottom_pct": 15, "side_pct": 6},
+            "graphics": {"anchor": "upper_center", "font_size": 54},
+            "layout": {"spacing_px": 16, "corner_radius_px": 16},
+            "motion": {"easing": "ease_out", "duration_ms": 240},
+            "density": {"max_graphics_per_minute": 2, "max_emphasis_per_cue": 2},
+            "audio": dict(_BASE_AUDIO),
+        },
+    },
 }
 PROFILE_IDS = tuple(sorted({ident for ident, _ in BUILTINS}))
 MAX_VERSION = max(version for _, version in BUILTINS)

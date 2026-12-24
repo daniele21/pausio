@@ -59,7 +59,8 @@ class StyleProfileUI(unittest.TestCase):
                     status.wait_for(state="visible")
                     self.assertIn("Nessuno stile applicato", status.inner_text())
                     choices = page.get_by_role("group", name="Profilo")
-                    self.assertEqual(choices.get_by_role("radio").count(), 3)
+                    self.assertEqual(choices.get_by_role("radio").count(), 4)
+                    self.assertTrue(choices.get_by_role("radio", name="Editorial Tech").is_visible())
                     # Apply is never available before a preview of the exact draft.
                     self.assertTrue(page.locator("#style-apply").is_disabled())
                     choices.get_by_role("radio", name="Social dinamico").check()

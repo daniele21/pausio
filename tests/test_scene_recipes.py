@@ -68,6 +68,10 @@ SLOTS = {
     "keyword": {"keyword": "Permessi"},
     "lower_third": {"name": "Ada Rossi", "role": "Ricercatrice di sicurezza"},
     "takeaway": {"text": "Controlla cosa autorizzi"},
+    "concept_comparison": {"left_label": "PRIMA", "left_text": "Scrivere codice",
+                           "right_label": "OGGI", "right_text": "Progettare e verificare"},
+    "process": {"heading": "COME FUNZIONA", "step_one": "Requisiti",
+                "step_two": "Codice", "step_three": "Verifica"},
     "evidence": {"source": "Rapporto annuale", "date": "2024-03", "claim": "Segreti in repo pubblici"},
     "stat": {"value": "1.379", "unit": "segreti", "source": "Rapporto annuale", "date": "2024"},
     "comparison": {"left_label": "2023", "left_value": "312", "right_label": "2024", "right_value": "1.379",
@@ -284,11 +288,15 @@ class ProfileTokenRendering(unittest.TestCase):
     def legacy_documents():
         cue = [{"id": "c" * 32, "start_ms": 0, "end_ms": 4000, "text": "Una frase di prova"}]
         out, styles = {}, {"none": None}
-        for ident in sorted({i for i, _ in sp.BUILTINS}):
+        legacy_profiles = ("clean_tech", "dynamic_social", "editorial_explainer")
+        legacy_templates = ("code_highlight", "code_inspector", "dashboard_split", "floating_insight",
+                            "metric_spotlight", "permission_dialog", "permission_mock", "stat_reveal")
+        for ident in legacy_profiles:
             styles[ident] = sp.graphic_style({"resolved": sp.resolve(ident, 1, {})})
         for sname, style in styles.items():
             kw = {"graphic_style": style} if style else {}
-            for i, (name, spec) in enumerate(sorted(TEMPLATES.items())):
+            for i, name in enumerate(legacy_templates):
+                spec = TEMPLATES[name]
                 for accent in ("mint", "orange"):
                     scene = {"id": f"{i:032x}", "template": name, "start_ms": 0,
                              "duration_ms": max(spec.get("min_duration_ms", 2500), 3000), "accent": accent,
@@ -299,6 +307,31 @@ class ProfileTokenRendering(unittest.TestCase):
                      "kind": kind, "animation": anim, "x_pct": 50, "y_pct": 24, "font_size": 64, "color": "#FFC69F"}
                 out[f"{sname}/graphic/{kind}"] = compose_graphics_ass(cue, [g], **kw)
         return out
+
+    def test_editorial_tech_recipes_emit_overlay_scenes(self):
+        t = tape("editorial_tech")
+        ctx = sr.context(t)
+        comp = sr.expand(req("speaker_only", "concept_comparison", SLOTS["concept_comparison"]), ctx)
+        self.assertTrue(comp["ok"], comp["issues"])
+        self.assertEqual(comp["commands"][0]["type"], "scene.template.add")
+        self.assertEqual(comp["commands"][0]["payload"]["scene"]["template"], "comparison_card")
+        self.assertEqual(comp["layers"][0]["box_px"], {"x": 64, "y": 156, "w": 952, "h": 460})
+        proc = sr.expand(req("speaker_only", "process", SLOTS["process"]), ctx)
+        self.assertTrue(proc["ok"], proc["issues"])
+        self.assertEqual(proc["commands"][0]["payload"]["scene"]["template"], "process_flow")
+        self.assertEqual(proc["layers"][0]["box_px"], {"x": 64, "y": 156, "w": 952, "h": 400})
+        structured = sr.expand(req("speaker_only", "takeaway", {
+            "text": "Progetta. Verifica.", "kicker": "DA RICORDARE",
+            "subline": "Il valore non è scrivere più codice"}), ctx)
+        self.assertTrue(structured["ok"], structured["issues"])
+        self.assertEqual(structured["commands"][0]["payload"]["scene"]["template"], "takeaway_card")
+        self.assertEqual(structured["layers"][0]["box_px"], {"x": 64, "y": 156, "w": 952, "h": 360})
+        too_long = sr.expand(req("speaker_only", "takeaway", {
+            "text": "A" * 45, "kicker": "DA RICORDARE"}), ctx)
+        self.assertFalse(too_long["ok"])
+        self.assertTrue(any(i["code"] == "slot_too_long" for i in too_long["issues"]))
+        plain = sr.expand(req("speaker_only", "takeaway", SLOTS["takeaway"]), ctx)
+        self.assertEqual(plain["commands"][0]["type"], "graphic.overlay.add")
 
     def test_no_profile_and_v1_profiles_are_byte_identical_to_sp03(self):
         digest = hashlib.sha256(json.dumps(self.legacy_documents(), sort_keys=True).encode()).hexdigest()
