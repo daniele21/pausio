@@ -23,6 +23,7 @@ from .project_commands import multi_output_clips, multi_output_captions
 from .montage_readiness import for_mcp as readiness_for_mcp
 from . import montage_batch
 from . import montage_compare
+from . import montage_range
 from .montage_batch import MAX_BATCH_EDITS, MAX_BATCH_BYTES
 
 # The only deliberately human-only canonical operation is final approval.
@@ -105,7 +106,8 @@ class MontageAccess:
         with studio.library() as lib:
             tape = self.bound(access, studio, lib, body)
             self.revision(tape, body)
-            if (body["frames"] or body["audio"]) and not studio._ready(lib,access.session,access.variant,tape,"preview"):
+            if ((body["frames"] or body["audio"]) and not studio._ready(lib,access.session,access.variant,tape,"preview")
+                    and not montage_range.listing(lib,access.session,access.variant,tape)):
                 raise LibraryError("Genera prima l'anteprima del montaggio.")
             self.sharing={"revision":tape.revision,"fingerprint":fingerprint(tape),
                           "frames":body["frames"],"audio":body["audio"]}
@@ -123,6 +125,13 @@ class MontageAccess:
         source = op in ("pausio_get_take_frame", "pausio_get_take_audio")
         frame = op in ("pausio_get_montage_frame", "pausio_get_take_frame")
         keys = ("scope", "variant", "revision", "at_ms") if frame else ("scope", "variant", "revision", "start_ms", "duration_ms")
+        # Optional rendered source for edited-output samples: the full preview
+        # (default) or a current range preview containing the requested time.
+        target = args.get("render", "preview") if isinstance(args, dict) and not source else "preview"
+        if target not in ("preview", "range"):
+            raise LibraryError("Render non valido: preview o range.")
+        if isinstance(args, dict) and "render" in args and not source:
+            keys = (*keys, "render")
         studio._keys(args, (*keys, "asset_id") if source else keys)
         with studio.mutation(),studio.library() as lib,lib._write():
             tape=self.bound(access,studio,lib,args)
@@ -139,14 +148,21 @@ class MontageAccess:
                 total = meta["duration_ms"]
                 if not frame and not meta["has_audio"]:
                     raise LibraryError("Take senza traccia audio.")
-            else:
+            elif target == "preview":
                 if not studio._ready(lib,access.session,access.variant,tape,"preview"):
                     raise LibraryError("Anteprima non disponibile.")
                 path=studio._artifact(lib,access.session,access.variant,tape,"preview")
                 total=sum(c["end_ms"]-c["start_ms"] for c in tape.view.clips)
             start=args["at_ms"] if frame else args["start_ms"]
             length=0 if frame else args["duration_ms"]
-            if (type(start) is not int or type(length) is not int or not 0<=start<total
+            offset=0
+            if not source and target == "range" and type(start) is int and type(length) is int:
+                found = montage_range.find(lib, access.session, access.variant, tape, start, start + max(1, length))
+                if found is None:
+                    raise LibraryError("Nessuna anteprima di intervallo corrente contiene questo tempo.")
+                entry, path = found
+                offset, total = entry["start_ms"], entry["start_ms"] + entry["duration_ms"]
+            if (type(start) is not int or type(length) is not int or not offset<=start<total
                     or (not frame and (not 500<=length<=6000 or start+length>total))):
                 raise LibraryError("Intervallo di anteprima non valido.")
             access.limit(self.frame_reads if frame else self.audio_reads,12 if frame else 4)
@@ -155,14 +171,19 @@ class MontageAccess:
                     raise LibraryError("Budget campioni AI Director esaurito.")
                 access.director_reads[modality] += 1
             base={"timebase":"source" if source else "edited_output","project_revision":tape.revision,"variant":access.variant}
+            if not source:
+                base["render"] = target
+                if target == "range":
+                    base["range"] = {"start_ms": entry["start_ms"], "duration_ms": entry["duration_ms"],
+                                     "audio_master": entry["audio_master"], "loudness_measured": False}
             if source:
                 path = lib.original(access.session, asset)
                 base["asset_id"] = asset
             if frame:
-                raw=frame_jpeg(path,start,library_input=True)
+                raw=frame_jpeg(path,start-offset,library_input=True)
                 if not access.summary().get("active"): raise LibraryError("Consenso scaduto.")
                 return {**base,"frames":[{"at_ms":start,"mimeType":"image/jpeg","data_base64":base64.b64encode(raw).decode("ascii")}]}
-            raw=audio_wav(path,start,length,library_input=True)
+            raw=audio_wav(path,start-offset,length,library_input=True)
             if not access.summary().get("active"): raise LibraryError("Consenso scaduto.")
             return {**base,"start_ms":start,"requested_duration_ms":length,"levels":_levels(raw),
                     "mimeType":"audio/wav","data_base64":base64.b64encode(raw).decode("ascii")}
@@ -202,6 +223,7 @@ class MontageAccess:
                         "composition_assets": [{k:v for k,v in row.items() if k != "label"} for row in composition_assets.catalog(lib, access.session) if row["sha256"] in access.composition],
                         "pending_proposal": bool(self.pending),
                         "preview_ready": studio._ready(lib,access.session,access.variant,tape,"preview"),
+                        "preview_ranges": montage_range.listing(lib,access.session,access.variant,tape),
                         "sharing": self.share_state(tape, access),
                         "director": access.director,
                         "preview_audio": studio._audio_report(lib,access.session,access.variant,tape,"preview"),
@@ -256,9 +278,21 @@ class MontageAccess:
             with studio.library() as lib:
                 tape = self.bound(access, studio, lib, args)
             job = studio.job
-            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review"):
+            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review", "range"):
                 return {"job": None}
             result = {k: job[k] for k in ("kind", "status", "done", "total")}
+            if job["kind"] == "range":
+                if job.get("window"):
+                    result["window"] = job["window"]
+                rendered = job.get("range")
+                # A finished range is reported only while it is still current.
+                if rendered and rendered["revision"] == tape.revision:
+                    with studio.library() as lib:
+                        current = montage_range.listing(lib, access.session, access.variant, tape)
+                    if any((r["start_ms"], r["duration_ms"]) == (rendered["start_ms"], rendered["duration_ms"]) for r in current):
+                        result["range"] = rendered
+                if job["status"] == "error":
+                    result["error"] = job.get("error")
             report = job.get("benchmark")
             if job.get("missing_vad"):
                 result["missing_vad"] = True
@@ -340,19 +374,28 @@ class MontageAccess:
                 studio._keys(args, ("scope", "variant", "revision", "clip_id", "preset", *options))
                 request = {"kind":"pause-analysis","clip_id":args["clip_id"],"preset":args["preset"],**options}
         elif op == "pausio_prepare_montage_preview":
-            studio._keys(args, ("scope", "variant", "revision", "kind"))
-            if args["kind"] not in ("preview", "review"):
-                raise LibraryError("Sono consentite solo anteprime, non export.")
-            request = {"kind": args["kind"]}
+            if isinstance(args, dict) and args.get("kind") == "range":
+                studio._keys(args, ("scope", "variant", "revision", "kind", "start_ms", "duration_ms"))
+                request = {"kind": "range", "start_ms": args["start_ms"], "duration_ms": args["duration_ms"]}
+            else:
+                studio._keys(args, ("scope", "variant", "revision", "kind"))
+                if args["kind"] not in ("preview", "review"):
+                    raise LibraryError("Sono consentite solo anteprime, non export.")
+                request = {"kind": args["kind"]}
         else:
             raise LibraryError("Operazione montaggio sconosciuta.")
         with studio.library() as lib:
             tape = self.bound(access, studio, lib, args)
             self.revision(tape, args)
         access.limit(access.starts, 4)
-        studio.start_job({**request, "session": access.session, "variant": access.variant,
-                          "revision": tape.revision}, request_scope=access.scope)
-        return {"accepted": True, "kind": request["kind"], "shared_media": False}
+        job = studio.start_job({**request, "session": access.session, "variant": access.variant,
+                                "revision": tape.revision}, request_scope=access.scope)
+        result = {"accepted": True, "kind": request["kind"], "shared_media": False}
+        if request["kind"] == "range":
+            # Effective (quantized, clamped) window; a cached range needs no render.
+            result.update(window=job.get("window") or {k: job["range"][k] for k in ("start_ms", "duration_ms")},
+                          status=job["status"], **({"range": job["range"]} if job.get("range") else {}))
+        return result
 
     def validate(self, access, studio, args):
         """Dry run of stage/apply: same checks and builder, nothing persisted or staged."""

@@ -31,6 +31,7 @@ from pausio.visual_fx_auto import propose_montage_visual_fx
 from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_windows
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, detect_silences, probe, render
+from pausio import montage_range
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
@@ -188,6 +189,7 @@ class SessionStudio:
                                          "export_audio": self._audio_report(lib, session, variant, tape, "export"),
                                          "review_ready": self._ready(lib, session, variant, tape, "review"),
                                          "preview_ready": self._ready(lib, session, variant, tape, "preview"),
+                                         "preview_ranges": montage_range.listing(lib, session, variant, tape),
                                          "export_ready": self._ready(lib, session, variant, tape, "export")}
             return result
 
@@ -699,6 +701,21 @@ class SessionStudio:
                 if clip is None or not clip["source"]["has_audio"] or clip["source"]["duration_ms"] > 1_800_000:
                     raise LibraryError("Seleziona una clip audio di un take fino a 30 minuti.")
                 total = 1
+            elif kind == "range":
+                self._keys(body, ("kind", "session", "variant", "revision", "start_ms", "duration_ms"))
+                tape = self._tape(lib, body["session"], body["variant"])
+                if type(body["revision"]) is not int or tape.revision != body["revision"]:
+                    raise LibraryError("Versione non aggiornata.")
+                window, ready = montage_range.request(lib, body["session"], body["variant"], tape,
+                                                      body["start_ms"], body["duration_ms"])
+                body = {**body, "start_ms": window[0], "duration_ms": window[1]}
+                if ready is not None:
+                    # Same fingerprint already published: no new render.
+                    self.job_scope = request_scope
+                    self.job = {"status": "done", "kind": "range", "done": 1, "total": 1, "error": None,
+                                "session": body["session"], "range": ready}
+                    return dict(self.job)
+                total = 1
             elif kind in {"preview", "review", "export"}:
                 self._keys(body, ("kind", "session", "variant", "revision"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -711,6 +728,8 @@ class SessionStudio:
                 raise LibraryError("Job non valido.")
             self.job_scope = request_scope
             self.job = {"status": "running", "kind": kind, "done": 0, "total": total, "error": None, "results": [], "failed": 0, "session": body["session"]}
+            if kind == "range":
+                self.job["window"] = {"start_ms": body["start_ms"], "duration_ms": body["duration_ms"]}
             if kind in ("proxy", "audio-qc", "transcript"):
                 guard = batches.lease(lib, body["session"])
                 try:
@@ -897,6 +916,9 @@ class SessionStudio:
                             "alignment": alignment,
                             "source_start_ms": a, "source_end_ms": b,
                         }}
+                elif kind == "range":
+                    result = montage_range.run(self, lib, body)
+                    self.job = {**self.job, "done": 1, "range": result}
                 else:
                     variant = body["variant"]
                     # Holds the library writer lease; another Studio/CLI may read,
@@ -918,24 +940,8 @@ class SessionStudio:
                         with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as tmp:
                             staged = Path(tmp) / "result.mp4"
                             report = {}
-                            indices = {c["clip_id"]: i for i,c in enumerate(clips)}
-                            motion = [{"segment_index": indices[fx["segment_id"]],
-                                       **{k:v for k,v in fx.items() if k not in {"id","segment_id"}}}
-                                      for fx in tape.view.video_fx]
-                            transitions = [{"boundary_index": indices[tr["left_segment_id"]],
-                                            "kind": tr["kind"], "duration_ms": tr["duration_ms"]}
-                                           for tr in tape.view.video_transitions]
-                            render(inputs[0][0], staged, segments, has_audio=any(a for _, a in inputs),
-                                   size=size, clip_sources=inputs, multi_audio=tape.view.multi_audio,
-                                   clip_gains=tuple(c.get("gain_db", 0) for c in clips), audio_report=report,
-                                   captions=multi_output_captions(tape), caption_style=tape.view.caption_style,
-                                   caption_config=tape.view.caption_config, video_fx=motion,
-                                   video_transitions=transitions, scene_templates=list(tape.view.scene_templates),
-                                   audio_mix=tape.view.audio_mix,
-                                   audio_fx=[(paths[c["asset_sha256"]], c) for c in tape.view.audio_clips],
-                                   image_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.image_overlays],
-                                   video_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.video_overlays],
-                                   graphic_overlays=multi_output_graphics(tape))
+                            segments, inputs, options = self._render_inputs(tape, paths)
+                            render(inputs[0][0], staged, segments, size=size, audio_report=report, **options)
                             if kind == "review" and staged.stat().st_size > 64*1024**2:
                                 raise LibraryError("Copia di revisione oltre 64 MiB.")
                             info = probe(staged)
@@ -978,8 +984,40 @@ class SessionStudio:
             self.job = {**self.job, "status": "error", "error": str(exc)[:180] if isinstance(exc, (LibraryError, ProjectFormatError))
                         else "Elaborazione non riuscita; originali e montaggio restano salvati."}
 
-    def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None):
+    @staticmethod
+    def _render_inputs(tape, paths):
+        """The one argument set for every multi-take render: full preview,
+        review, export and range previews compile the same graph from it."""
+        clips = tape.view.clips
+        segments = tuple(Interval(c["start_ms"], c["end_ms"]) for c in clips)
+        inputs = tuple((paths[c["source"]["sha256"]], c["source"]["has_audio"]) for c in clips)
+        indices = {c["clip_id"]: i for i, c in enumerate(clips)}
+        motion = [{"segment_index": indices[fx["segment_id"]],
+                   **{k: v for k, v in fx.items() if k not in {"id", "segment_id"}}}
+                  for fx in tape.view.video_fx]
+        transitions = [{"boundary_index": indices[tr["left_segment_id"]],
+                        "kind": tr["kind"], "duration_ms": tr["duration_ms"]}
+                       for tr in tape.view.video_transitions]
+        return segments, inputs, dict(
+            has_audio=any(a for _, a in inputs), clip_sources=inputs, multi_audio=tape.view.multi_audio,
+            clip_gains=tuple(c.get("gain_db", 0) for c in clips),
+            captions=multi_output_captions(tape), caption_style=tape.view.caption_style,
+            caption_config=tape.view.caption_config, video_fx=motion,
+            video_transitions=transitions, scene_templates=list(tape.view.scene_templates),
+            audio_mix=tape.view.audio_mix,
+            audio_fx=[(paths[c["asset_sha256"]], c) for c in tape.view.audio_clips],
+            image_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.image_overlays],
+            video_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.video_overlays],
+            graphic_overlays=multi_output_graphics(tape))
+
+    def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None,
+                   start_ms=None, duration_ms=None):
         with self.library() as lib:
+            if kind == "range":
+                tape = self._tape(lib, session, variant)
+                if revision != str(tape.revision):
+                    raise LibraryError("Intervallo superato da una modifica.")
+                return montage_range.media(lib, session, variant, tape, start_ms, duration_ms)
             if kind is not None:
                 tape = self._tape(lib, session, variant)
                 if revision != str(tape.revision) or not self._ready(lib, session, variant, tape, kind):
@@ -997,16 +1035,20 @@ class SessionStudio:
                 path, size, digest = lib._original_path(row), row["size_bytes"], asset
             if path.is_symlink() or not path.is_file():
                 raise LibraryError("Media non disponibile.")
-            if not self.verify_lock.acquire(blocking=False):
-                raise LibraryError("Verifica media in corso; riprova.")
-            try:
-                st = path.stat()
-                signature = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, digest)
-                if self.verified.get(path) != signature:
-                    lib._verify(path, size, digest)
-                    self.verified[path] = signature
-                    while len(self.verified) > 64:
-                        self.verified.popitem(last=False)
-                return path
-            finally:
-                self.verify_lock.release()
+            return self._verify_cached(lib, path, size, digest, blocking=False)
+
+    def _verify_cached(self, lib, path, size, digest, *, blocking=True):
+        """SHA-256 verify once per unchanged file signature (bounded cache)."""
+        if not self.verify_lock.acquire(blocking=blocking):
+            raise LibraryError("Verifica media in corso; riprova.")
+        try:
+            st = path.stat()
+            signature = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, digest)
+            if self.verified.get(path) != signature:
+                lib._verify(path, size, digest)
+                self.verified[path] = signature
+                while len(self.verified) > 64:
+                    self.verified.popitem(last=False)
+            return path
+        finally:
+            self.verify_lock.release()

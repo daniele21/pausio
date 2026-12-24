@@ -380,3 +380,42 @@ reports `render.status = measured_report` and never offers frames for it.
 Videos are still not retained; no snapshot or history semantics changed. If those
 become important, add explicit immutable snapshots in a later ADR rather than
 changing undo semantics.
+
+## Range preview: piecewise compile of the same graph (#65)
+
+Reviewing one join or effect re-rendered the whole montage. The legacy
+single-source range trims the output of the full graph (`output_window`), which
+still decodes and filters the entire timeline. Multi-take range previews instead
+add `range_window` to the one compiler, `media.render`, fed by the same
+argument set as preview/review/export (`SessionStudio._render_inputs`). Only the
+KEEP pieces intersecting the window (plus pre/post roll) are decoded; everything
+else in the graph is unchanged. Extending `pausio_prepare_montage_preview` with
+`kind:"range"` and the frame/audio tools with an optional `render:"range"` keeps
+one review workflow and the 46-tool catalog instead of adding a parallel tool.
+
+Exactness comes from modelling the rendered clock, not the editor clock: each
+clip keeps `round(span·30)` frames (`trim=duration` rounds) and `concat`
+restarts video and audio after the longer of the two streams, in microseconds.
+`preview_window.plan_range` reproduces that clock, aligns piece heads to 100 ms
+(3 frames, 4800 samples) and places each piece at the exact absolute frame and
+sample offset with `interleave` and `adelay`+`amix` (normalize=0) instead of a
+second `concat`, whose own rounding could move a cut by a frame. Output-time
+layers (ASS captions/graphics/scenes, split scenes, PIP, B-roll, music/SFX) see
+absolute timestamps; the result is cut by PTS and sample index. FFmpeg E2E tests
+compare decoded range frames/audio against the full preview.
+
+Mastering is not re-measured on a short window (two-pass loudnorm over 5 s would
+disagree with the full render). The range applies the plan `prepare_master`
+computes over the whole montage (audio-only analysis), so the linear loudnorm
+gain is identical; if FFmpeg falls back to dynamic loudnorm the range is
+approximate. Range audio is reported `loudness_measured:false`, never written
+to the measurement ledger and never counted by readiness, compare or consent.
+
+Artifacts live in a `ranges/` subfolder (outside the D3/D4 globs) named by a
+fingerprint of tape digest + window + renderer profile + FFmpeg identity; the
+sidecar and video are published atomically under the writer lease after
+re-reading the saved tape, newest 6 per variant. Listings, media URLs and
+observations require the current tape digest, so a range from an old revision is
+never served. Trade-offs accepted: windows are quantized to 100 ms; the single
+Studio job slot means edits wait for a running range; mastering analysis still
+reads the full montage audio.

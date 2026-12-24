@@ -191,6 +191,16 @@ peak. Black frames and listening are never measured by Pausio; inspect frames
 and listen (with granted modalities) or hand those checks to the creator.
 `candidate_command` is only a hint; stage or apply your own validated batch.
 
+## Check a few seconds without a full render
+
+To look at one join or effect, call
+`pausio_prepare_montage_preview({scope,variant,revision,kind:"range",start_ms,duration_ms})`
+(0.5–8 s of edited output; the returned `window` is the effective, 100 ms
+quantized one), poll `pausio_get_montage_job`, then read frames/audio with
+`render:"range"` at output times inside that window. A range is the same render
+as the full preview for those seconds but its loudness is never measured: run a
+full `preview` before relying on readiness loudness or comparing drafts.
+
 ## Compare drafts
 
 To judge whether a batch improved the draft, call

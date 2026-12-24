@@ -42,6 +42,13 @@ There is **no npm installation, bundler or framework dependency**.
   source take for an issue range and highlights timeline clips. It never
   edits, renders or approves. Loaded before `library.js`, which calls
   `readinessUI.draw(project,busy,key)` once per draw.
+- `library_range_ui.js` + `library_range_ui.css`: collapsed *Anteprima
+  intervallo* section under *Genera anteprima*. It posts the shared `range`
+  job (centre from a time field or the full-preview playhead, 2/5/8 s), plays
+  only ranges the server lists in `project.preview_ranges` for the current
+  revision, unloads them with an explicit message after undo/edit and shows
+  request/job errors. No timeline state or client-side renderer. Loaded before
+  `library.js`, which calls `rangeUI.draw(project,job,busy,key)` once per draw.
 - `library_command_editor_ui.js` + `library_command_editor_ui.css`: collapsed
   "Comandi avanzati" batch editor in the montage timeline panel. Forms are
   generated from the MCP command descriptors (`command-descriptors`); the
