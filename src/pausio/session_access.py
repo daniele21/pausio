@@ -10,6 +10,8 @@ from .montage_access import MontageAccess, MONTAGE_OPERATIONS
 
 
 class SessionAccess:
+    DIRECTOR_LIMITS = {"frames": 120, "audio": 40, "batches": 60}
+
     def __init__(self):
         self.scope = None
         self.until = None
@@ -18,6 +20,7 @@ class SessionAccess:
         self.stages = deque()
         self.uploads = deque()
         self.montage = MontageAccess()
+        self.full_director = False
 
     def grant(self, studio, body):
         extended = isinstance(body, dict) and ("variant" in body or "edit" in body)
@@ -29,19 +32,26 @@ class SessionAccess:
                 type(body[k]) is not bool for k in ("text", "prepare")):
             raise LibraryError("Consenso non valido.")
         director = body.get("director")
+        # A distinct, explicit v3 same-origin action grants the entire bounded
+        # editing workflow. Never reinterpret an older restricted grant.
+        full = director == "full"
+        if full:
+            if any(k in body for k in ("composition", "asset_upload", "director_until_revoked")):
+                raise LibraryError("AI Director completo non accetta permessi separati.")
+            director = {"frames": True, "audio": True}
         if "director" in body:
             if (not extended or not body["text"] or not body["prepare"] or not isinstance(director, dict)
                     or set(director) != {"frames", "audio"} or any(type(v) is not bool for v in director.values())):
                 raise LibraryError("Consenso AI Director non valido.")
         # Only the explicit, same-origin Studio grant may select a process-bound
         # Director lifetime. No MCP operation can set or renew this preference.
-        until_revoked = body.get("director_until_revoked", False)
+        until_revoked = full or body.get("director_until_revoked", False)
         if "director_until_revoked" in body and (director is None or type(until_revoked) is not bool):
             raise LibraryError("Durata AI Director non valida.")
-        composition = body.get("composition", False)
+        composition = full or body.get("composition", False)
         if type(composition) is not bool or (composition and not extended):
             raise LibraryError("Consenso asset non valido.")
-        upload = body.get("asset_upload", False)
+        upload = full or body.get("asset_upload", False)
         if type(upload) is not bool or (upload and (not extended or not composition)):
             raise LibraryError("Importazione AI richiede un consenso asset separato.")
         with studio.library() as lib:
@@ -58,8 +68,10 @@ class SessionAccess:
         self.montage.clear()
         self.edit = extended
         self.director = director
+        self.full_director = full
         self.director_reads = {"frames": 0, "audio": 0}
         self.director_batches = 0
+        self.director_usage = {k: deque() for k in self.DIRECTOR_LIMITS}
         self.variant = body.get("variant")
         self.composition = authorized
         self.asset_upload = upload
@@ -88,7 +100,31 @@ class SessionAccess:
                 "text": self.text, "prepare": self.prepare, "seconds": None if self.until is None else int(self.until-now),
                 **({"edit": True, "variant": self.variant, "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {}),
                 **({"director": dict(self.director), "director_batches": self.director_batches,
-                    "director_reads": dict(self.director_reads), "until_revoked": self.until is None} if self.director is not None else {})}
+                    "director_reads": dict(self.director_reads), "until_revoked": self.until is None,
+                    "full_director": self.full_director} if self.director is not None else {})}
+
+    def refresh_composition(self, lib):
+        if self.full_director and self.scope:
+            self.composition = frozenset(row["sha256"] for row in composition_assets.catalog(lib, self.session))
+
+    def director_capacity(self, kind, count=1):
+        limit = self.DIRECTOR_LIMITS[kind]
+        if not self.full_director:
+            used = self.director_batches if kind == "batches" else self.director_reads[kind]
+            return used + count <= limit
+        queue = self.director_usage[kind]
+        now = time.monotonic()
+        while queue and queue[0] <= now - 3600:
+            queue.popleft()
+        return len(queue) + count <= limit
+
+    def director_record(self, kind, count=1):
+        if self.full_director:
+            self.director_usage[kind].extend([time.monotonic()] * count)
+        if kind == "batches":
+            self.director_batches += count
+        else:
+            self.director_reads[kind] += count
 
     @staticmethod
     def limit(queue, count):
@@ -112,6 +148,10 @@ class SessionAccess:
             if not self.scope:
                 return {"sessions": []}
             self.limit(self.reads, 60)
+            if self.full_director:
+                with studio.library() as lib:
+                    self.refresh_composition(lib)
+                info = self.summary()
             return {"sessions": [{**info, "scope": self.scope}]}
         if not self.scope or not isinstance(args, dict) or args.get("scope") != self.scope:
             raise LibraryError("Autorizza i take in Studio.")

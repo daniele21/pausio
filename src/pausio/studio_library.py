@@ -159,8 +159,11 @@ class SessionStudio:
         with self.library() as lib:
             with self.lock:
                 access = self.access.summary()
+                if access.get("full_director"):
+                    self.access.refresh_composition(lib)
+                    access = self.access.summary()
                 pending_proposal = self.access.montage.public(session, variant)
-            result = {"director_ui_version": 2, "mcp_access": access, "agent_proposal": pending_proposal, "sessions": lib.list_sessions(), "takes": [], "variants": [], "project": None,
+            result = {"director_ui_version": 3, "mcp_access": access, "agent_proposal": pending_proposal, "sessions": lib.list_sessions(), "takes": [], "variants": [], "project": None,
                       "max_asset_bytes": lib.max_asset_bytes, "job": dict(self.job),
                       "evidence_pack": self.pack_summary(session)}
             if session:

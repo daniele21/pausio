@@ -50,15 +50,12 @@
         <button id="access-revoke" class="button button-outline" hidden>Revoca accesso</button>
       </div>
       <details id="director-consent" class="library-options library-assistant-settings">
-        <summary>Personalizza accesso e montaggi</summary>
+        <summary>Altre modalità e montaggi</summary>
+        <p class="muted">Solo proposte richiede la revisione delle singole modifiche. Le opzioni seguenti riguardano soltanto questa modalità.</p>
         <div class="library-director-permissions">
-          <label class="library-check"><input id="director-until-revoked" type="checkbox"> Mantieni attivo fino a revoca o chiusura di Studio (senza scadenza)</label>
-          <label class="library-check"><input id="director-frames" type="checkbox" checked> Fotogrammi dei take e delle anteprime (max 120)</label>
-          <label class="library-check"><input id="director-audio" type="checkbox" checked> Estratti di voce e audio (max 40)</label>
-          <label class="library-check"><input id="composition-consent" type="checkbox" checked> Asset già importati (ID, ruolo e metadati)</label>
+          <label class="library-check"><input id="composition-consent" type="checkbox" checked> Asset già importati</label>
           <label class="library-check"><input id="asset-upload-consent" type="checkbox"> Import di nuovi asset AI (max 512 KiB)</label>
         </div>
-        <p class="muted">L’avvio usa le opzioni selezionate. Per condividere meno dati, deseleziona le relative voci prima di avviare.</p>
         <div class="library-inline"><button id="access-all" class="button button-outline">Solo analisi</button><button id="montage-agent-grant" class="button button-outline">Solo proposte AI</button></div>
         <form id="create-variant" class="library-inline"><label for="variant-name">Nome nuovo montaggio</label><input id="variant-name" required maxlength="60" pattern="[a-z0-9][a-z0-9_-]*" placeholder="es. versione-b"><button class="button button-outline">Crea</button></form>
       </details>

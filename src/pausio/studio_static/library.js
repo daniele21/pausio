@@ -163,38 +163,19 @@
     } catch(e){if(n===observationSequence&&active===session)report(e.message,true);}
   }
   const readyAssets = () => data.takes.filter(t=>t.present).map(t=>t.asset_id);
-  const directorReady = () => data.director_ui_version === 2;
-  let consentScope = null;
-  const directorPermissions = () => ({
-    composition:$('composition-consent').checked,
-    asset_upload:$('asset-upload-consent').checked,
-    director_until_revoked:$('director-until-revoked').checked,
-    director:{frames:$('director-frames').checked,audio:$('director-audio').checked}
-  });
+  const directorReady = () => data.director_ui_version === 3;
   function drawAccess() {
-    const key=session+":"+variant;
     const a=data.mcp_access, assets=readyAssets(), activeHere=a?.active&&a.session===session;
     const directorHere=activeHere&&a.director&&a.variant===variant;
-    if(consentScope!==key){
-      $('director-until-revoked').checked=directorHere?!!a.until_revoked:false;
-      $('director-frames').checked=directorHere?!!a.director.frames:true;
-      $('director-audio').checked=directorHere?!!a.director.audio:true;
-      $('composition-consent').checked=directorHere?!!(a.composition_count||a.asset_upload):true;
-      $('asset-upload-consent').checked=directorHere?!!a.asset_upload:false;
-      consentScope=key;
-    }
+    const fullHere=directorHere&&a.full_director;
     const missing=data.takes.length-assets.length;
-    const p=directorPermissions();
     $('assistant-summary').textContent=assets.length+' video disponibili'+(missing?' · '+missing+' non disponibili':'');
-    const included=['trascrizioni',...(p.director.frames?['fotogrammi']:[]),...(p.director.audio?['brevi estratti audio/voce']:[]),...(p.composition?['metadati degli asset']:[]),...(p.asset_upload?['import di piccoli asset']:[])];
-    const lifetime=p.director_until_revoked?'Fino a revoca, conferma del montaggio o chiusura di Studio':'Per 60 min';
-    const remaining=a?.until_revoked?'senza scadenza (Studio aperto)':Math.ceil((a?.seconds??0)/60)+' min';
-    $('assistant-description').textContent=lifetime+', consenti ai client MCP: '+included.join(', ')+', modifiche e anteprime. Nessun video intero. Limiti invariati; accesso revocabile, conferma ed export manuali.';
+    const remaining=a?.until_revoked?'fino a revoca o chiusura di Studio':Math.ceil((a?.seconds??0)/60)+' min';
+    $('assistant-description').textContent='Accesso completo ai video selezionati e al catalogo asset di questa sessione: trascrizioni, fotogrammi, brevi estratti audio, import di piccoli asset (512 KiB), modifiche e anteprime. Nessuna approvazione intermedia. Fino a revoca o chiusura di Studio; conferma ed export manuali.';
     let status;
     if(!directorReady())status='Studio non aggiornato: chiudi il processo Pausio Studio nel Terminale, riavvialo e ricarica questa pagina.';
     else if(a?.active)status=activeHere?
-      ((a.director?'AI Director':a.edit?'Solo proposte':'Solo analisi')+' attivo'+(a.variant?' · '+a.variant:'')+' · '+remaining+(a.director?' · '+a.director_batches+' batch':'')+
-       (a.director?' · '+(a.director.frames?'fotogrammi':'senza fotogrammi')+' · '+(a.director.audio?'audio':'senza audio'):'')):
+      ((a.full_director?'AI Director':a.director?'AI Director limitato':a.edit?'Solo proposte':'Solo analisi')+' attivo'+(a.variant?' · '+a.variant:'')+' · '+remaining+(a.director?' · '+a.director_batches+' batch':'')+(fullHere?' · accesso completo, import incluso':'')):
       'Accesso attivo per '+a.session+'. Un nuovo avvio lo sostituisce.';
     else if(assets.length>32)status='Più di 32 video: usa la selezione avanzata per l’analisi.';
     else if(!assets.length)status='Importa i video per iniziare.';
@@ -205,15 +186,16 @@
     $('assistant-next').hidden=!activeHere;
     $('assistant-next-copy').textContent=a?.director?'Chiedi di analizzare e montare i video. Le modifiche compaiono qui; non devi approvarle una per una.':'Chiedi di analizzare i video o proporre modifiche.';
     const eligibleGrant=!!assets.length&&assets.length<=32;
-    $('director-grant').disabled=locked()||!directorReady()||!eligibleGrant||!!data.project?.approved;
-    $('director-grant').textContent=directorHere?'Rinnova accesso':'Avvia AI Director';
-    $('director-grant').classList.toggle('button-primary',!directorHere);
-    $('director-grant').classList.toggle('button-outline',!!directorHere);
+    $('director-grant').disabled=locked()||!directorReady()||!eligibleGrant||!!data.project?.approved||!!fullHere;
+    $('director-grant').hidden=!!fullHere;
+    $('director-grant').textContent='Avvia AI Director';
+    $('director-grant').classList.toggle('button-primary',!fullHere);
+    $('director-grant').classList.toggle('button-outline',!!fullHere);
     $('access-all').disabled=locked()||!eligibleGrant;
     $('access-all').textContent='Solo analisi · '+assets.length+' video';
     $('montage-agent-grant').disabled=locked()||!data.project||!eligibleGrant;
     $('access-revoke').hidden=!a?.active;
-    for(const id of ['director-until-revoked','director-frames','director-audio','composition-consent','asset-upload-consent'])$(id).disabled=locked();
+    for(const id of ['composition-consent','asset-upload-consent'])$(id).disabled=locked();
     $('access-text').disabled=$('access-prepare').disabled=locked();
     $('access-edit').disabled=locked()||!variant;
     $('access-grant').disabled=locked()||!selectedEvidence.size||selectedEvidence.size>32;
@@ -255,7 +237,7 @@
   $('montage-agent-grant').addEventListener('click',()=>perform(async()=>{
     const assets=readyAssets();
     if(!variant||!assets.length||assets.length>32)throw new Error('Seleziona un montaggio e fino a 32 video.');
-    const {composition,asset_upload}=directorPermissions();
+    const composition=$('composition-consent').checked, asset_upload=$('asset-upload-consent').checked;
     await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,composition,asset_upload});
     mode='edit';
   },'Assistente autorizzato a proporre modifiche.'));
@@ -263,20 +245,18 @@
     const assets=readyAssets();
     if(!directorReady())throw new Error('Riavvia Pausio Studio dopo l’aggiornamento.');
     if(!assets.length||assets.length>32||data.project?.approved)throw new Error('Scegli una bozza non confermata e da 1 a 32 video.');
-    const permissions=directorPermissions();
     if(!variant){
       let name='montaggio', n=2;
       while(data.variants.includes(name))name='montaggio-'+n++;
       await post('variant',{session,variant:name});
-      variant=name;consentScope=session+':'+variant;resetAssembly();updateURL();
+      variant=name;resetAssembly();updateURL();
     }
-    try{await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,...permissions});}
+    try{await post('grant-session',{session,assets,text:true,prepare:true,variant,edit:true,director:'full'});}
     catch(e){if(e.message==='Parametri non validi.')throw new Error('Studio non riconosce i parametri AI Director. Chiudi il processo nel Terminale, riavvia Pausio Studio e ricarica la pagina.');throw e;}
     mode='edit';$('director-consent').open=false;
   },'AI Director attivo. Continua in ChatGPT.'));
   $('composition-consent').addEventListener('change',()=>{if(!$('composition-consent').checked)$('asset-upload-consent').checked=false;drawAccess();});
   $('asset-upload-consent').addEventListener('change',()=>{if($('asset-upload-consent').checked)$('composition-consent').checked=true;drawAccess();});
-  for(const id of ['director-until-revoked','director-frames','director-audio'])$(id).addEventListener('change',drawAccess);
   function drawAgentProposal(){
     const a=data.mcp_access, p=data.agent_proposal, active=a?.active&&a.edit&&a.session===session&&a.variant===variant;
     $('montage-share-preview').hidden=!active||!!a.director||!data.project?.preview_ready;

@@ -18,8 +18,7 @@ MCP trust boundary, network abuse and media skills as applicable.
    accepted directly from an agent, or separate AI-only state.
 3. Expose read/observe, propose, validate/apply and preview feedback as distinct
    operations. Agents can stage reviewed batches or directly apply reversible batches only
-   under an explicit AI Director grant. Director media/asset permissions are
-   independent choices on one initial form; preview feedback must still be
+   under an explicit AI Director grant. The full Director action includes media and asset import upfront without extra switches or approval; restricted legacy grants remain supported. Preview feedback must still be
    bound to the exact current revision. Final approval/export stays human-only.
 4. Update the explicit command allowlist and capability matrix. Never derive
    agent permissions automatically from every new reducer command. A new
@@ -29,7 +28,7 @@ MCP trust boundary, network abuse and media skills as applicable.
    Test actual UI and MCP calls against live loopback Studio, including stale
    revisions, unauthorized take IDs, different variants, malformed commands,
    rollback of the entire batch, consent expiry/revocation, undo/redo,
-   actual FFmpeg media results and independent preview/export parity.
+   actual FFmpeg media results and full Director import and rolling quotas, independent preview/export parity.
 6. No feature is considered complete based on a UI control or MCP catalog entry
    alone. Distinguish implemented software, actual connected client support,
    CI/browser status, hardware/real footage quality and unimplemented backlog.

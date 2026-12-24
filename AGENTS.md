@@ -7,7 +7,7 @@ Pausio is a local-first, reviewable editor for natural talking-head videos. Read
 - **Scene-template v8 discipline:** for full-screen explanatory cards use `scene_templates.py` and canonical `scene.template.add/update/remove` commands; keep output timestamps explicit, validate strict template fields, preserve narration, and use the same ASS path in preview/export. When editing the registry also update the Studio form, MCP tool catalog and `schemas/pausio-project-v8.schema.json`; read `docs/SCENE_TEMPLATES_V1.md`.
 - **Social composition implementation:** follow `docs/SOCIAL_COMPOSITION_COMPONENTS.md` for component ownership, timebase, render ordering and first thin-slice tickets. Maintain one FFmpeg compiler and typed commands, avoid huge new files or a second editor. Components in this document are PROPOSED until implemented and tested.
 - **B-roll UX follows one timeline:** images are stored in output milliseconds but source ruler marks must project over KEEP segments without duplicating the command. Use the focused `studio_static/image_overlay_ui.js` + `image_overlay_ui.css`; never simulate a rendered image falsely or create a second renderer.
-- **Asset MCP is an opt-in and bounded write:** use `mcp_assets.py` for <=512 KiB base64 media only and the validated Studio importer. For existing files resolve SHA/ID from the active project, never accept local paths or arbitrary URLs. License provenance is a declaration, not verification. See `docs/SOCIAL_EDITOR_RESEARCH.md`; avoid another renderer.
+- **Asset MCP is a bounded write included in full Director's explicit start (separate opt-in only for proposal/restricted grants):** use `mcp_assets.py` for <=512 KiB base64 media only and the validated Studio importer. For existing files resolve SHA/ID from the active project, never accept local paths or arbitrary URLs. License provenance is a declaration, not verification. See `docs/SOCIAL_EDITOR_RESEARCH.md`; avoid another renderer.
 - **MCP parity is explicit, never assumed:** update `src/pausio/mcp_tool_catalog.py`, `docs/CHATGPT_EDITOR_TRIAL.md` and `tests/test_local_mcp.py` when exposing an existing feature. No ChatGPT client can directly reach the Studio loopback port; never silently approve/export or grant arbitrary file access. Studio remains canonical. Read `pausio-mcp-trust-boundary` and `pausio-network-abuse-defense` skills.
 - **Keep frontend code focused:** new audio monitor/mixer functionality belongs in `studio_static/audio_monitor_ui.js`, not the existing `app.js`. Load classic deferred scripts in the declared HTML order; no npm, bundler, global duplicate controllers or second edit state. See `docs/STUDIO_FRONTEND_MODULES.md`.
 - **UI tests must exercise real behavior:** import, analyze, edit KEEP spans, approve explicitly, render and download—never decorative mock controls. For UI changes, run `tests/browser/` via Playwright; review generated screenshots and 320px/390px layout measurements, not merely Python unit tests.
@@ -126,12 +126,13 @@ rendering, commands, observations, assets or preparation jobs.
   Agent proposals are revision- and variant-bound, validated atomically, clearly
   reviewed in Studio in proposal-only mode. An explicit, volatile AI Director
   grant authorizes direct atomic draft edits, never final approval/export.
-- Agent access is granted per selected take/variant, with explicit text,
-  preparation and editing scopes. In AI Director the single initial Studio
-  grant includes independently selected source/preview frame/audio permissions
-  across draft revisions, bounded by quotas, exact source and current preview
-  revision checks, default timed expiry or explicit creator-selected process-lifetime access, and revocation. The process-lifetime grant is volatile, bounded by the same quotas and ended by revocation, replacement, final approval or shutdown. Proposal mode retains per-revision
-  preview consent. Never share full source media.
+- Agent access is granted per selected take/variant. The v3 full AI Director
+  action includes all bounded working capabilities: text, preparation, source/
+  preview frame/audio observations, composition catalog and imports, edits and
+  previews. No per-feature approval or renewal. Full grants use process lifetime
+  and rolling hourly resource caps, with unchanged per-minute limits, local
+  revocation, replacement, final approval and shutdown. Legacy restricted and
+  proposal grants retain their independent permissions. Never share full source media.
 - An explicit agent edit allowlist and test must classify every v11 command.
   Do not auto-expose future commands or permit the agent to grant itself
   authorization, final approval, arbitrary paths or network access.
@@ -172,7 +173,7 @@ entry alone does not establish client support.
 
 ## Director-first UX gate
 
-- In multi-take Studio use one primary Director card and one variant selector. Prefer a new-draft choice on the primary action instead of requiring a named variant beforehand. Show exact consent scope in plain language before activation; keep granular, legacy and technical controls discoverable in collapsed settings. New advanced tools must not add another primary panel.
+- In multi-take Studio use one primary Director card and one variant selector. Prefer a new-draft choice on the primary action instead of requiring a named variant beforehand. Show exact consent scope in plain language before activation; keep the primary action free of permission switches; proposal-only and technical controls stay in collapsed settings. New advanced tools must not add another primary panel.
 - Negotiate frontend/backend compatibility from the running service, not static assets or MCP bridge catalog. Mixed-version requests fail closed with an actionable restart instruction. Test first-run and upgrade paths, responsive primary CTA visibility, and preservation of legacy/manual functionality.
 
 
