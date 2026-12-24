@@ -33,6 +33,18 @@ function renderMontageValidation(container, report){
   const cap=report.caption_collisions;
   for(const o of cap?.cue_overlaps||[])list.append(li('Sottotitoli sovrapposti a '+s(o.start_ms)+'.'));
   for(const o of cap?.scene_template_overlaps||[])list.append(li('Sottotitoli durante scena '+o.layout+' '+s(o.start_ms)+'–'+s(o.end_ms)+'.'));
+  const style=report.style_changes;
+  let note=null;
+  if(style){
+    const after=style.profile.after;
+    // Informational (not a problem): the proposal changes the brand/style profile.
+    note=document.createElement('p');
+    note.textContent='Stile: '+(after?after.profile_id+' v'+after.version+' · '+Object.keys(after.overrides).length+' personalizzazioni':'rimosso')+
+      ' · '+style.fields.length+' valori cambiano.';
+    const d=style.density;
+    if(d&&d.graphics_per_minute!=null&&d.graphics_per_minute>d.max_graphics_per_minute)
+      list.append(li('Schede grafiche oltre la densità del profilo ('+d.graphics_per_minute+'/min, massimo '+d.max_graphics_per_minute+').'));
+  }
   if(!list.children.length)list.append(li('Nessun problema rilevato dalla verifica automatica.'));
-  container.append(title,list);
+  container.append(title,...(note?[note]:[]),list);
 }

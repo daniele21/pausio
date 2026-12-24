@@ -188,7 +188,8 @@ def changed_ranges(base, candidate):
             else:
                 item["timebase"] = "source_anchored"  # projected by renderer; range not derived here
             layers.append(item)
-    settings = sorted(name for name in ("multi_audio", "audio_mix", "caption_style", "caption_config", "source_captions")
+    settings = sorted(name for name in ("multi_audio", "audio_mix", "caption_style", "caption_config", "source_captions",
+                                        "style_profile")
                       if getattr(base.view, name) != getattr(candidate.view, name))
     return {"timeline": timeline, "layers": layers[:MAX_REPORTED_ITEMS], "layers_truncated": len(layers) > MAX_REPORTED_ITEMS,
             "settings": settings}
@@ -264,12 +265,29 @@ def caption_collisions(tape):
             "geometry": "unknown"}
 
 
+def style_changes(base, candidate, *, duration_ms):
+    """SP-03 preview: text-free token diff of a style profile change (None = unchanged)."""
+    from .style_profiles import changes
+    if base.view.style_profile == candidate.view.style_profile:
+        return None
+    cues = multi_output_captions(candidate)
+    return changes(base.view, candidate.view, duration_ms=duration_ms, cue_count=len(cues),
+                   timed_cues=sum(1 for c in cues if c.get("words")),
+                   emphasis_counts=[len(c.get("emphasis") or ()) for c in cues])
+
+
+REPORT_KEYS = ("projected_duration_ms", "changed_ranges", "word_intersections", "missing_assets",
+               "caption_collisions", "speech_integrity", "style_changes")
+
+
 def report(access, lib, base, candidate, *, duration):
     """Facts about a successfully built candidate; never mutates anything."""
-    return {"projected_duration_ms": duration(candidate),
+    projected = duration(candidate)
+    return {"projected_duration_ms": projected,
             "changed_ranges": changed_ranges(base, candidate),
             "word_intersections": word_intersections(base, candidate, text=access.text),
             "missing_assets": missing_assets(lib, access.session, candidate, access),
             "caption_collisions": caption_collisions(candidate),
             # SP-01: per-edge clipped/tight/ok/unknown, duplicates and word-timing coverage.
-            "speech_integrity": speech_integrity.collect(lib, access.session, candidate, text=access.text, base=base)}
+            "speech_integrity": speech_integrity.collect(lib, access.session, candidate, text=access.text, base=base),
+            "style_changes": style_changes(base, candidate, duration_ms=projected)}

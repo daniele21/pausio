@@ -17,9 +17,10 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from .captions import (CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_STYLES, EMPHASIS_READABLE_MAX,
-                       MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_EMPHASIS_PER_CUE,
-                       MIN_CAPTION_PART_MS)
+from .captions import (CAPTION_BEHAVIORS, CAPTION_CONFIG_RANGES, CAPTION_FONTS, CAPTION_STYLES, CAPTION_WEIGHTS,
+                       EMPHASIS_READABLE_MAX, MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS,
+                       MAX_EMPHASIS_PER_CUE, MIN_CAPTION_PART_MS)
+from . import style_profiles
 from .graphic_overlays import ANIMATIONS, KINDS, MAX_GRAPHICS
 from .image_overlays import MAX_IMAGE_OVERLAYS
 from .montage_access import MAX_BATCH_BYTES, MAX_BATCH_EDITS, MONTAGE_EDIT_TYPES
@@ -133,7 +134,20 @@ _CAPTION_CONFIG = _obj(
     {"preset": {"type": "string", "enum": [*CAPTION_STYLES, "custom"]},
      **{k: _int(lo, hi, "px@1080x1920" if "size" in k else "percent") for k, (lo, hi) in CAPTION_CONFIG_RANGES.items()},
      "text_color": _HEX_COLOR, "outline_color": _HEX_COLOR, "background": _BOOL, "background_color": _HEX_COLOR},
-    {"font_family": {"type": "string", "enum": list(CAPTION_FONTS)}})
+    {"font_family": {"type": "string", "enum": list(CAPTION_FONTS)},
+     # Opt-in (preset custom only), written by style.profile.apply; absent = legacy rendering.
+     "behavior": {"type": "string", "enum": list(CAPTION_BEHAVIORS)},
+     "emphasis_color": {**_HEX_COLOR, "description": "Key-term colour (default fixed #4DE3FF)"},
+     "font_weight": {"type": "integer", "enum": list(CAPTION_WEIGHTS), "description": "Default 700"}})
+_STYLE_APPLY = _obj(
+    {"profile_id": {"type": "string", "enum": list(style_profiles.PROFILE_IDS),
+                    "x-profiles": {f"{p['profile_id']}@{p['version']}": p["tokens"]
+                                   for p in style_profiles.catalog()["profiles"]},
+                    "description": "x-profiles lists the full published tokens per profile@version"},
+     "version": {"type": "integer", "minimum": 1, "maximum": style_profiles.MAX_VERSION, "x-unit": "profile version"},
+     "overrides": {"type": "object", "properties": style_profiles.override_schema(), "required": [],
+                   "additionalProperties": False,
+                   "description": "Bounded flat group.field overrides; {} = the profile as published"}})
 _EFFECT_ROW = _obj(
     {"id": _ID, "segment_id": {**_ID, "description": "clip_id the effect is anchored to"},
      "start_ms": _ms("source"), "end_ms": _ms("source"),
@@ -344,6 +358,21 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                             requires=(*_CLIPS, "captions"), consent=("text",),
                             bounds=["a named preset must equal its defaults exactly; otherwise use preset custom"]),
     "caption.clear": _d("none", _obj({}), {}, requires=(*_CLIPS, "captions"), consent=("text",)),
+    "style.profile.apply": _d("none", _STYLE_APPLY,
+                              {"profile_id": "clean_tech", "version": 1, "overrides": {"caption.font_size": 66}},
+                              requires=_CLIPS,
+                              bounds=["profile_id/version from multi_take.style_profiles in pausio_get_capabilities",
+                                      "caption.y_pct <= 100 - safe_area.bottom_pct of the profile",
+                                      f"caption text contrast >= {style_profiles.TEXT_CONTRAST_MIN}:1 and key-term "
+                                      f"accent >= {style_profiles.ACCENT_CONTRAST_MIN}:1 against outline/box",
+                                      "fonts only from the allowlist; no paths, URLs, HTML, SVG or ASS"],
+                              notes="Stored with the server-resolved tokens (replay never depends on later built-in "
+                                    "changes). Sets caption_config to a custom config (profile type, palette, size, "
+                                    "treatment, key-term colour) and the card font/backdrop/fade timing the renderer "
+                                    "uses for every graphic; later caption.style/configure/sources.set win. Works "
+                                    "without captions or graphics (tokens apply when they are added). Validate first: "
+                                    "the dry-run report's style_changes lists every changed field. Undo restores the "
+                                    "previous style. Writes no text, so no text consent is needed."),
     "video.transform.add": _d("source", _obj({"effect": _EFFECT_ROW}), {"effect": _EFFECT_EXAMPLE}, requires=_CLIPS,
                               bounds=["inside the anchored clip's source range", "250–60000 ms",
                                       "punch: start=end scale; pulse: start 100, >= 900 ms; ratchet >= 1200 ms; sweep >= 1300 ms",
@@ -432,4 +461,5 @@ def discovery_summary() -> dict:
         "lookup": {"arguments": "command_types (1–8 types) or cursor ('0', '8', …)",
                    "page_size": DESCRIPTOR_PAGE_SIZE, "first_cursor": "0"},
         "index": command_index(),
+        "style_profiles": style_profiles.discovery(),
     }

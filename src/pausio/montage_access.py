@@ -37,6 +37,7 @@ MONTAGE_EDIT_TYPES = frozenset({
     "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove",
     "caption.sources.set", "caption.sources.generate", "caption.correct", "caption.retime",
     "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
+    "style.profile.apply",
     "video.transform.add", "video.transform.update", "video.transform.remove",
     "video.transition.add", "video.transition.update", "video.transition.remove",
     "scene.template.add", "scene.template.update", "scene.template.remove",
@@ -73,6 +74,7 @@ def describe(tape, *, text=False, composition=frozenset()):
         "video_overlays": [row for row in tape.view.video_overlays if row["asset_sha256"] in composition],
         "graphic_overlays": [row if text else {k:v for k,v in row.items() if k != "text"} for row in tape.view.graphic_overlays], "caption_style": tape.view.caption_style,
         "caption_config": tape.view.caption_config,
+        "style_profile": tape.view.style_profile,
         "caption_count": len(multi_output_captions(tape)),
         "source_captions": list(tape.view.source_captions) if text else [
             {"sha256": row["sha256"], "cues": [
@@ -428,8 +430,7 @@ class MontageAccess:
                 result.update(montage_batch.report(access, lib, base, candidate,
                                                    duration=lambda t: describe(t)["duration_ms"]))
             else:
-                result.update({k: None for k in ("projected_duration_ms", "changed_ranges", "word_intersections",
-                                                 "missing_assets", "caption_collisions", "speech_integrity")})
+                result.update({k: None for k in montage_batch.REPORT_KEYS})
         if not access.summary().get("active"):
             raise LibraryError("Consenso scaduto.")
         return result

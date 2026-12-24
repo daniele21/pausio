@@ -32,6 +32,7 @@ from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, detect_silences, probe, render
 from pausio import montage_range
+from pausio import style_profiles
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
@@ -178,6 +179,10 @@ class SessionStudio:
                                          "source_captions": list(tape.view.source_captions),
                                          "caption_style": tape.view.caption_style,
                                          "caption_config": tape.view.caption_config,
+                                         "style_profile": tape.view.style_profile,
+                                         "style_caption_matches": style_profiles.caption_matches(
+                                             tape.view.style_profile, tape.view.caption_config),
+                                         "style_catalog": style_profiles.catalog(),
                                          "caption_count": len(multi_output_captions(tape)),
                                          "video_fx": list(tape.view.video_fx),
                                          "video_transitions": list(tape.view.video_transitions),
@@ -409,6 +414,13 @@ class SessionStudio:
                 if not isinstance(payload["clips"], list) or not 1 <= len(payload["clips"]) <= MAX_MULTI_CLIPS:
                     raise LibraryError("Proposta: da 1 a 24 clip.")
                 payload = {"clips": [resolve_clip(c) for c in payload["clips"]]}
+            elif kind == "style.profile.apply":
+                # Clients send {profile_id, version, overrides}; the canonical
+                # event also stores the resolved tokens (replay-stable).
+                try:
+                    payload = style_profiles.request_payload(payload)
+                except style_profiles.StyleProfileError as exc:
+                    raise LibraryError(str(exc)) from exc
             tape = tape.append(kind, payload)
         else:
             raise LibraryError("Comando multi-sorgente non valido.")
@@ -1008,7 +1020,8 @@ class SessionStudio:
             audio_fx=[(paths[c["asset_sha256"]], c) for c in tape.view.audio_clips],
             image_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.image_overlays],
             video_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.video_overlays],
-            graphic_overlays=multi_output_graphics(tape))
+            graphic_overlays=multi_output_graphics(tape),
+            graphic_style=style_profiles.graphic_style(tape.view.style_profile))
 
     def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None,
                    start_ms=None, duration_ms=None):

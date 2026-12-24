@@ -16,6 +16,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Caption generation, correction, timing, style | Caption panel | `pausio_stage_montage_edits` | Source SHA cues, cached transcript selection; text permission |
 | Caption key-term emphasis (#64) | Caption panel → **Parole chiave** toggles per word (`aria-pressed`), plus timing status ("tempi parola verificati" / "senza tempi parola") | `caption.emphasis.set` via validate/stage/apply (text consent) | Same v11 reducer, `remap_captions` and ASS renderer; see contract below |
 | Caption grouping (SP-02) | Caption panel → per cue collapsed **Dividi o unisci** (timing status, *Dividi qui* per word, split instant field only for untimed cues, *Unisci al successivo*); **Raggruppamento automatico** (*Proponi raggruppamento* → *Verifica* → *Applica proposta*) | `caption.split` / `caption.merge` via validate/stage/apply (text consent); proposal in `pausio_get_montage_readiness` → `caption_grouping` | Same v11 reducer (`project_commands._group_captions`), `caption_grouping.propose`, readiness service and `command-dry-run`/`command-batch`; see contract below |
+| Brand/style profile (SP-03) | Collapsed **Stile** above *Genera anteprima* (`library_style_ui.js`): one profile choice, collapsed **Personalizza** (parole chiave/testo/riquadro colours, font, weight, caption size, contorno/riquadro), **Mostra modifiche** (dry run) then **Applica stile**; shared ↶ Annulla | `pausio_get_capabilities` (`feature_flags.style_profiles`, `multi_take.command_discovery.style_profiles`, descriptor `style.profile.apply` with `x-profiles` tokens) → `pausio_validate_montage_edits` (`style_changes`) → stage/apply | `style_profiles.request_payload` in `SessionStudio.edit_tape` → v11 reducer → `caption_config` + `graphic_style` in `_render_inputs` (preview/export/range); see contract below |
 | Manual video FX / dips | FX panel | `pausio_stage_montage_edits` | Shared source-time transform/transition validators |
 | Suggested motion | Naturale / Educativo / Dinamico | `pausio_suggest_montage_visual_fx` then stage | Same deterministic cut/caption-boundary engine; no semantic/face/energy claims |
 | Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eight existing templates; same libass/FFmpeg output-time composition |
@@ -178,6 +179,41 @@ Contract (v11 multi-take only; see the v10 gap at the end):
   estimate (no font metrics); real phone QA at actual size, listening and
   frame-by-frame preview/export comparison of split cues are human tasks.
 
+## Brand/style profile contract (SP-03)
+
+- **Request** (Studio `command` / dry run, MCP validate/stage/apply):
+  `style.profile.apply {profile_id, version, overrides}`; `overrides` is a flat
+  object of at most 15 allowlisted `group.field` keys (palette ×5, primary and
+  secondary font family/weight, `caption.behavior|treatment|font_size|y_pct`,
+  `graphics.anchor`, `motion.duration_ms`, `density.max_graphics_per_minute`),
+  each bounded exactly as in the descriptor. A client never sends `resolved`
+  (rejected). No text consent: the command reads/writes no text.
+- **Canonical event** adds `resolved` (complete token set) computed by
+  `style_profiles.resolve`; the reducer re-validates it and its agreement with
+  the overrides but never re-reads the built-in registry, so replay/import is
+  independent of later built-in edits. v11 only (v10 fails closed).
+- **Effect**: `caption_config` becomes a `custom` config with the profile's
+  primary type/weight, size, position, palette text/box colour, outline and the
+  opt-in keys `behavior` (static/kinetic/word_focus), `emphasis_color` (key
+  terms = palette accent) and `font_weight`; the renderer uses the secondary
+  type/weight, a palette-background card backdrop and fade timing from
+  `motion.duration_ms` for every graphic card (code cards keep Courier New).
+  Last writer wins: a later `caption.style/configure/sources.set` replaces the
+  caption part (Studio shows "riapplica"); graphic tokens stay until undo.
+  No profile = byte-identical legacy ASS.
+- **Preview**: the D2 report has `style_changes` = `{profile:{before,after},
+  fields:[{field,before,after}], fallbacks, density, audio_hints,
+  graphic_defaults}` (IDs/numbers/enums only, never caption text). Fallback
+  codes: `no_captions_tokens_stored`, `untimed_cues_render_static`,
+  `no_graphics_defaults_for_new_cards`. Studio enables **Applica stile** only
+  for the exact previewed draft and revision.
+- **Not applied** (stored tokens, hints only): audio LUFS/true peak (use
+  `audio.master.configure`), density (reported, not enforced), easing, corner
+  radius, spacing, safe-area side margin and graphic defaults for new cards
+  (SP-04 recipes will consume them). Tests: `tests/test_style_profiles.py`,
+  `tests/browser/test_style_profiles_playwright.py`. Gaps: real-phone 9:16 QA,
+  installed-font weight fallback per Mac, the legacy single-take Studio.
+
 ## Command discovery (D1, server-side)
 
 `pausio_get_capabilities` (no arguments) returns `protocol_version`
@@ -185,7 +221,8 @@ Contract (v11 multi-take only; see the v10 gap at the end):
 tools; compare with the client's cached tools/list to detect a stale
 connector), `tool_count`, scoped `feature_flags`, `tool_argument_branches`
 and `multi_take.command_discovery` (batch limits, clock definitions,
-precondition/consent glossary and a compact index of the 43 v11 edit types).
+precondition/consent glossary, a compact index of the 44 v11 edit types and the
+`style_profiles` summary).
 Full descriptors are paged: pass exactly one of
 `command_types` (1–8 distinct allowlisted types) or `cursor` (`"0"`, then
 `next_cursor`; 8 per page, 6 pages). Each descriptor gives the JSON-Schema

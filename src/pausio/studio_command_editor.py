@@ -80,8 +80,7 @@ def dry_run(studio, body):
         if candidate is not None:
             result.update(montage_batch.report(access, lib, base, candidate, duration=_duration))
         else:
-            result.update({k: None for k in ("projected_duration_ms", "changed_ranges", "word_intersections",
-                                             "missing_assets", "caption_collisions", "speech_integrity")})
+            result.update({k: None for k in montage_batch.REPORT_KEYS})
         return result
 
 

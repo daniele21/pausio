@@ -25,6 +25,8 @@ from pausio.video_overlays import validate_video_overlay, validate_video_overlay
 from pausio.image_overlays import validate_image_overlay, validate_image_overlays
 from pausio.scene_templates import validate_scene, validate_scenes
 from pausio.planner import CUT_PRESETS, validate_cut_settings
+from pausio.style_profiles import StyleProfileError, validate_applied as validate_style_profile, \
+    caption_config as style_caption_config
 
 FORMAT = "pausio.project"
 VERSION = 10
@@ -35,6 +37,7 @@ MAX_MULTI_DURATION_MS = 600_000
 MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve",
                          "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
                          "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
+                         "style.profile.apply",
                          "video.transform.add", "video.transform.update", "video.transform.remove",
                          "video.transition.add", "video.transition.update", "video.transition.remove",
                          "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove", "video.overlay.add", "video.overlay.update", "video.overlay.remove"})
@@ -504,6 +507,9 @@ class ProjectView:
     clips: tuple[dict, ...] = ()
     multi_audio: dict | None = None
     source_captions: tuple[dict, ...] = ()
+    # SP-03: {profile_id, version, overrides, resolved} of the last
+    # style.profile.apply (v11 only); None = no profile, legacy behaviour.
+    style_profile: dict | None = None
 
 
 def _validate_multi_audio_clips(items, total):
@@ -526,6 +532,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     video_transitions: list[dict] = []
     caption_style = "social"
     caption_config = None
+    style_profile = None
     scene_templates: list[dict] = []
     audio_clips, image_overlays, graphic_overlays, video_overlays = [], [], [], []
     audio_mix = default_audio_mix()
@@ -550,6 +557,18 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             continue
         if kind == "audio.mixer.configure":
             audio_mix = validate_audio_mix(payload)
+            approved = False
+            continue
+        if kind == "style.profile.apply":
+            # Stored resolved tokens are authoritative (never re-read from the
+            # built-in registry). Captions take the profile's custom config;
+            # later caption.style/configure/sources.set win (last writer).
+            try:
+                style_profile = validate_style_profile(payload)
+            except StyleProfileError as exc:
+                raise ProjectFormatError(str(exc)) from exc
+            caption_config = style_caption_config(style_profile["resolved"])
+            caption_style = caption_config["preset"]
             approved = False
             continue
         if kind.startswith("audio."):
@@ -880,6 +899,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
         approved = False
     return ProjectView(clips=tuple(copy.deepcopy(clips)), approved=approved, multi_audio=multi_audio,
                        caption_style=caption_style, caption_config=copy.deepcopy(caption_config),
+                       style_profile=copy.deepcopy(style_profile),
                        video_fx=tuple(copy.deepcopy(video_fx)), video_transitions=tuple(copy.deepcopy(video_transitions)),
                        scene_templates=tuple(copy.deepcopy(scene_templates)),
                        audio_clips=tuple(copy.deepcopy(audio_clips)), audio_mix=audio_mix,

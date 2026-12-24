@@ -73,3 +73,12 @@ There is **no npm installation, bundler or framework dependency**.
   `montage-readiness`, verifies with `command-dry-run` and applies with
   `command-batch`. Proposal is ephemeral view state tied to the revision.
   Loaded before `library_edit_ui.js`; `library.js` passes it as `groupUI`.
+
+- `library_style_ui.js` + `library_style_ui.css`: collapsed **Stile**
+  section above *Genera anteprima* (SP-03). One radio choice per profile from
+  `project.style_catalog`, collapsed bounded customization, **Mostra
+  modifiche** via the read-only `command-dry-run` (`style_changes`), then
+  **Applica stile** (typed `style.profile.apply`, enabled only for the exact
+  previewed draft and revision). Ephemeral draft only; undo is the shared
+  history. Loaded before `library.js`, which calls
+  `styleUI.draw(project,busy,key)` once per draw.
