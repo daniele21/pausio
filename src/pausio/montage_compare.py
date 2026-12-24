@@ -337,8 +337,15 @@ def _filter_layers(ranges, baseline, candidate, composition):
     return {**ranges, "layers": kept, "layers_omitted_unauthorized": len(ranges["layers"]) - len(kept)}
 
 
+def draft_assets(tape):
+    """Takes (clips and caption sources) and composition assets one draft uses."""
+    takes = {c["source"]["sha256"] for c in tape.view.clips} | {e["sha256"] for e in tape.view.source_captions}
+    composition = {r["asset_sha256"] for name in _COMPOSITION_LAYERS for r in getattr(tape.view, name)}
+    return {"takes": sorted(takes), "composition": sorted(composition)}
+
+
 def compare(studio, lib, session, variant, current, baseline_ref, candidate_ref, *, text,
-            check_tape=None, composition=None):
+            check_tape=None, composition=None, log_scope=None):
     digests = chain(current)
     b_index, baseline = resolve(current, digests, baseline_ref, current.history_cursor - 1, "di partenza")
     c_index, candidate = resolve(current, digests, candidate_ref, current.history_cursor, "candidata")
@@ -399,7 +406,8 @@ def compare(studio, lib, session, variant, current, baseline_ref, candidate_ref,
         "matched_frames": _matched_frames(b_clips, c_clips, fetchable=fetchable),
         "history": history_points(current, digests),
         # SP-06: recent private experiment entries of this variant (no notes).
-        "experiment_log": _experiments().log_summary(studio, lib, session, variant, current),
+        # Filtered to the reader's current grant (log_scope None = local Studio creator).
+        "experiment_log": _experiments().log_summary(studio, lib, session, variant, current, scope=log_scope),
         "text_included": False, "read_only": True, "persisted": False,
     }
 
@@ -439,7 +447,13 @@ def for_mcp(montage, access, studio, args):
         montage.revision(tape, args)
         result = compare(studio, lib, access.session, access.variant, tape, baseline, candidate,
                          text=access.text, check_tape=lambda t: montage.check_tape(access, t),
-                         composition=access.composition)
+                         composition=access.composition, log_scope=log_scope(access))
     if not access.summary().get("active"):
         raise LibraryError("Consenso scaduto.")
     return result
+
+
+def log_scope(access):
+    """What an agent grant may see of the experiment log."""
+    return {"takes": frozenset(access.assets), "composition": frozenset(access.composition or ()),
+            "text": bool(access.text)}

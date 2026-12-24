@@ -231,5 +231,54 @@ class ExperimentStudioMCP(unittest.TestCase):
         self.assertEqual(ok["log"]["count"], 1)
 
 
+    def test_log_is_filtered_to_the_readers_grant_and_text_consent(self):
+        """Entries recorded by Studio (text evidence, both takes) never reach an agent
+        whose current grant does not cover them; word evidence is redacted without text."""
+        from pausio.local_mcp import call_tool
+        a, b, p = self.build()
+        p = self.command(p, "clip.remove", {"clip_id": "2" * 32})
+        p = self.command(p, "clip.remove", {"clip_id": "4" * 32})
+        history = self.post("montage-experiments", {"session": "shoot", "variant": "angle-a"})["history"]["points"]
+        ref = {r["history_index"]: {"history_index": r["history_index"], "digest": r["digest"]} for r in history}
+        studio = {"session": "shoot", "variant": "angle-a", "revision": p["revision"], "verdict": "kept"}
+        self.post("montage-experiment", {**studio, "variable": "other", "baseline": ref[0], "candidate": ref[1]})  # take A only
+        self.post("montage-experiment", {**studio, "variable": "clip_order", "baseline": ref[3], "candidate": ref[4]})  # A and B
+        self.assertEqual(self.post("montage-experiments", {"session": "shoot", "variant": "angle-a"})["count"], 2)
+        # Agent with take A only and no text consent.
+        client, scope = self.grant(a, b, assets=[a], text=False)
+        args = {"scope": scope, "variant": "angle-a", "revision": p["revision"]}
+        pair = {"baseline": ref[1], "candidate": ref[6]}  # both drafts use take A only
+        log = call_tool("pausio_compare_montage_drafts", {**args, **pair}, client)["experiment_log"]
+        self.assertEqual((log["count"], log["omitted_outside_grant"]), (1, 1))
+        shown = log["recent"][0]
+        self.assertEqual(shown["variable"], "other")
+        self.assertEqual(shown["assets"]["takes"], [a])
+        self.assertEqual(shown["measures"]["joins"]["word_check"], "unknown")
+        self.assertIsNone(shown["measures"]["joins"]["inside_words"])
+        self.assertFalse(any(c.startswith("speech_") for c in shown["measures"]["issues"]))
+        self.assertIn("word_evidence_redacted", shown["evidence_unavailable"])
+        self.assertNotIn(b, json.dumps(log))
+        # The record response is scoped the same way.
+        own = call_tool("pausio_record_montage_experiment", {**args, "variable": "other", "verdict": "undecided",
+                                                              **pair}, client)
+        self.assertEqual((own["log"]["count"], own["log"]["omitted_outside_grant"]), (2, 1))
+        self.assertFalse(own["entry"]["text_evidence"])
+        # Full grant with text consent sees everything, unredacted.
+        client, scope = self.grant(a, b, text=True)
+        full = call_tool("pausio_compare_montage_drafts", {**args, **pair, "scope": scope}, client)["experiment_log"]
+        self.assertEqual((full["count"], full["omitted_outside_grant"]), (3, 0))
+        studio_entry = next(r for r in full["recent"] if r["variable"] == "clip_order")
+        self.assertNotIn("word_evidence_redacted", studio_entry["evidence_unavailable"])
+        # Studio (local creator) is not filtered.
+        local = self.post("montage-compare", {"session": "shoot", "variant": "angle-a", "revision": p["revision"], **pair})
+        self.assertEqual(local["experiment_log"]["count"], 3)
+
+    def test_entries_without_a_recorded_footprint_are_hidden_from_agents(self):
+        from pausio import montage_experiments as mx
+        legacy = {"verdict": "kept", "measures": {}, "evidence_unavailable": []}
+        scope = {"takes": frozenset({"a" * 64}), "composition": frozenset(), "text": True}
+        self.assertFalse(mx.visible(legacy, scope))
+        self.assertTrue(mx.visible(legacy, None))
+
 if __name__ == "__main__":
     unittest.main()
