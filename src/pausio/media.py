@@ -310,6 +310,7 @@ def render(
     clip_gains: tuple[int, ...] | None = None,
     audio_report: dict | None = None,
     range_window: tuple[int, int] | None = None,
+    range_audio: dict | None = None,
 ) -> list[str]:
     """Render ordered intervals in one re-encode; preserve aspect ratio with padding.
 
@@ -442,6 +443,12 @@ def render(
             raise MediaError("Processed multi-take audio requires real measurements; dry run is unavailable.")
         gain_plan, denoise, master_filter, diagnostics = prepare_master(
             render_ffmpeg, segments, clip_sources, manual_gains, master, effects=audio_fx or [], mix=mix)
+        if range_window is not None and isinstance(range_audio, dict):
+            # Not a measurement: the plan's method and predicted loudnorm mode,
+            # so a range can say when its loudness is only approximate.
+            from pausio.audio_master import loudnorm_mode
+            range_audio.update(method=diagnostics["method"] if diagnostics else "original",
+                               loudnorm=loudnorm_mode(diagnostics))
 
     # Process transforms BEFORE concat and captions; this maintains stable
     # subtitle/safe-zone coordinates and source-time mapping.

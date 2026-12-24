@@ -64,6 +64,10 @@ def mcp_image_result(payload: dict) -> dict:
     """MCP protocol image content, without base64 in structured metadata."""
     metadata = {k:v for k,v in payload.items() if k != "frames"}
     metadata["timestamps_ms"] = [x["at_ms"] for x in payload["frames"]]
+    if any("reasons" in x for x in payload["frames"]):
+        # Contact sheet: reasons and clock provenance per thumbnail, no pixels.
+        metadata["frames"] = [{k: v for k, v in x.items() if k not in ("data_base64", "mimeType")}
+                              for x in payload["frames"]]
     content = [{
         "type": "text",
         "text": "Frame reali del video locale autorizzati dall'utente. "
@@ -73,7 +77,8 @@ def mcp_image_result(payload: dict) -> dict:
     for frame in payload["frames"]:
         content.extend([
             {"type": "text", "text": f"Frame {frame['at_ms']} ms "
-                                     f"({metadata['timebase']})."},
+                                     f"({metadata['timebase']})"
+                                     + (" · " + ", ".join(frame["reasons"]) if frame.get("reasons") else "") + "."},
             {"type": "image", "data": frame["data_base64"],
              "mimeType": frame["mimeType"]},
         ])

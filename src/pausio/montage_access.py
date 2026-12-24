@@ -24,6 +24,7 @@ from .montage_readiness import for_mcp as readiness_for_mcp
 from . import montage_batch
 from . import montage_compare
 from . import montage_range
+from . import montage_contact
 from .montage_batch import MAX_BATCH_EDITS, MAX_BATCH_BYTES
 
 # The only deliberately human-only canonical operation is final approval.
@@ -121,7 +122,38 @@ class MontageAccess:
             return {"frames":False,"audio":False}
         return {k:grant[k] for k in ("frames","audio")}
 
+    def contact_sheet(self, access, studio, args):
+        """SP-05 bounded keyframe review of the current full preview: same frame
+        consent, 12/min quota and Director budget as single frames, one unit per
+        returned thumbnail; the whole sheet is refused if it does not fit."""
+        studio._keys(args, ("scope", "variant", "revision", "contact_sheet"))
+        if args["contact_sheet"] is not True:
+            raise LibraryError("contact_sheet deve essere true.")
+        with studio.mutation(), studio.library() as lib, lib._write():
+            tape = self.bound(access, studio, lib, args)
+            self.revision(tape, args)
+            if not self.share_state(tape, access)["frames"]:
+                raise LibraryError("Consenti la condivisione di questa modalità in Studio.")
+            if not studio._ready(lib, access.session, access.variant, tape, "preview"):
+                raise LibraryError("Anteprima non disponibile.")
+            from .montage_readiness import collect
+            issues = collect(studio, lib, access.session, access.variant, tape)["issues"]
+            frames = len(montage_contact.plan(tape, issues)["instants"])
+            access.limit(self.frame_reads, 13 - frames)  # needs `frames` free slots of 12/min
+            for _ in range(frames - 1):
+                self.frame_reads.append(self.frame_reads[-1])
+            if access.director is not None:
+                if access.director_reads["frames"] + frames > 120:
+                    raise LibraryError("Budget campioni AI Director esaurito.")
+                access.director_reads["frames"] += frames
+            result = montage_contact.sheet(studio, lib, access.session, access.variant, tape, issues=issues)
+            if not access.summary().get("active"):
+                raise LibraryError("Consenso scaduto.")
+            return {**result, "project_revision": tape.revision, "variant": access.variant}
+
     def observe(self, access, studio, op, args):
+        if op == "pausio_get_montage_frame" and isinstance(args, dict) and "contact_sheet" in args:
+            return self.contact_sheet(access, studio, args)
         source = op in ("pausio_get_take_frame", "pausio_get_take_audio")
         frame = op in ("pausio_get_montage_frame", "pausio_get_take_frame")
         keys = ("scope", "variant", "revision", "at_ms") if frame else ("scope", "variant", "revision", "start_ms", "duration_ms")

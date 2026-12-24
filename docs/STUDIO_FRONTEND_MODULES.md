@@ -42,6 +42,13 @@ There is **no npm installation, bundler or framework dependency**.
   source take for an issue range and highlights timeline clips. It never
   edits, renders or approves. Loaded before `library.js`, which calls
   `readinessUI.draw(project,busy,key)` once per draw.
+- `library_contact_ui.js` + `library_contact_ui.css` (SP-05): collapsed
+  *Foglio provini* section under *Pronto per pubblicare?*. It posts
+  `montage-contact-sheet` for the current revision (enabled only with a current
+  full preview), shows ≤12 thumbnails with reason and edited-output time and
+  seeks `#assembly-player` on click; the sheet is dropped when the revision
+  changes. Loaded after `library_range_ui.js`, before `library.js`, which calls
+  `contactUI.draw(project,busy,key)` once per draw.
 - `library_range_ui.js` + `library_range_ui.css`: collapsed *Anteprima
   intervallo* section under *Genera anteprima*. It posts the shared `range`
   job (centre from a time field or the full-preview playhead, 2/5/8 s), plays
@@ -49,6 +56,10 @@ There is **no npm installation, bundler or framework dependency**.
   revision, unloads them with an explicit message after undo/edit and shows
   request/job errors. No timeline state or client-side renderer. Loaded before
   `library.js`, which calls `rangeUI.draw(project,job,busy,key)` once per draw.
+  SP-05: `rangeUI.focus(centerMs,durationMs,label)` is the one go-to shortcut
+  (readiness issues receive it as `openRange` for 2/5/8 s buttons; the *Vai a
+  sottotitolo o effetto* select maps captions/effects to output ms) and the
+  status shows when range loudness is approximate (`loudnorm`).
 - `library_command_editor_ui.js` + `library_command_editor_ui.css`: collapsed
   "Comandi avanzati" batch editor in the montage timeline panel. Forms are
   generated from the MCP command descriptors (`command-descriptors`); the

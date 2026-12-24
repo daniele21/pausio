@@ -23,6 +23,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
 | Range preview (#65) | Collapsed **Anteprima intervallo** under *Genera anteprima* (`library_range_ui.js`): centre (s) or **Usa posizione del player**, 2/5/8 s, plays the range; undo/edit unloads it with an explicit message | `pausio_prepare_montage_preview({…,kind:"range",start_ms,duration_ms})`, `pausio_get_montage_job` | `SessionStudio.start_job("range")` → `montage_range.run` → `media.render(range_window=…)`, same compiler and render arguments as the full preview; fingerprint cache, current revision only, never measured. See [Range preview](#range-preview-65) |
 | Evaluate rendered output | Watch local preview | `pausio_get_montage_frame`, `pausio_get_montage_audio` (optional `render:"range"`) | Real JPEG/WAV from exact current preview; Director grant modality or legacy per-revision consent |
+| Contact sheet / keyframe review (SP-05) | Collapsed **Foglio provini** under *Pronto per pubblicare?* (`library_contact_ui.js`), `POST /api/library/montage-contact-sheet {session,variant,revision}`; a thumbnail click seeks the rendered preview | `pausio_get_montage_frame({scope,variant,revision,contact_sheet:true})` | `montage_contact.sheet`; ≤12 JPEG 270×480 of the current full preview (exact digest) with reasons and source provenance; one frame-quota/Director unit per thumbnail. See [Visual QC](#visual-qc-sp-05) |
 | Observe source take samples | Evidence UI | `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Director: direct source frame/audio tools; legacy: evidence-pack review/consent; motion clips local/file handoff |
 | Validate a batch before writing (D2) | Staged AI proposal panel shows the same report; **Comandi avanzati → Verifica** dry-runs a human-authored batch (`POST /api/library/command-dry-run`) with the same renderer and highlights the failing row | `pausio_validate_montage_edits` (proposal or Director grant, read-only, 20/min) | `montage_batch.validate_batch`/`build_candidate` + `report` shared by MCP stage/apply/validate and Studio `command-batch`/`command-dry-run` (`studio_command_editor.py`); nothing saved, staged, rendered or added to history. Gap: the human dry run has no per-minute limiter (local CSRF-guarded Studio only) |
 | Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
@@ -443,8 +444,9 @@ Response: `revision`, `timebase:"edited_output"`, `duration_ms`, `approved`,
 `render {kind, status: current|stale|absent, revision (null unless current),
 stale, job}`, `targets {integrated_lufs, true_peak_dbtp, tolerance_lu, source:
 project_master|plan_default}`, `measurements {measured_on, integrated_lufs,
-true_peak_dbtp, loudness_range_lu, master_target_status, black_frames:null,
-listening:null}`, `summary {error, warning, unknown, info, status:
+true_peak_dbtp, loudness_range_lu, master_target_status, black_frames,
+frozen_frames, silence, signal_thresholds, layout, listening:null}` (SP-05
+fields: see [Visual QC](#visual-qc-sp-05)), `summary {error, warning, unknown, info, status:
 blocked|needs_review, publication_ready_claimed:false}`, `issues[]` (max 120,
 `issues_omitted`), `text_included:false`, `auto_applied:false`.
 
@@ -452,7 +454,7 @@ Each issue: `code`, `severity` (error/warning/unknown/info), `output_range
 {start_ms,end_ms}` half-open in edited-output ms or null, `measured` (real
 value and threshold, or null), `evidence` (timeline, library_metadata,
 preview_report, stale_render, not_available, report_unavailable,
-not_measured), `suggestion` text, `candidate_command {type,target}` or null
+not_measured, signal_measured, layout_geometry), `suggestion` text, `candidate_command {type,target}` or null
 (a hint to stage/apply yourself; never auto-applied) and optional
 `suggested_tool`.
 
@@ -463,9 +465,13 @@ Warnings: `clip_very_short` (<600 ms), `audio_absent`, `voice_muted`,
 `caption_cut_at_join`, `caption_too_short` (<700 ms), `caption_too_long`
 (>46 chars, Pausio's own cue grouping limit), `caption_reading_speed_high`
 (>20 chars/s), `caption_emphasis_dense` (more than 2 emphasized words in an
-output cue, or every word of a cue of 2+ words; counts only), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
+output cue, or every word of a cue of 2+ words; counts only), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`,
+SP-05 `black_frames`/`frozen_frames` (error when engineering, warning when
+editorial), `audio_silence_long`, `layout_overlap`, `layout_occluded`,
+`layout_safe_area`.
 Unknown: `render_absent`, `render_stale`, `loudness_unmeasured`,
-`black_frames_not_measured` (always — the renderer runs no black detection),
+`black_frames_not_measured` (no current full preview, or its signal record is
+missing/invalid; SP-05), `layout_geometry_unknown` (SP-05),
 `listening_not_performed` (always). Info: `caption_flicker_gap` (<120 ms),
 `caption_font_outside_trial` (outside 60–72 px at 1080×1920),
 `captions_absent`, `caption_source_orphaned`, `final_approval_pending`.
@@ -492,8 +498,9 @@ LUFS, target, true peak and LRA; stale/absent with a prompt to generate a
 preview), counts per severity, the blocked/needs-review verdict, and issues
 grouped by severity with Italian labels and hints per code, readable
 measured values and the evidence source (IDs omitted). It always states that
-listening and black frames are not verified and that final approval/export
-stay manual. Each issue with `output_range` is a keyboard-operable button:
+listening is not verified, that black/frozen frames are measured only on the
+current full preview, that layout is an estimate, and that final
+approval/export stay manual (SP-05). Each issue with `output_range` is a keyboard-operable button:
 with a current preview it seeks `#assembly-player` to `start_ms` (edited
 output time); otherwise it seeks the source take at the projected source
 time of the containing clip and says so. Intersecting timeline clips are
@@ -589,3 +596,101 @@ proposal, across variants, or with drafts lost when Undo + new edit truncated
 the redo tail. Historical loudness needs a preview/review of that exact draft
 within the newest 64 per kind; drafts never rendered stay `unknown`. Black
 frames and listening remain unmeasured.
+
+## Visual QC (SP-05)
+
+Engineering part of SP-05 on top of D3 readiness and #109 range preview.
+Decision record: DECISIONS.md "SP-05 visual QC".
+
+**Measured black/frozen frames and long silences.** Right after a full
+`preview` or `review` render is encoded (never a range or an export), the same
+job runs one FFmpeg decode pass of that file with `blackdetect`
+(d 100 ms, pic_th 0.98, pix_th 0.10), `freezedetect` (n −60 dB, d 1 s) and
+`silencedetect` (n −50 dB, d 2 s) and publishes
+`assemblies/<session>/<variant>/signal/<kind>-<tape digest>.json`: intervals in
+rendered-preview ms, thresholds and the encoded file signature
+(dev/inode/size/mtime). It is separate from the audio report and the D4
+ledger and only the current render of each kind keeps one. Readiness never
+decodes: it reads the record only for the exact current render (same digest,
+same file signature, same thresholds); a stale or absent render, a missing or
+mismatching record reports `black_frames_not_measured` (unknown) and
+`measurements.black_frames/frozen_frames/silence = {status:"unknown",
+reason: no_current_render|not_measured}`. A failed signal pass never fails the
+render. Classification (`montage_signal_qc.classify`, pure):
+
+- intentional windows (not issues, counted as `intentional`): every
+  `dip_black` transition (join ± half duration ± 150 ms), dark full-screen
+  scene templates (`stat_reveal`, `permission_dialog`, `code_highlight`) for
+  black and freeze, `metric_spotlight` for freeze; only the part of a
+  measured interval outside these windows (and ≥ the threshold) is reported;
+- `black_frames`: **error / engineering** when the measured stretch touches a
+  cut (±150 ms) or the start/end of the output, **warning / editorial** inside
+  a clip (dark source); `frozen_frames`: error when the freeze *ends* at a cut
+  or at the end without starting at one (repeated last frame), warning for a
+  static shot that starts with its clip or for full-frame B-roll content; a
+  freeze covered by a black stretch is reported once, as black;
+- `audio_silence_long`: warning, skipping video-only clips.
+Each issue carries `measured {duration_ms, threshold_ms, at_join, at_edge,
+class, in_full_frame_broll, measured_on, clock:"rendered_preview"}`, evidence
+`signal_measured` and a `clip.trim` hint. Measurement summaries:
+`{status:"measured", measured_on, unintended, intentional, unintended_ms,
+truncated}` (silence: `intervals`, `silent_ms`, or `status:"no_audio"`).
+
+**Layout collision preflight** (`montage_layout.preflight`, pure, no render).
+Rectangles on the 1080×1920 libass canvas over output time: captions (font
+size, family width ratio, outline, position, wrap at the style margins —
+conservative estimates, no shaping), graphic overlays (incl. slide offset),
+scene templates (fixed template rectangles; full-screen and split-screen
+backgrounds), PIP image/video (exact from asset width/height, otherwise the
+conservative max box, counted in `conservative_elements`) and full-frame
+B-roll. Pairs visible together whose rectangles intersect (≥24 px both sides
+and ≥1 % of the smaller) become `layout_overlap` (text/text, caption over
+card or PIP, PIP/PIP) or `layout_occluded` (graphic or PIP drawn under a scene,
+PIP image under full-frame B-roll); captions over full-screen/split scenes are
+by design. `layout_safe_area` uses the documented ASSUMED 9:16 profile
+`social_9x16_v1` (top 192 px, bottom 320 px, right rail x≥960 for y 960–1600,
+left 48 px; not verified per app/device). Unmodelled geometry →
+`layout_geometry_unknown`. `measured {a_kind,a_id,b_kind,b_id,overlap_px,
+overlap_ratio,geometry,canvas}` (IDs only, never text). `measurements.layout`
+summarises counts, `safe_area_profile`, `face_clearance:"unknown"` (Pausio
+stores no face geometry). Timing alone never implies occlusion.
+
+**Contact sheet.** `montage_contact.plan` picks ≤12 instants: hook (1 s),
+ending, the longest caption, up to 4 localized error/warning readiness ranges
+(whole-timeline issues skipped), before/after each join (±200 ms); instants
+within 120 ms merge their reasons. Each frame: `at_ms`, `reasons[]`,
+`clip_id`, `asset_id` (take SHA-256), `source_ms`, JPEG 270×480 max. Response:
+`revision`, `digest` (tape digest = current preview's content address),
+`render:"preview"`, `timebase`, `clock:"rendered_preview"`, `max_frames`,
+`size`, `omitted`, `frames`, `text_included:false`. Studio:
+`POST /api/library/montage-contact-sheet` (current full preview required,
+exact revision, no job running). MCP: `pausio_get_montage_frame` with
+`contact_sheet:true` instead of `at_ms`/`render` (both together are rejected):
+same frame consent (Director `frames` or legacy per-revision), the sheet needs
+as many free slots of the 12 frames/min quota and of the Director frame
+budget as thumbnails, otherwise it is refused whole. The MCP result keeps per
+frame reasons/provenance in `structuredContent.frames` (no base64 there).
+
+**Range shortcuts.** Readiness issues with a range offer *Intervallo 2 s /
+5 s / 8 s* (centred on the issue) that open *Anteprima intervallo* and request
+the shared `range` job; *Vai a sottotitolo o effetto* lists output-time
+captions, graphics, scenes, transitions, motion effects and B-roll. Range
+results carry `loudnorm` (`linear|dynamic_fallback|not_applicable|unknown`,
+predicted with FFmpeg's documented linear-mode rule from the full-timeline
+plan) and `loudness_approximate`; the UI says when the range's loudness only
+approximates the full render. Range sidecar profile bumped to
+`range-preview-540x960-v2` (older ranges re-render once).
+
+**Latency (measured, `scripts/benchmark_range_latency.py`).** Synthetic 60 s
+montage, 4 clips from two 1080×1920 takes, captions, a dip, mastering on, Apple
+Silicon, median of 3: full preview 6.1 s (incl. 0.6 s signal pass), range 5 s
+cold 2.9 s, same window again (cache) 0.06 s, another window 2.7 s. With
+mastering enabled the range still analyses the whole montage audio. Numbers
+are machine- and content-dependent; no further speed claim.
+
+**Gaps.** Thresholds are Pausio defaults, not tuned on real footage; a dip
+that leaves only 1–3 near-black frames is below the 100 ms threshold; text
+extents are estimates; the safe-area profile is an assumption; face clearance
+is unknown; contrast/colour/physical-pixel review, phone-size viewing and
+listening stay human.
+

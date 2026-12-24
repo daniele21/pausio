@@ -32,6 +32,7 @@ from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, detect_silences, probe, render
 from pausio import montage_range
+from pausio import montage_signal_qc as signal_qc
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
@@ -948,6 +949,14 @@ class SessionStudio:
                             if (abs(info.duration_ms-duration) > max(150, len(clips)*50) or
                                     (info.width,info.height) != size or info.has_audio != (any(a for _, a in inputs) or bool(tape.view.audio_clips))):
                                 raise LibraryError("Render non coerente con durata, risoluzione o audio della timeline.")
+                            # SP-05: one decode pass for black/frozen/silent intervals of
+                            # exactly this file; best effort (readiness then says unknown).
+                            signal = None
+                            if kind in signal_qc.SIGNAL_KINDS:
+                                try:
+                                    signal = signal_qc.measure(staged, info.duration_ms, info.has_audio)
+                                except (MediaError, LibraryError, OSError):
+                                    signal = None
                             # Verify originals once more before publishing; failure leaves the prior final unchanged.
                             self._check_sources(lib, session, tape, verify=True)
                             staged.chmod(0o600)
@@ -967,7 +976,11 @@ class SessionStudio:
                                 f.flush()
                                 os.fsync(f.fileno())
                             staged_report.replace(report_path)
+                            if kind in signal_qc.SIGNAL_KINDS:
+                                signal_qc.discard(output)  # never pair an old record with a new file
                             staged.replace(output)
+                            if signal is not None:
+                                signal_qc.record(output, kind, signal, info.duration_ms)
                         # Only dispose old derived renders for this exact variant/kind.
                         for old in output.parent.glob(kind+"-*.mp4"):
                             if old != output and re.fullmatch(kind+r"-[0-9a-f]{64}\.mp4", old.name) and not old.is_symlink():

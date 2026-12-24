@@ -3,10 +3,11 @@
 One application service for Studio and MCP. It never mutates the project,
 never renders, never approves and never returns caption/transcript/graphic
 text. Cheap checks use only the canonical ProjectTape and library metadata
-(no hashing, no decoding). Expensive measures (integrated loudness, true peak)
-are reused from the measured sidecar of an existing preview/review render of
-the *exact* current tape; otherwise they stay ``unknown``. Black frames and
-listening are not measured by Pausio and are always reported as ``unknown``.
+(no hashing, no decoding). Expensive measures (integrated loudness, true peak,
+SP-05 black/frozen frames and long silences) are reused from measured sidecars
+of an existing preview/review render of the *exact* current tape; otherwise
+they stay ``unknown``. Layout collisions are computed from typed geometry
+(montage_layout). Listening is never measured and is always ``unknown``.
 """
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ import json
 import re
 
 from . import composition_assets
+from . import montage_layout
+from . import montage_signal_qc as signal_qc
 from .media_library import LibraryError
 from .captions import EMPHASIS_READABLE_MAX, emphasis_density
 from .project_commands import multi_output_captions, multi_output_clips
@@ -51,7 +54,25 @@ ISSUE_CODES = frozenset({
     "caption_emphasis_dense", "render_absent", "render_stale", "loudness_unmeasured", "loudness_off_target",
     "true_peak_over_ceiling", "black_frames_not_measured", "listening_not_performed",
     "final_approval_pending",
+    # SP-05: measured signal QC of the current full render and layout preflight.
+    "black_frames", "frozen_frames", "audio_silence_long",
+    "layout_overlap", "layout_occluded", "layout_safe_area", "layout_geometry_unknown",
 })
+
+_SUGGESTIONS = {
+    "black_frames": "Measured black picture in the current preview. At a cut or at the start/end it is a render/edit "
+                    "artifact: trim the clip or move the cut; inside a clip check the source footage.",
+    "frozen_frames": "Measured frozen picture (identical frames) in the current preview. At a cut or at the end it "
+                     "is usually a timing artifact: trim the clip; inside a clip check the source or B-roll.",
+    "audio_silence_long": "Long measured silence in the current preview. Confirm the pause is intended or tighten it.",
+    "layout_overlap": "Two elements are visible at the same time and their estimated rectangles intersect. "
+                      "Move or retime one of them, then check the frame in the preview.",
+    "layout_occluded": "An element is drawn underneath another one at the same time (render order) and may be hidden. "
+                       "Move or retime it, then check the frame in the preview.",
+    "layout_safe_area": "Element enters an assumed 9:16 platform UI zone (Pausio profile, verify on a phone). "
+                        "Move it toward the centre.",
+    "layout_geometry_unknown": "Pausio cannot model this element's geometry; inspect the frame in the preview.",
+}
 
 
 def _issue(code, severity, *, start=None, end=None, measured=None, evidence="timeline",
@@ -110,7 +131,14 @@ def source_status(lib, session, tape):
         except OSError:
             present = False
         composition[row["id"]] = "ok" if present else "file_missing"
-    return {"clips": clips, "composition": composition}
+    dims = {}
+    try:
+        for asset in composition_assets.catalog(lib, session):
+            if asset.get("role") in ("image", "video"):
+                dims[asset["sha256"]] = (asset.get("width"), asset.get("height"))
+    except (LibraryError, KeyError, TypeError):
+        dims = {}
+    return {"clips": clips, "composition": composition, "dims": dims}
 
 
 def render_status(studio, lib, session, variant, tape):
@@ -118,7 +146,9 @@ def render_status(studio, lib, session, variant, tape):
     for kind in _RENDER_KINDS:
         if studio._ready(lib, session, variant, tape, kind):
             return {"kind": kind, "status": "current", "revision": tape.revision,
-                    "report": studio._audio_report(lib, session, variant, tape, kind)}
+                    "report": studio._audio_report(lib, session, variant, tape, kind),
+                    # Only the sidecar of THIS exact file and digest; never a stale one.
+                    "signal": signal_qc.load(studio._artifact(lib, session, variant, tape, kind), kind)}
     stale = None
     for kind in _RENDER_KINDS:
         # The exact-tape file may exist without a valid measured report; that
@@ -133,7 +163,7 @@ def render_status(studio, lib, session, variant, tape):
             break
     # Artifacts are content-addressed by tape digest, not revision: a stale
     # file's revision is not recoverable and is reported as null.
-    return {"kind": stale, "status": "stale" if stale else "absent", "revision": None, "report": None}
+    return {"kind": stale, "status": "stale" if stale else "absent", "revision": None, "report": None, "signal": None}
 
 
 def _job(studio, session, variant):
@@ -202,10 +232,24 @@ def assess(tape, *, sources, render, job=None):
 
     _render(tape, render, job, duration, bool(clips), add)
 
+    signal_summary, layout_summary = None, None
     if clips:
-        add(_issue("black_frames_not_measured", "unknown", start=0, end=duration, evidence="not_measured",
-                   suggestion="Pausio does not detect black frames. Inspect joins in the current preview "
-                              "(pausio_get_montage_frame) or in Studio.", tool="pausio_get_montage_frame"))
+        signal = render.get("signal") if render["status"] == "current" else None
+        if signal is not None:
+            rows, signal_summary = signal_qc.classify(tape, signal, render["kind"])
+            for row in rows:
+                add(_issue(suggestion=_SUGGESTIONS[row["code"]], **row))
+        else:
+            current = render["status"] == "current"
+            add(_issue("black_frames_not_measured", "unknown", start=0, end=duration,
+                       evidence="report_unavailable" if current else "not_available",
+                       tool="pausio_prepare_montage_preview",
+                       suggestion=("Black/frozen frames are measured on a current full preview only. "
+                                   + ("This render has no signal measurement: render the preview again."
+                                      if current else "Run pausio_prepare_montage_preview for this revision."))))
+        layout_rows, layout_summary = montage_layout.preflight(tape, sources.get("dims"))
+        for row in layout_rows:
+            add(_issue(suggestion=_SUGGESTIONS[row["code"]], **row))
         add(_issue("listening_not_performed", "unknown", start=0, end=duration, evidence="not_measured",
                    suggestion="Pausio cannot judge intelligibility or artifacts. A human (or authorized agent "
                               "with audio consent) must listen to the current preview."))
@@ -218,6 +262,13 @@ def assess(tape, *, sources, render, job=None):
     counts = {s: sum(r["severity"] == s for r in issues) for s in SEVERITIES}
     truncated = max(0, len(issues) - MAX_ISSUES)
     measurements = _measurements(tape, render)
+    reason = "no_current_render" if render["status"] != "current" else "not_measured"
+    unknown = {"status": "unknown", "reason": reason}
+    measurements["black_frames"] = signal_summary["black_frames"] if signal_summary else dict(unknown)
+    measurements["frozen_frames"] = signal_summary["frozen_frames"] if signal_summary else dict(unknown)
+    measurements["silence"] = signal_summary["silence"] if signal_summary else dict(unknown)
+    measurements["signal_thresholds"] = dict(signal_qc.THRESHOLDS)
+    measurements["layout"] = layout_summary
     return {
         "schema_version": READINESS_VERSION, "revision": tape.revision, "timebase": "edited_output",
         "duration_ms": duration, "approved": tape.view.approved,
