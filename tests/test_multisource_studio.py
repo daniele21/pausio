@@ -739,7 +739,7 @@ class MultiSourceHTTP(unittest.TestCase):
         def grant(**kw):
             self.assertEqual(self.req("POST","/api/library/grant-session",{**body,**kw},origin)[0],200)
             return call_tool("pausio_list_sessions",{},client)["sessions"][0]
-        self.assertEqual(self.state()["director_ui_version"],1)
+        self.assertEqual(self.state()["director_ui_version"],2)
         g=grant(); args=dict(scope=g["scope"],variant="angle-a")
         def call(name, **kw): return call_tool("pausio_"+name,{**args,**kw},client)
         def edit(revision, commands): return call("apply_montage_edits",revision=revision,commands=commands)
@@ -752,13 +752,20 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertNotEqual(self.req("POST","/api/library/grant-session",{**body,"director":bad},origin)[0],200)
         g=grant(director={"frames":True,"audio":False}); args["scope"]=g["scope"]
         self.assertGreater(g["seconds"],3500)
+        self.assertFalse(g["until_revoked"])
         with self.assertRaises(MCPToolError): call("get_take_audio",revision=0,asset_id=a,start_ms=0,duration_ms=500)
         with self.assertRaises(MCPToolError): call("get_take_frame",revision=0,asset_id=b,at_ms=100)
         with self.assertRaises(MCPToolError): call("get_take_frame",revision=0,asset_id=a,at_ms=100,variant="angle-b")
         self.assertNotEqual(self.req("POST","/api/library/share-montage-preview",dict(session="shoot",variant="angle-a",revision=0,frames=True,audio=True),origin)[0],200)
         # One initial grant for both independent modalities. Sample actual source
         # before any clip exists, and both actual rendered revisions without regrant.
-        g=grant(director={"frames":True,"audio":True}); args["scope"]=g["scope"]
+        g=grant(director={"frames":True,"audio":True},director_until_revoked=True); args["scope"]=g["scope"]
+        self.assertTrue(g["until_revoked"]); self.assertIsNone(g["seconds"])
+        # Simulate the passage of more than an hour without changing the consent.
+        with patch("pausio.session_access.time.monotonic", return_value=time.monotonic()+7200):
+            self.assertEqual(call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"],g["scope"])
+            self.assertEqual(call("get_montage")["revision"],0)
+        self.server.library_studio.access.reads.clear()  # clear simulated future timestamps
         def sample(name, revision, kind, **kw):
             result=response_for({"id":1,"method":"tools/call","params":{"name":"pausio_"+name,"arguments":{**args,"revision":revision,**kw}}},client)["result"]
             self.assertFalse(result["isError"],result.get("content",[])[:1]);self.assertEqual(result["content"][-1]["type"],kind)
@@ -818,9 +825,46 @@ class MultiSourceHTTP(unittest.TestCase):
         with self.assertRaises(MCPToolError): call("get_take_frame",revision=5,asset_id=a,at_ms=100)
         access.until=time.monotonic()-1
         with self.assertRaises(MCPToolError): call("get_montage")
-        g=grant(director={"frames":False,"audio":False});args["scope"]=g["scope"]
+        g=grant(director={"frames":False,"audio":False},director_until_revoked=True);args["scope"]=g["scope"]
         self.assertEqual(self.req("POST","/api/library/revoke-session",{},origin)[0],200)
         with self.assertRaises(MCPToolError): call("get_montage")
+
+    def test_director_lifetime_requires_explicit_local_consent(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        from pausio.studio_library import SessionStudio
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        self.post("variant", {"session":"shoot","variant":"angle-a"})
+        a=self.upload(self.a)
+        origin={"Origin":"http://"+self.host}
+        path="/api/library/grant-session"
+        base=dict(session="shoot",assets=[a],text=True,prepare=True,variant="angle-a",edit=True)
+        director={**base,"director":{"frames":False,"audio":False}}
+        for invalid in [{**base,"director_until_revoked":True},
+                        {**director,"director_until_revoked":"true"},
+                        {**director,"director_until_revoked":1},
+                        {**director,"director_until_revoked":None}]:
+            self.assertNotEqual(self.req("POST",path,invalid,origin)[0],200)
+        extended={**director,"director_until_revoked":True}
+        self.assertNotEqual(self.req("POST",path,extended)[0],200)
+        self.assertEqual(self.req("POST",path,extended,origin)[0],200)
+        studio=self.server.library_studio
+        client=StudioClient(self.server.server_port)
+        g=call_tool("pausio_list_sessions",{},client)["sessions"][0]
+        self.assertEqual((g["until_revoked"],g["seconds"]),(True,None))
+        self.assertEqual(g["director"],{"frames":False,"audio":False})
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_list_sessions",{"director_until_revoked":True},client)
+        self.assertTrue(studio.access.summary()["until_revoked"])
+        # Replacing a long grant with a standard proposal invalidates the old scope.
+        self.assertEqual(self.req("POST",path,base,origin)[0],200)
+        timed=call_tool("pausio_list_sessions",{},client)["sessions"][0]
+        self.assertGreater(timed["seconds"],850)
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_montage",{"scope":g["scope"],"variant":"angle-a"},client)
+        self.assertEqual(self.req("POST",path,extended,origin)[0],200)
+        studio.close()
+        self.assertFalse(studio.access.summary()["active"])
+        self.assertFalse(SessionStudio(self.root).access.summary()["active"])
 
     def test_scoped_session_preparation(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
