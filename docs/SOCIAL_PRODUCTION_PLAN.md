@@ -26,24 +26,38 @@ pilot-specific choice a shared default.
 
 ## Phase 0 · Reference Lab and baseline
 
+Working files live in [reference-lab/](reference-lab/README.md): the
+[catalog](reference-lab/catalog.csv), the
+[observation log template](reference-lab/observation-log-template.md), the
+[preset hypotheses](reference-lab/preset-hypotheses.md) and the
+[research queue check](reference-lab/research-queue.md).
+
 - [x] Inventory server declarations and compare the connected client surface.
-- [ ] Sample 20–30 public videos across the six formats, at least three each.
+- [x] Sample 20–30 public videos across the six formats, at least three each.
   Start with [YC](https://www.youtube.com/watch?v=esvgwME4NyI) and
   [IBM Technology](https://www.youtube.com/playlist?list=PLOspHqNVtKAB6AzNie7BrFhbg4dv4Gfz8).
   Record canonical URL, creator, language, date, format, length, selection
   reason and access available. Record public views at observation time and
   compare within similar channel, age and format where available. Include
   ordinary performers as controls. Never infer causal retention or invent views.
+  *2026-12-24: 29 videos verified via oEmbed and the public page, at least four
+  per format with five ordinary-performer controls. Metadata only (`M`). Views
+  dated, no playback.*
 - [ ] For each accessible video log timecodes for first promise, first answer,
   evidence and close. Sample shot lengths, cuts, movement, graphics dwell,
   subtitle group size, contrast, safe area, voice continuity and sound cues.
   Distinguish metadata, sampled frames, continuous playback and actual listening.
   Link references without redistributing footage. Mark inaccessible evidence unknown.
+  *Template only. Chapter markers recorded as metadata. No playback or listening
+  evidence yet.*
 - [ ] Turn recurring patterns into original, adjustable presets. A/B one variable
   on two different sources. Save the observation, counterexample, proposed
   default and acceptance test. Avoid fixed zoom schedules and copied branding.
+  *Template and five unvalidated seed hypotheses drafted. No A/B run.*
 
-Research queue, subject to licence, offline, Apple Silicon, latency and footprint review:
+Research queue, subject to licence, offline, Apple Silicon, latency and footprint review
+(desk check of licence, offline use, platform and footprint in
+[research-queue.md](reference-lab/research-queue.md). Latency is unmeasured):
 
 | Source | Question to resolve before adoption |
 | --- | --- |
