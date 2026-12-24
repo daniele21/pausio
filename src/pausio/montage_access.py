@@ -20,6 +20,7 @@ from .media_observation import frame_jpeg
 from .audio_observation import audio_wav
 from .mcp_audio_observation import _levels
 from .project_commands import multi_output_clips, multi_output_captions
+from .montage_readiness import for_mcp as readiness_for_mcp
 
 # The only deliberately human-only canonical operation is final approval.
 MONTAGE_EDIT_TYPES = frozenset({
@@ -43,6 +44,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_get_take_frame", "pausio_get_take_audio",
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
+    "pausio_get_montage_readiness",
 })
 
 
@@ -81,6 +83,7 @@ class MontageAccess:
         self.sharing = None
         self.frame_reads = deque()
         self.audio_reads = deque()
+        self.readiness_reads = deque()
 
     def clear(self):
         self.pending = None
@@ -227,6 +230,8 @@ class MontageAccess:
                 access.composition = access.composition | {row["sha256"]}
                 return {"asset": {k:v for k,v in row.items() if k not in {"label", "session_id", "suffix"}},
                         "revision": tape.revision, "placed": False}
+        if op == "pausio_get_montage_readiness":
+            return readiness_for_mcp(self, access, studio, args)
         if op in ("pausio_get_montage_frame","pausio_get_montage_audio", "pausio_get_take_frame", "pausio_get_take_audio"):
             return self.observe(access,studio,op,args)
         if op == "pausio_suggest_montage_visual_fx":

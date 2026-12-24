@@ -226,7 +226,11 @@ variant grant; do not assume all catalog entries are present in a live tunnel.
 - `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`: approved modality, verified authorized source hash, bounded source-time JPEG.
 - `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`: approved modality, verified authorized source hash, 500–6000 ms mono WAV.
 
-The full server advertises 43 tools; actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
+### Publication readiness (D3)
+
+- `pausio_get_montage_readiness({scope,variant,revision})`: read-only, revision-bound readiness report (issue codes, severity, edited-output ranges, measured values, evidence, suggested fixes and optional candidate command types to stage yourself). Loudness/true peak only from a current preview report; stale/absent renders, black frames and listening stay `unknown`. Never returns text; 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#publication-readiness-d3).
+
+The full server advertises 44 tools; actual client discovery remains required. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
 
 Per pausio_analyze_montage_pauses il parametro opzionale preset accetta
 natural, balanced e dynamic. Confronta le proposte sulla stessa revisione

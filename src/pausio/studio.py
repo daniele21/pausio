@@ -43,6 +43,7 @@ from pausio.visual_fx_auto import propose_visual_fx
 from pausio.editorial_planner import propose_editorial_plan
 from pausio.face_reframe import propose_face_anchor, FaceAnalysisUnavailable
 from pausio.studio_library import SessionStudio
+from pausio import montage_readiness
 from pausio.media_library import LibraryError, DEFAULT_MAX_BYTES
 from pausio.studio_persistence import StudioSessionStore, RecoveryError, default_studio_directory
 
@@ -1382,6 +1383,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = service.proposal(self._read_json(), apply=action == "proposal-apply")
             elif action == "suggest-visual-fx":
                 result = service.suggest_visual_fx(self._read_json())
+            elif action == "montage-readiness":
+                result = montage_readiness.for_studio(service, self._read_json())
             elif action in {"create", "variant", "command", "command-batch", "import-project", "clear-proxies"}:
                 result = service.mutate(action, self._read_json())
             else:
