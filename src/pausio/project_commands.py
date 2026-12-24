@@ -24,6 +24,7 @@ from pausio.graphic_overlays import validate_graphic, validate_graphics
 from pausio.video_overlays import validate_video_overlay, validate_video_overlays
 from pausio.image_overlays import validate_image_overlay, validate_image_overlays
 from pausio.scene_templates import validate_scene, validate_scenes
+from pausio.graphic_compositions import validate_composition, validate_compositions
 from pausio.planner import CUT_PRESETS, validate_cut_settings
 from pausio.style_profiles import StyleProfileError, validate_applied as validate_style_profile, \
     caption_config as style_caption_config
@@ -40,7 +41,8 @@ MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "
                          "style.profile.apply",
                          "video.transform.add", "video.transform.update", "video.transform.remove",
                          "video.transition.add", "video.transition.update", "video.transition.remove",
-                         "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove", "video.overlay.add", "video.overlay.update", "video.overlay.remove"})
+                         "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove", "video.overlay.add", "video.overlay.update", "video.overlay.remove",
+                         "graphic.composition.add", "graphic.composition.update", "graphic.composition.remove"})
 PREVIOUS_VERSION = 9
 V8_VERSION = 8
 V7_VERSION = 7
@@ -510,6 +512,8 @@ class ProjectView:
     # SP-03: {profile_id, version, overrides, resolved} of the last
     # style.profile.apply (v11 only); None = no profile, legacy behaviour.
     style_profile: dict | None = None
+    # W2-D: output-timed composable diagrams (v11 only, graphic.composition.*).
+    graphic_compositions: tuple[dict, ...] = ()
 
 
 def _validate_multi_audio_clips(items, total):
@@ -534,6 +538,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     caption_config = None
     style_profile = None
     scene_templates: list[dict] = []
+    compositions: list[dict] = []
     audio_clips, image_overlays, graphic_overlays, video_overlays = [], [], [], []
     audio_mix = default_audio_mix()
     for raw in commands:
@@ -651,6 +656,35 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                     graphic_overlays = items
             except ValueError as exc:
                 raise ProjectFormatError(str(exc)) from exc
+            approved = False
+            continue
+        if kind.startswith("graphic.composition."):
+            # W2-D: schema/timing only (profile-independent, so replay never
+            # depends on later style changes); text fit is an authoring gate.
+            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            try:
+                if kind.endswith(".remove"):
+                    _object(payload, {"composition_id"}, kind)
+                    ident = _id(payload["composition_id"], "composition_id")
+                    if not any(row["id"] == ident for row in compositions):
+                        raise ProjectFormatError("Composizione non trovata.")
+                    updated = [row for row in compositions if row["id"] != ident]
+                else:
+                    _object(payload, {"composition"}, kind)
+                    row = validate_composition(payload["composition"], total)
+                    exists = any(item["id"] == row["id"] for item in compositions)
+                    if kind.endswith(".add"):
+                        if exists:
+                            raise ProjectFormatError("Composizione: ID già usato.")
+                        updated = [*compositions, row]
+                    else:
+                        if not exists:
+                            raise ProjectFormatError("Composizione non trovata.")
+                        updated = [row if item["id"] == row["id"] else item for item in compositions]
+                validate_compositions(updated, total)
+            except ValueError as exc:
+                raise ProjectFormatError(str(exc)) from exc
+            compositions = updated
             approved = False
             continue
         if kind.startswith("scene.template."):
@@ -882,11 +916,12 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             raise ProjectFormatError("Montaggio troppo lungo (massimo 10 minuti).")
         try:
             validate_scenes(scene_templates, total, profile_accent=True)
+            validate_compositions(compositions, total)
             validate_image_overlays(image_overlays, total)
             validate_video_overlays(video_overlays, total)
             _validate_multi_audio_clips(audio_clips, total)
         except ValueError as exc:
-            raise ProjectFormatError("Modifica prima le scene che uscirebbero dalla timeline.") from exc
+            raise ProjectFormatError("Modifica prima scene, composizioni o overlay che uscirebbero dalla timeline.") from exc
         # A trim/move/split must not silently drop or re-anchor existing FX.
         segments = [{"id": c["clip_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]} for c in clips]
         duration = max((c["source"]["duration_ms"] for c in clips), default=0)
@@ -902,6 +937,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                        style_profile=copy.deepcopy(style_profile),
                        video_fx=tuple(copy.deepcopy(video_fx)), video_transitions=tuple(copy.deepcopy(video_transitions)),
                        scene_templates=tuple(copy.deepcopy(scene_templates)),
+                       graphic_compositions=tuple(copy.deepcopy(compositions)),
                        audio_clips=tuple(copy.deepcopy(audio_clips)), audio_mix=audio_mix,
                        image_overlays=tuple(copy.deepcopy(image_overlays)), video_overlays=tuple(copy.deepcopy(video_overlays)), graphic_overlays=tuple(copy.deepcopy(graphic_overlays)),
                        source_captions=tuple({"sha256": sha, "cues": copy.deepcopy(cues)}

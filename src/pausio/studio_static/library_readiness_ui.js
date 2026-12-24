@@ -62,7 +62,7 @@ function createLibraryReadinessUI({element,button,post,scope,time,play,openRange
     not_authorized:'accesso al testo non concesso',
     signal_measured:'misura segnale sull’anteprima',layout_geometry:'geometria del layout'};
   const KIND={caption:'sottotitolo',graphic:'grafica',scene_card:'scheda scena',scene_fullscreen:'scena a schermo intero',
-    scene_split:'scena divisa',pip_image:'immagine PIP',pip_video:'video PIP',broll_fullscreen:'B-roll a schermo intero',safe_area:'area sicura',scene:'scena'};
+    scene_split:'scena divisa',pip_image:'immagine PIP',pip_video:'video PIP',broll_fullscreen:'B-roll a schermo intero',composition:'composizione grafica',safe_area:'area sicura',scene:'scena'};
   const ZONE={safe_top:'in alto',safe_bottom:'in basso',safe_right_rail:'colonna pulsanti a destra',safe_left:'bordo sinistro'};
   const num=(v,d=1)=>(v<0?'−':'')+Math.abs(v).toFixed(d).replace('.',',');
   const sec=ms=>num(ms/1000,2)+' s';

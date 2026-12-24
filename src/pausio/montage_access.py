@@ -27,6 +27,7 @@ from . import montage_experiments
 from . import montage_range
 from . import montage_contact
 from .montage_batch import MAX_BATCH_EDITS, MAX_BATCH_BYTES
+from .graphic_compositions import redact as redact_composition
 
 # The only deliberately human-only canonical operation is final approval.
 MONTAGE_EDIT_TYPES = frozenset({
@@ -42,6 +43,7 @@ MONTAGE_EDIT_TYPES = frozenset({
     "video.transform.add", "video.transform.update", "video.transform.remove",
     "video.transition.add", "video.transition.update", "video.transition.remove",
     "scene.template.add", "scene.template.update", "scene.template.remove",
+    "graphic.composition.add", "graphic.composition.update", "graphic.composition.remove",
     "history.undo", "history.redo",
 })
 # Read-only dry runs have their own per-minute limiter, separate from the
@@ -84,6 +86,8 @@ def describe(tape, *, text=False, composition=frozenset()):
         "video_fx": list(tape.view.video_fx), "video_transitions": list(tape.view.video_transitions),
         "scene_templates": list(tape.view.scene_templates) if text else [
             {k:v for k,v in row.items() if k != "content"} for row in tape.view.scene_templates],
+        "graphic_compositions": list(tape.view.graphic_compositions) if text else [
+            redact_composition(row) for row in tape.view.graphic_compositions],
     }
 
 

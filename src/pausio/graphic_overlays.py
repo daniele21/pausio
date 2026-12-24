@@ -159,21 +159,25 @@ def compose_graphics_ass(cues: list[dict], graphics: list[dict], *,
                          style: str = "social", settings: dict | None = None,
                          scenes: list[dict] | None = None,
                          output_ms: int | None = None,
-                         graphic_style: dict | None = None) -> str:
+                         graphic_style: dict | None = None,
+                         compositions: list[dict] | None = None) -> str:
     """Compose captions and overlays in one libass pass after zoom/crop.
 
     Pixel coordinates use the same ASS PlayRes 1080x1920 for preview and export.
     No user-controlled ASS override text is evaluated. ``graphic_style``
     (SP-03 ``style_profiles.graphic_style``) swaps the allowlisted card font,
     weight, backdrop colour and fade timing; None keeps the legacy styles.
+    ``compositions`` (W2-D, output ms) adds composable diagram panels above
+    the graphic cards; None/[] leaves the document byte-identical.
     """
     gs = _graphic_style(graphic_style)
     base = ass_document(cues, style=style, settings=settings)
     scene_rows = scenes or []
-    if scene_rows:
+    if scene_rows or compositions:
         if type(output_ms) is not int or output_ms <= 0:
             raise ValueError("La durata del montaggio è necessaria per le scene.")
-        # Captions remain on top of full-screen scene backgrounds and labels.
+        # Captions remain on top of full-screen scene backgrounds and labels
+        # (and of composition panels, W2-D).
         base = base.replace("Dialogue: 0,", "Dialogue: 10,")
     # Distinct native libass card styles; no user-provided fonts or filters.
     def style_line(name: str, font: str, border: int, outline: int,
@@ -209,6 +213,11 @@ def compose_graphics_ass(cues: list[dict], graphics: list[dict], *,
         pop_scale, slide = round(m * 1.05), round(m * 1.45)
     if scene_rows:
         overlay_style += style_line("Scene", "Arial", 1, 0, "&H00000000")
+    composition_events = ""
+    if compositions:
+        from pausio.composition_render import STYLE as COMPOSITION_STYLE, compose_composition_events
+        overlay_style += COMPOSITION_STYLE
+        composition_events = compose_composition_events(compositions, output_ms, gs)
     result = base.replace("[Events]\n", overlay_style+"[Events]\n", 1)
     events = []
     for g in graphics:
@@ -252,7 +261,7 @@ def compose_graphics_ass(cues: list[dict], graphics: list[dict], *,
         )
     scene_events = (compose_scene_events(scene_rows, output_ms, style=graphic_style if gs and "mapping" in gs else None)
                     if scene_rows else "")
-    return result + "".join(events) + scene_events
+    return result + "".join(events) + scene_events + composition_events
 
 
 def _card_v2(g: dict, line: str, x: int, y: int, pos: str, effect: str, font: str, size: int,

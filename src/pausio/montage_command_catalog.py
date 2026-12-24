@@ -22,6 +22,7 @@ from .captions import (CAPTION_BEHAVIORS, CAPTION_CONFIG_RANGES, CAPTION_FONTS, 
                        MAX_EMPHASIS_PER_CUE, MIN_CAPTION_PART_MS)
 from . import style_profiles
 from .graphic_overlays import ANIMATIONS, KINDS, MAX_GRAPHICS
+from . import graphic_compositions as gc
 from .image_overlays import MAX_IMAGE_OVERLAYS
 from .montage_access import MAX_BATCH_BYTES, MAX_BATCH_EDITS, MONTAGE_EDIT_TYPES
 from .project_commands import AUDIO_BUSES, MAX_MULTI_CLIPS, MAX_MULTI_DURATION_MS, MAX_VIDEO_FX
@@ -53,6 +54,7 @@ REQUIREMENTS = {
     "audio_clip": "Audio placement d… exists (asset d…, output 1000–3000 ms).",
     "image_overlay": "Image overlay e… exists.", "video_overlay": "Video overlay f… exists.",
     "graphic_overlay": "Graphic 4… exists on clip 1….", "scene_template": "Scene 5… exists.",
+    "graphic_composition": "Composition b2b2… (the process_flow example) exists.",
     "video_transform": "Video transform 6… exists on clip 1….",
     "video_transition": "Transition 7… exists between clip 1… and clip 2….",
     "redo_available": "The previous edit was undone.",
@@ -166,6 +168,36 @@ _SCENE_ROW = _obj(
      "accent": {"type": "string", "enum": ["mint", "orange", "profile"],
                 "description": "profile = accent of the active style profile (graphics_mapping 2), else mint"},
      "content": {"type": "object", "description": "Exactly the template's field keys; see pausio_get_scene_templates."}})
+
+_COMPOSITION_ELEMENT = {
+    "type": "object", "additionalProperties": False, "required": ["kind", "tone"],
+    "properties": {"kind": {"type": "string", "enum": list(gc.ELEMENT_KINDS)},
+                   "text": {"type": "string", "minLength": 1, "maxLength": max(gc.TEXT_LIMITS.values()),
+                            "description": "Required for title/text/value/step/badge; max " + ", ".join(
+                                f"{k} {v}" for k, v in gc.TEXT_LIMITS.items()) + ". One line, no { } \\ or emoji."},
+                   "label": {"type": "string", "minLength": 1, "maxLength": gc.LABEL_MAX,
+                             "description": "Optional small caption above a value or step (e.g. Prima / Adesso)"},
+                   "tone": {"type": "string", "enum": list(gc.TONES),
+                            "description": "Colour role mapped to the style profile (accent) or contrast-checked green/red"},
+                   "icon": {"type": "string", "enum": list(gc.ICONS),
+                            "description": "Required for kind icon; optional on step and badge (badge default by tone)"},
+                   "emphasis": {"type": "boolean", "description": "Optional on title/text/value/step: larger, bold"}},
+    "description": "Allowed keys per kind: " + "; ".join(
+        f"{k}: {'/'.join(sorted((r | o) - {'kind'}))}" for k, (r, o) in gc.ELEMENT_FIELDS.items())}
+_EFFECT = {"type": "string", "enum": list(gc.EFFECTS)}
+_COMPOSITION_ROW = {
+    **_obj({"id": _ID, "start_ms": _ms("output"),
+            "duration_ms": _ms("none", gc.MIN_DURATION_MS, gc.MAX_DURATION_MS),
+            "layout": {"type": "string", "enum": list(gc.LAYOUTS)},
+            "box": _obj({k: _int(lo, hi, "percent") for k, (lo, hi) in gc.BOX_BOUNDS.items()}),
+            "panel": {**_BOOL, "description": "Draw the rounded backing panel (false: outlined text only)"},
+            "elements": {"type": "array", "minItems": 1, "maxItems": gc.MAX_ELEMENTS, "items": _COMPOSITION_ELEMENT},
+            "reveal": _obj({"mode": {"type": "string", "enum": list(gc.REVEAL_MODES)},
+                            "step_ms": _ms("none", 0, gc.STEP_MS[1])}),
+            "enter": _obj({"effect": _EFFECT, "duration_ms": _ms("none", *gc.EFFECT_MS)}),
+            "exit": _obj({"effect": _EFFECT, "duration_ms": _ms("none", *gc.EFFECT_MS)})}),
+    "examples": [copy.deepcopy(row) for row in gc.EXAMPLES.values()],
+}
 
 E = EXAMPLE
 _AUDIO_EXAMPLE = {"id": E["audio_clip"], "asset_sha256": E["audio_asset"], "filename": "music.mp3",
@@ -403,6 +435,30 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                 requires=(*_CLIPS, "scene_template"), consent=("text",)),
     "scene.template.remove": _d("none", _obj({"scene_id": _ref("scene id")}), {"scene_id": E["scene"]},
                                 requires=(*_CLIPS, "scene_template"), consent=("text",)),
+    "graphic.composition.add": _d(
+        "output", _obj({"composition": _COMPOSITION_ROW}), {"composition": copy.deepcopy(gc.EXAMPLES["process_flow"])},
+        requires=_CLIPS, consent=("text",),
+        bounds=[f"{gc.MIN_DURATION_MS}–{gc.MAX_DURATION_MS} ms inside the montage; compositions do not overlap in time",
+                f"<= {gc.MAX_COMPOSITIONS} compositions, 1–{gc.MAX_ELEMENTS} elements, <= {gc.MAX_TITLES} leading titles",
+                "box: x+w <= 100 and y+h <= 100 (percent of 1080x1920)",
+                "row: 2–4 items; flow: 2–5 steps; compare: one arrow/divider between two sides of 1–3 items; "
+                "verdict: 1–3 facts, exactly one badge, <= 2 reason texts",
+                "reveal all: step_ms 0; sequential: step_ms 150–1500",
+                f"last revealed element visible >= {gc.MIN_HOLD_MS} ms before the exit",
+                "text must fit (wrap + shrink to the minimum size) under the active style, else text_overflow"],
+        notes="Composable diagram panel in the existing libass pass (no HTML/SVG/ASS input). Use it to show key "
+              "facts — steps, before/after, values and a verdict — not to repeat the spoken sentence. The payload "
+              "schema lists three worked examples (before_after, process_flow, rule_example). Validate first: the "
+              "dry-run report's compositions section returns element rects, sizes, reveal timing and fit/contrast "
+              "issues. Layout preflight includes the panel rect."),
+    "graphic.composition.update": _d(
+        "output", _obj({"composition": _COMPOSITION_ROW}),
+        {"composition": {**copy.deepcopy(gc.EXAMPLES["process_flow"]), "duration_ms": 3800}},
+        requires=(*_CLIPS, "graphic_composition"), consent=("text",),
+        notes="Full replacement of the row with the same id; same checks as add."),
+    "graphic.composition.remove": _d("none", _obj({"composition_id": _ref("composition id")}),
+                                     {"composition_id": gc.EXAMPLES["process_flow"]["id"]},
+                                     requires=(*_CLIPS, "graphic_composition"), consent=("text",)),
     "history.undo": _d("none", _obj({}), {}, requires=_CLIPS, consent=("history_scope",)),
     "history.redo": _d("none", _obj({}), {}, requires=(*_CLIPS, "redo_available"), consent=("history_scope",)),
 }

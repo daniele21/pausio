@@ -92,6 +92,12 @@ def _composition_rows(tape):
             for row in (*tape.view.audio_clips, *tape.view.image_overlays, *tape.view.video_overlays)}
 
 
+def _text_layers(tape):
+    """Layers holding creator text (graphic cards, scenes, compositions, captions)."""
+    return (tape.view.graphic_overlays, tape.view.scene_templates, tape.view.source_captions,
+            tape.view.graphic_compositions)
+
+
 def build_candidate(access, studio, lib, base, commands, *, allowed, check_tape, actor="agent"):
     """Apply commands in order to an in-memory candidate; raise at first failing index."""
     candidate = base
@@ -109,15 +115,15 @@ def build_candidate(access, studio, lib, base, commands, *, allowed, check_tape,
         if kind == "audio.mixer.configure" and any(row["asset_sha256"] not in access.composition for row in candidate.view.audio_clips):
             fail("composition_asset_not_authorized", "Consenti gli asset audio del montaggio prima di modificare il mixer.")
         before_assets = _composition_rows(candidate)
-        before_text = (candidate.view.graphic_overlays, candidate.view.scene_templates, candidate.view.source_captions)
+        before_text = _text_layers(candidate)
         try:
             candidate = studio.edit_tape(lib, access.session, candidate, kind, payload)
         except (LibraryError, ProjectFormatError) as exc:
-            fail("invalid_payload", str(exc))
+            fail(getattr(exc, "batch_code", "invalid_payload"), str(exc))
         except (TypeError, KeyError, AttributeError, ValueError):
             fail("invalid_payload", "Payload del comando non valido.")
         if kind.startswith("history."):
-            if before_text != (candidate.view.graphic_overlays, candidate.view.scene_templates, candidate.view.source_captions) and not access.text:
+            if before_text != _text_layers(candidate) and not access.text:
                 fail("history_not_authorized", "Cronologia con grafiche testuali non autorizzate.")
             if any(row[0] not in access.composition for row in before_assets ^ _composition_rows(candidate)):
                 fail("history_not_authorized", "Cronologia con asset di composizione non autorizzati.")
@@ -174,7 +180,7 @@ def changed_ranges(base, candidate):
         timeline = {"before": span(before), "after": span(after)}
     layers = []
     for name in ("audio_clips", "image_overlays", "video_overlays", "scene_templates",
-                 "graphic_overlays", "video_fx", "video_transitions"):
+                 "graphic_overlays", "video_fx", "video_transitions", "graphic_compositions"):
         old = {row["id"]: row for row in getattr(base.view, name)}
         new = {row["id"]: row for row in getattr(candidate.view, name)}
         for ident in sorted(old.keys() | new.keys()):
@@ -300,8 +306,25 @@ def merge_recipe(result, recipe):
     return result
 
 
+def compositions(base, candidate):
+    """W2-D: text-free layout report (element rects, fit, reveal timing, contrast)
+    of every composition the candidate adds or changes, or whose geometry a
+    style change alters; null when none is affected."""
+    from .composition_layout import report as layout_report
+    old = {row["id"]: row for row in base.view.graphic_compositions}
+    restyled = base.view.style_profile != candidate.view.style_profile
+    rows = [row for row in candidate.view.graphic_compositions if restyled or old.get(row["id"]) != row]
+    removed = sorted(set(old) - {row["id"] for row in candidate.view.graphic_compositions})
+    if not rows and not removed:
+        return None
+    reports = [layout_report(row, candidate.view.style_profile) for row in rows]
+    return {"canvas": "1080x1920", "timebase": "output", "items": reports, "removed": removed,
+            "errors": sum(1 for r in reports for i in r["issues"] if i["severity"] == "error"),
+            "warnings": sum(1 for r in reports for i in r["issues"] if i["severity"] == "warning")}
+
+
 REPORT_KEYS = ("projected_duration_ms", "changed_ranges", "word_intersections", "missing_assets",
-               "caption_collisions", "speech_integrity", "style_changes", "recipe")
+               "caption_collisions", "speech_integrity", "style_changes", "recipe", "compositions")
 
 
 def report(access, lib, base, candidate, *, duration):
@@ -315,5 +338,7 @@ def report(access, lib, base, candidate, *, duration):
             # SP-01: per-edge clipped/tight/ok/unknown, duplicates and word-timing coverage.
             "speech_integrity": speech_integrity.collect(lib, access.session, candidate, text=access.text, base=base),
             "style_changes": style_changes(base, candidate, duration_ms=projected),
+            # W2-D: element rects/timing/fit of added/changed compositions.
+            "compositions": compositions(base, candidate),
             # SP-04: set by merge_recipe when the request was a recipe; null for plain commands.
             "recipe": None}

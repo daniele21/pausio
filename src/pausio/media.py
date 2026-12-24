@@ -312,6 +312,7 @@ def render(
     range_window: tuple[int, int] | None = None,
     graphic_style: dict | None = None,
     range_audio: dict | None = None,
+    graphic_compositions: list[dict] | None = None,
 ) -> list[str]:
     """Render ordered intervals in one re-encode; preserve aspect ratio with padding.
 
@@ -417,14 +418,14 @@ def render(
         with asset.open("rb") as data:
             if hashlib.file_digest(data, "sha256").hexdigest() != clip["asset_sha256"]:
                 raise MediaError("Hash video B-roll diverso.")
-    has_text = bool(captions) or bool(graphic_overlays) or bool(scene_templates)
+    has_text = bool(captions) or bool(graphic_overlays) or bool(scene_templates) or bool(graphic_compositions)
     # Validate subtitle text/style for both preview and final output.
     render_ffmpeg = require_binary("ffmpeg")
     if has_text:
         compose_graphics_ass(captions or [], graphic_overlays or [],
                              style=caption_style, settings=caption_config,
                              scenes=scene_templates, output_ms=output_ms,
-                             graphic_style=graphic_style)
+                             graphic_style=graphic_style, compositions=graphic_compositions)
         if not dry_run:
             compatible_ffmpeg = select_ffmpeg_for_filter("ass")
             if compatible_ffmpeg is None:
@@ -710,7 +711,7 @@ def render(
                     compose_graphics_ass(captions or [], graphic_overlays or [],
                                          style=caption_style, settings=caption_config,
                                          scenes=scene_templates, output_ms=output_ms,
-                                         graphic_style=graphic_style),
+                                         graphic_style=graphic_style, compositions=graphic_compositions),
                     encoding="utf-8"
                 )
                 args = make_args(staged_output, subtitle_file)

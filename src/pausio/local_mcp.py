@@ -23,6 +23,7 @@ from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, MONTAGE_TOOLS, T
 from pausio.montage_command_catalog import CommandLookupError
 from pausio.scene_templates import catalog as scene_template_catalog
 from pausio.scene_recipes import catalog as scene_recipe_catalog
+from pausio.graphic_compositions import catalog as composition_catalog
 from pausio.mcp_observation import VisualContextError, observe, mcp_image_result
 from pausio.mcp_audio_observation import AudioContextError, observe_audio, mcp_audio_result
 from pausio.audio_observation import MAX_WAV_BYTES
@@ -234,7 +235,7 @@ def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
         return {"templates": scene_template_catalog(), "timebase": "output",
                 "min_duration_ms": 900, "max_duration_ms": 12000,
                 "max_scenes": 16, "audio": "Original voice and existing mix remain.",
-                "recipes": scene_recipe_catalog()}
+                "recipes": scene_recipe_catalog(), "compositions": composition_catalog()}
     if name == "pausio_list_assets":
         return inventory(studio.request("GET", "/api/state"))
     if name == "pausio_get_visual_context":

@@ -105,7 +105,7 @@ class _Access:
 _FIXTURE_FROM = {"captions": "caption.sources.set", "audio_clip": "audio.add", "image_overlay": "image.overlay.add",
                  "video_overlay": "video.overlay.add", "graphic_overlay": "graphic.overlay.add",
                  "scene_template": "scene.template.add", "video_transform": "video.transform.add",
-                 "video_transition": "video.transition.add"}
+                 "video_transition": "video.transition.add", "graphic_composition": "graphic.composition.add"}
 
 
 def fixture(requires):
@@ -225,7 +225,7 @@ _DROP = object()
 
 class DescriptorCoverage(unittest.TestCase):
     def test_every_allowlisted_type_has_exactly_one_descriptor(self):
-        self.assertEqual(len(MONTAGE_EDIT_TYPES), 44)
+        self.assertEqual(len(MONTAGE_EDIT_TYPES), 47)
         self.assertSetEqual(set(COMMAND_TYPES), set(MONTAGE_EDIT_TYPES))
         for kind in COMMAND_TYPES:
             d = descriptor(kind)

@@ -2,7 +2,8 @@
 
 Bounding rectangles on the canonical 1080x1920 libass canvas (the same
 PlayRes the renderer uses for preview and export) for captions, graphic
-overlays, scene templates and PIP/B-roll overlays over OUTPUT time, plus
+overlays, scene templates, graphic compositions (W2-D: the panel rect from
+the deterministic composition layout) and PIP/B-roll overlays over OUTPUT time, plus
 documented 9:16 platform safe-area rectangles. Overlaps are reported only when
 two elements are visible at the same time AND their rectangles intersect;
 timing alone never implies occlusion. Text extents are conservative
@@ -139,6 +140,16 @@ def elements(tape, dims=None):
             continue
         rows.append({"kind": kind, "id": scene["id"], "start": a, "end": b, "rect": rect,
                      "layer": "ass_scene", "geometry": "template"})
+    compositions = getattr(tape.view, "graphic_compositions", ())
+    if compositions:
+        from .composition_layout import compute, theme_for_state
+        th = theme_for_state(getattr(tape.view, "style_profile", None))
+        for comp in compositions:
+            layout = compute(comp, th)
+            p = layout["panel"]
+            rows.append({"kind": "composition", "id": comp["id"], "start": comp["start_ms"],
+                         "end": comp["start_ms"] + comp["duration_ms"], "rect": (p["x"], p["y"], p["x"] + p["w"], p["y"] + p["h"]),
+                         "layer": "ass_composition", "geometry": "estimated", "elements": len(comp["elements"])})
     for row, is_video in ([(r, False) for r in tape.view.image_overlays] + [(r, True) for r in tape.view.video_overlays]):
         a, b = row["start_ms"], row["start_ms"] + row["duration_ms"]
         if is_video and row.get("full_frame"):
@@ -176,6 +187,8 @@ def _relation(a, b):
         # Full-frame B-roll is a background under every ASS layer; a PIP
         # image composited before it is hidden underneath.
         return "occluded" if other == "pip_image" else None
+    if "composition" in kinds:
+        return "overlap"  # composition panels draw above cards, scenes and PIP; captions above them
     if "caption" in kinds:
         other = kb if ka == "caption" else ka
         if other in ("scene_fullscreen", "scene_split"):
@@ -244,7 +257,7 @@ def _rank(row):
     # Composite order: PIP images < video overlays < ASS captions/graphics/scenes
     # (scenes above graphics; captions above scenes when scenes exist).
     return {"pip_image": 0, "pip_video": 1, "broll_fullscreen": 1, "graphic": 2, "scene_card": 3,
-            "scene_split": 3, "scene_fullscreen": 3, "caption": 4}[row["kind"]]
+            "scene_split": 3, "scene_fullscreen": 3, "composition": 4, "caption": 5}[row["kind"]]
 
 
 def _geometry(a, b):
@@ -254,7 +267,8 @@ def _geometry(a, b):
 
 _FIX = {"caption": ("caption.configure", None), "graphic": ("graphic.overlay.update", "graphic_id"),
         "scene_card": ("scene.template.update", "scene_id"), "pip_image": ("image.overlay.update", "image_id"),
-        "pip_video": ("video.overlay.update", "video_id")}
+        "pip_video": ("video.overlay.update", "video_id"),
+        "composition": ("graphic.composition.update", "composition_id")}
 
 
 def _fix(row):

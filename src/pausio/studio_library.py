@@ -35,6 +35,8 @@ from pausio import montage_range
 from pausio import style_profiles
 from pausio import montage_signal_qc as signal_qc
 from pausio import scene_recipes
+from pausio import graphic_compositions
+from pausio import composition_layout
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
 from pausio.media_library import (MediaLibrary, LibraryError, DEFAULT_MAX_BYTES,
@@ -49,6 +51,14 @@ from .session_access import SessionAccess
 # Measured audio reports kept per variant and kind after their render is replaced (D4).
 MEASURE_KINDS = ("preview", "review")
 MEASURE_KEEP = 64
+
+class CompositionFitError(LibraryError):
+    """W2-D authoring gate: a composition whose text cannot fit its box."""
+
+    def __init__(self, message: str, code: str):
+        super().__init__(message)
+        self.batch_code = code
+
 
 class SessionStudio:
     def __init__(self, directory: Path | None = None):
@@ -190,6 +200,8 @@ class SessionStudio:
                                          "video_transitions": list(tape.view.video_transitions),
                                          "scene_templates": list(tape.view.scene_templates),
                                          "scene_catalog": scene_template_catalog(),
+                                         "graphic_compositions": list(tape.view.graphic_compositions),
+                                         "composition_catalog": graphic_compositions.catalog(),
                                          "recipe_catalog": scene_recipes.catalog(),
                                          "sharing": self.access.montage.share_state(tape, self.access) if access.get("edit") and
                                                     access.get("session")==session and access.get("variant")==variant else {"frames":False,"audio":False},
@@ -425,6 +437,14 @@ class SessionStudio:
                 except style_profiles.StyleProfileError as exc:
                     raise LibraryError(str(exc)) from exc
             tape = tape.append(kind, payload)
+            if kind in ("graphic.composition.add", "graphic.composition.update"):
+                # Same gate for Studio, batch, dry-run and MCP: text must fit the box
+                # under the active style tokens (the reducer itself stays profile-free).
+                ident = payload["composition"]["id"]
+                row = next(r for r in tape.view.graphic_compositions if r["id"] == ident)
+                errors = composition_layout.fit_errors(row, tape.view.style_profile)
+                if errors:
+                    raise CompositionFitError(errors[0]["message"], errors[0]["code"])
         else:
             raise LibraryError("Comando multi-sorgente non valido.")
         self._check_sources(lib, session, tape)
@@ -1036,7 +1056,8 @@ class SessionStudio:
             image_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.image_overlays],
             video_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.video_overlays],
             graphic_overlays=multi_output_graphics(tape),
-            graphic_style=style_profiles.graphic_style(tape.view.style_profile))
+            graphic_style=style_profiles.graphic_style(tape.view.style_profile),
+            graphic_compositions=list(tape.view.graphic_compositions))
 
     def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None,
                    start_ms=None, duration_ms=None):
