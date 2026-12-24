@@ -28,12 +28,54 @@ effects and validation, not that remote clients can bypass user consent.
 | Music/riser/SFX buses, fades, source trims, PIP images, source graphics, silent B-roll video | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Separate asset consent; shared renderer |
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
+| Discover command payloads (D1) | Not yet: Studio advanced controls still hard-code their forms (deferred gap) | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
 The original v10 Studio at / retains legacy MCP operations documented in
 [TOOL_CATALOG.md](TOOL_CATALOG.md). Some legacy tooling and security contracts
 differ; do not conflate `pausio_get_project` / `pausio_apply_command` with
 the scoped v11 tools. This is **not complete v10 → v11 feature parity**: remaining gaps below.
+
+## Command discovery (D1, server-side)
+
+`pausio_get_capabilities` (no arguments) returns `protocol_version`
+(`pausio.capabilities/2`), `tools_fingerprint` (SHA-256 of the declared
+tools; compare with the client's cached tools/list to detect a stale
+connector), `tool_count`, scoped `feature_flags`, `tool_argument_branches`
+and `multi_take.command_discovery` (batch limits, clock definitions,
+precondition/consent glossary and a compact index of the 40 v11 edit types).
+Full descriptors are paged: pass exactly one of
+`command_types` (1–8 distinct allowlisted types) or `cursor` (`"0"`, then
+`next_cursor`; 8 per page, 5 pages). Each descriptor gives the JSON-Schema
+payload (`additionalProperties:false`, required/optional fields, integer
+bounds, `x-unit`, `x-clock` = source | output | asset | none), `requires`
+(preconditions), `consent` (server-enforced grant requirements such as
+`text` for caption.*/graphic.*/scene.template.*), textual `bounds` for
+contextual rules and one minimal `example` with placeholder IDs.
+
+Feature flags state what this build implements and which grant each needs;
+they never report the active grant (read `pausio_list_sessions` /
+`pausio_get_montage`). Unknown types, duplicate types, invalid cursors or
+both arguments together fail closed with a bounded error that does not echo
+input. Descriptors carry no session data. `tests/test_montage_command_catalog.py`
+replays each example through `MontageAccess.handle` → `SessionStudio.edit_tape`
+→ `ProjectTape`, and checks that missing/unknown fields, out-of-range integers,
+bad enums and patterns are rejected while declared optional fields and
+non-time limits are accepted, and that declared consent flags match enforcement.
+
+`pausio_analyze_montage_pauses` keeps a flat inputSchema (top-level `oneOf`
+is not portable across chat clients) whose property descriptions and the
+`tool_argument_branches` entry state two exclusive branches: **benchmark**
+`{scope,variant,revision,assets}` and **clip** `{scope,variant,revision,clip_id}`
+with optional `preset`, and `engine`+`level` together only with
+`preset:"compare"`. The local MCP bridge rejects mixed or empty branches
+before contacting Studio; Studio enforces the same rules. A regression test
+checks declaration, bridge and the real handler agree on 13 cases.
+
+Unverified: a real ChatGPT/Claude client's tools/list after connector refresh
+(new description, lookup arguments and fingerprint) and end-to-end client use
+of paged descriptors. Studio advanced controls do not yet render from these
+descriptors.
 
 ## AI Director workflow (single initial authorization)
 

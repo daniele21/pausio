@@ -180,6 +180,17 @@ applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.
 
 In the main Monta con AI card select a draft or leave Nuovo montaggio selected, review the disclosed permission summary (customize only if needed), then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Refresh the actual connector after installing a version with the 43-tool catalog.
 
+## Discover command payloads first
+
+Call `pausio_get_capabilities` and compare `tools_fingerprint`/`tool_count`
+with the connector's tools/list; refresh the connector if they differ. Before
+composing a batch, fetch descriptors for the command types you plan to use with
+`{"command_types":[...]}` (max 8) or page with `{"cursor":"0"}`. Replace the
+placeholder IDs in examples with real IDs from `pausio_get_montage`; respect
+each descriptor's clock (source vs output ms) and consent. Feature flags list
+grant requirements, not the current grant. For pause analysis send either
+`assets` (benchmark) or `clip_id`, never both.
+
 ## Compare before editing
 On one revision run pausio_analyze_montage_pauses separately for natural,
 balanced and dynamic. Poll pausio_get_montage_job after each call, record

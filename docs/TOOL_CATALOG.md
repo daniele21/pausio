@@ -233,6 +233,20 @@ natural, balanced e dynamic. Confronta le proposte sulla stessa revisione
 come descritto in CHATGPT_EDITOR_TRIAL.md. Non applicare proposte blocked.
 Use preset compare for WebRTC VAD and read pause_proposal.trials. Individual presets use energy detection.
 pausio_analyze_montage_pauses accepts assets for a seven-profile benchmark or clip_id with preset compare and engine/level for a protected proposal. See docs/UI_MCP_PARITY.md.
+Send exactly one branch: assets alone (benchmark) or clip_id (optional preset;
+engine+level together only with preset compare). Mixed or empty branches are
+rejected; the branch schemas are in `pausio_get_capabilities.tool_argument_branches`.
+
+### Command discovery (D1)
+
+`pausio_get_capabilities` now returns `protocol_version`, `tools_fingerprint`
+(compare with the client's cached tools/list), scoped `feature_flags` and a
+compact index of the 40 multi-take edit types. Optional arguments, exactly one
+of: `command_types` (1–8 types) or `cursor` ("0", then `next_cursor`) return
+full payload descriptors with field types, required/optional, integer ms units,
+bounds, source/output/asset clock, consent requirements and a minimal example
+(placeholder IDs). See the D1 section in [UI_MCP_PARITY.md](UI_MCP_PARITY.md).
+Real client tools/list after refresh is not yet verified.
 
 
 `pausio_get_take_evidence` with `include_transcript:true` returns the existing
