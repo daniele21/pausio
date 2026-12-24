@@ -88,6 +88,9 @@ from .montage_command_catalog import (CAPABILITIES_PROTOCOL, CONSENTS, REQUIREME
                                       lookup as command_lookup)
 
 _VARIANT = {"type": "string", "minLength": 1, "maxLength": 80}
+# Nullable object, no combinator: some chat clients drop anyOf/oneOf.
+_DRAFT = {**_object(history_index={"type": "integer", "minimum": 0},
+                    digest={"type": "string", "pattern": "^[0-9a-f]{64}$"}), "type": ["object", "null"]}
 MONTAGE_TOOLS = [
     _tool("pausio_get_montage", "Read the authorized variant's exact timeline, clip source SHA-256, effects, captions (text only with consent), and revision.",
           _object(scope=_SCOPE, variant=_VARIANT)),
@@ -137,6 +140,9 @@ MONTAGE_TOOLS = [
           _object(scope=_SCOPE, variant=_VARIANT)),
     _tool("pausio_get_montage_readiness", "Read-only, revision-bound publication readiness of the authorized variant. Returns current revision, preview render status (current/stale/absent), issues with code, severity (error/warning/unknown/info), edited-output [start_ms,end_ms), measured value, evidence and suggested fix with an optional candidate command type to stage yourself. Loudness/true peak only from a current preview report, otherwise unknown; black frames and listening are never measured. Never returns caption text, never renders, approves or applies. 12/min.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME)),
+    _tool("pausio_compare_montage_drafts", "Read-only comparison of two drafts of the authorized variant's existing undo/redo history (single variant; no snapshots written, history/cursor/revision/proposal untouched). baseline and candidate are {history_index, digest} from get_montage draft_history (or a previous compare); null means the position before the active one / the active position. A digest no longer in history is rejected. Returns per side duration, clips, joins (word cuts with text consent), caption cue counts/overlaps/issue counts, readiness issue counts, loudness only from an existing measured render of that exact draft (else unknown), deltas (duration, clips added/removed/changed/moved, changed ranges, joins, cues, issues, loudness) and matched source instants with both output times to fetch with existing frame tools. No text or pixels. 12/min.",
+          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, baseline=_DRAFT, candidate=_DRAFT),
+           "required": ["scope", "variant", "revision"]}),
 ]
 
 
@@ -387,6 +393,7 @@ FEATURE_FLAGS = {
     "command_descriptors": {"available": True, "requires": []},
     "dry_run_validation": {"available": True, "requires": ["studio_grant.edit"]},
     "publication_readiness": {"available": True, "requires": ["studio_grant"]},
+    "draft_comparison": {"available": True, "requires": ["studio_grant.edit"]},
     "final_approval_export": {"available": False, "requires": ["human_in_studio"]},
 }
 
