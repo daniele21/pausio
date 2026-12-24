@@ -1,5 +1,9 @@
 # Pausio development roadmap
 
+## Current priority
+
+Follow the [social post-production plan](SOCIAL_PRODUCTION_PLAN.md) for cross-format releases, MCP discovery, acceptance criteria and native validation. Start with Reference Lab and the Director contract.
+
 ## Phase 0 — Foundation (this commit)
 
 - [x] Python 3.11+ installable package and CLI.

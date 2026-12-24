@@ -199,3 +199,10 @@ entry alone does not establish client support.
   Listen before choosing a boundary adjustment. Preserve incomplete
   alignment, existing caption words and manual cue spans. Use the existing
   scoped audio observation and typed draft edit tools from both clients.
+
+## Social production planning
+
+Use [the cross-format backlog](docs/SOCIAL_PRODUCTION_PLAN.md) for social production work.
+Describe the Director read, plan, validate, edit and review path alongside the Studio action.
+Check actual client arguments against the server catalog. Distinguish declared, exercised
+and human-reviewed capabilities. Keep private benchmark inputs out of public fixtures.
