@@ -23,6 +23,7 @@ from .project_commands import multi_output_clips, multi_output_captions
 from .montage_readiness import for_mcp as readiness_for_mcp
 from . import montage_batch
 from . import montage_compare
+from . import montage_experiments
 from . import montage_range
 from .montage_batch import MAX_BATCH_EDITS, MAX_BATCH_BYTES
 
@@ -50,7 +51,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_get_take_frame", "pausio_get_take_audio",
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
-    "pausio_get_montage_readiness", "pausio_compare_montage_drafts",
+    "pausio_get_montage_readiness", "pausio_compare_montage_drafts", "pausio_record_montage_experiment",
 })
 
 
@@ -92,6 +93,7 @@ class MontageAccess:
         self.readiness_reads = deque()
         self.validations = deque()
         self.comparisons = deque()
+        self.experiment_writes = deque()
 
     def clear(self):
         self.pending = None
@@ -264,6 +266,8 @@ class MontageAccess:
             return readiness_for_mcp(self, access, studio, args)
         if op == "pausio_compare_montage_drafts":
             return montage_compare.for_mcp(self, access, studio, args)
+        if op == "pausio_record_montage_experiment":
+            return montage_experiments.for_mcp(self, access, studio, args)
         if op in ("pausio_get_montage_frame","pausio_get_montage_audio", "pausio_get_take_frame", "pausio_get_take_audio"):
             return self.observe(access,studio,op,args)
         if op == "pausio_suggest_montage_visual_fx":

@@ -49,6 +49,14 @@ There is **no npm installation, bundler or framework dependency**.
   revision, unloads them with an explicit message after undo/edit and shows
   request/job errors. No timeline state or client-side renderer. Loaded before
   `library.js`, which calls `rangeUI.draw(project,job,busy,key)` once per draw.
+- `library_compare_ui.js` + `library_compare_ui.css`: collapsed *Confronta
+  bozze* section under *Pronto per pubblicare?*. Reads `montage-experiments`
+  (history list + local log) and `montage-compare` (D4 JSON) for two
+  history references; keeps only the last result as view state. «Torna a
+  questa bozza» is a confirmed `command-batch` of existing
+  `history.undo`/`history.redo` commands, «Mantieni» only posts
+  `montage-experiment`. Never approves, renders or exports. Loaded before
+  `library.js`, which calls `compareUI.draw(project,busy,key)` once per draw.
 - `library_command_editor_ui.js` + `library_command_editor_ui.css`: collapsed
   "Comandi avanzati" batch editor in the montage timeline panel. Forms are
   generated from the MCP command descriptors (`command-descriptors`); the

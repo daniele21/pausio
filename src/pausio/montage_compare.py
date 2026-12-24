@@ -397,8 +397,15 @@ def compare(studio, lib, session, variant, current, baseline_ref, candidate_ref,
         },
         "matched_frames": _matched_frames(b_clips, c_clips, fetchable=fetchable),
         "history": history_points(current, digests),
+        # SP-06: recent private experiment entries of this variant (no notes).
+        "experiment_log": _experiments().log_summary(studio, lib, session, variant, current),
         "text_included": False, "read_only": True, "persisted": False,
     }
+
+
+def _experiments():
+    from . import montage_experiments  # imports this module
+    return montage_experiments
 
 
 # ----------------------------------------------------------------- services

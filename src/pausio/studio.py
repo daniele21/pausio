@@ -45,6 +45,7 @@ from pausio.face_reframe import propose_face_anchor, FaceAnalysisUnavailable
 from pausio.studio_library import SessionStudio
 from pausio import montage_readiness
 from pausio import montage_compare
+from pausio import montage_experiments
 from pausio.media_library import LibraryError, DEFAULT_MAX_BYTES
 from pausio.studio_persistence import StudioSessionStore, RecoveryError, default_studio_directory
 
@@ -73,6 +74,8 @@ ASSETS = {
     "/library_readiness_ui.css": ("library_readiness_ui.css", "text/css; charset=utf-8"),
     "/library_range_ui.js": ("library_range_ui.js", "text/javascript; charset=utf-8"),
     "/library_range_ui.css": ("library_range_ui.css", "text/css; charset=utf-8"),
+    "/library_compare_ui.js": ("library_compare_ui.js", "text/javascript; charset=utf-8"),
+    "/library_compare_ui.css": ("library_compare_ui.css", "text/css; charset=utf-8"),
     "/library_audio_ui.js": ("library_audio_ui.js", "text/javascript; charset=utf-8"),
     "/library_command_editor_ui.js": ("library_command_editor_ui.js", "text/javascript; charset=utf-8"),
     "/library_command_editor_ui.css": ("library_command_editor_ui.css", "text/css; charset=utf-8"),
@@ -1395,6 +1398,10 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = montage_readiness.for_studio(service, self._read_json())
             elif action == "montage-compare":
                 result = montage_compare.for_studio(service, self._read_json())
+            elif action == "montage-experiment":
+                result = montage_experiments.for_studio(service, self._read_json())
+            elif action == "montage-experiments":
+                result = montage_experiments.list_for_studio(service, self._read_json())
             elif action in ("command-dry-run", "command-descriptors"):
                 from pausio import studio_command_editor as editor
                 result = (editor.dry_run if action == "command-dry-run" else editor.descriptors)(service, self._read_json())

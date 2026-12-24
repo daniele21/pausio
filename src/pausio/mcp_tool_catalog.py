@@ -84,6 +84,7 @@ SESSION_TOOLS = [
 
 
 from .montage_access import MONTAGE_EDIT_TYPES
+from .montage_experiments import VARIABLES as EXPERIMENT_VARIABLES, VERDICTS as EXPERIMENT_VERDICTS
 from .montage_command_catalog import (CAPABILITIES_PROTOCOL, CONSENTS, REQUIREMENTS, CommandLookupError, discovery_summary,
                                       lookup as command_lookup)
 
@@ -152,6 +153,12 @@ MONTAGE_TOOLS = [
     _tool("pausio_compare_montage_drafts", "Read-only comparison of two drafts of the authorized variant's existing undo/redo history (single variant; no snapshots written, history/cursor/revision/proposal untouched). baseline and candidate are {history_index, digest} from get_montage draft_history (or a previous compare); null means the position before the active one / the active position. A digest no longer in history is rejected. Returns per side duration, clips, joins (word cuts with text consent; speech edge status counts, duplicate spans, repeated joins), caption cue counts/overlaps/issue counts, readiness issue counts, loudness only from a measured report of that exact draft (its current render, or the report Studio keeps after that render was replaced; else unknown), deltas (duration, clips added/removed/changed/moved, changed ranges, joins, cues, issues, loudness) and matched source instants with both output times to fetch with existing frame tools. No text or pixels. 12/min.",
           {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, baseline=_DRAFT, candidate=_DRAFT),
            "required": ["scope", "variant", "revision"]}),
+    _tool("pausio_record_montage_experiment", "Append one entry to the authorized variant's private local experiment log (newest 100; same grant as compare_montage_drafts, no new consent). Pausio recomputes the D4 comparison of baseline/candidate (same {history_index, digest} references; omitted = previous/active) and stores those numbers, the single tested variable, your verdict (kept, reverted or undecided; record after you undo/redo, never instead of it), unavailable evidence flags and the active draft. Never edits, undoes, renders, approves or exports; timeline, revision and history stay unchanged. Optional plain note (max 280) is stored only on the Mac and never returned (has_note). Recent entries also appear in compare results (experiment_log). 12/min.",
+          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, baseline=_DRAFT, candidate=_DRAFT,
+                     variable={"type": "string", "enum": list(EXPERIMENT_VARIABLES)},
+                     verdict={"type": "string", "enum": list(EXPERIMENT_VERDICTS)},
+                     note={"type": "string", "maxLength": 280}),
+           "required": ["scope", "variant", "revision", "variable", "verdict"]}, read_only=False),
 ]
 
 
@@ -404,6 +411,7 @@ FEATURE_FLAGS = {
     "dry_run_validation": {"available": True, "requires": ["studio_grant.edit"]},
     "publication_readiness": {"available": True, "requires": ["studio_grant"]},
     "draft_comparison": {"available": True, "requires": ["studio_grant.edit"]},
+    "experiment_log": {"available": True, "requires": ["studio_grant.edit"]},
     "final_approval_export": {"available": False, "requires": ["human_in_studio"]},
 }
 

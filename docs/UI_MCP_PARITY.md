@@ -34,7 +34,8 @@ effects and validation, not that remote clients can bypass user consent.
 | Discover command payloads (D1) | **Comandi avanzati** (collapsed, timeline panel) generates forms from the same descriptors via `POST /api/library/command-descriptors`; the existing specialised panels still hard-code their own forms | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
 | Speech integrity per cut (SP-01) | Same readiness panel (Italian labels for `speech_*`, `duplicate_source_span`, `repeated_join`) and D2 *Verifica*/staged report list | `speech_integrity` in `pausio_validate_montage_edits` and `pausio_get_montage_readiness`; counts in `pausio_compare_montage_drafts` | `speech_integrity.analyze/collect`; identical JSON for the same text consent (tested with a cached ASR transcript). Word timing only under the text grant; no text returned; audio processing not included |
 | Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients for the same text consent (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
-| Compare drafts (D4) | **Backend only:** `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}` (no UI yet — gap) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
+| Compare drafts (D4) | Collapsed **Confronta bozze** section under *Pronto per pubblicare?* (`library_compare_ui.js`), backed by `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}`; history selections, deltas, loudness evidence, matched instants, «Torna a questa bozza» (confirmed undo/redo batch) — see [SP-06](#compare-ui-and-experiment-log-sp-06) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
+| Experiment log (SP-06) | «Mantieni» / «Registra senza decidere» / «Torna a questa bozza» in **Confronta bozze** record via `POST /api/library/montage-experiment`; local list with notes via `POST /api/library/montage-experiments {session,variant}` | `pausio_record_montage_experiment(...)`; recent entries (no notes) in compare `experiment_log` | `montage_experiments.record` recomputes the D4 compare and appends to the variant's private `experiments.json` (newest 100, atomic, 0600); same grant as compare, never touches the tape |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
 The original v10 Studio at / retains legacy MCP operations documented in
@@ -667,9 +668,86 @@ pixels: fetch with `pausio_get_take_frame` at `source_ms` (Director + frames
 consent) or `pausio_get_montage_frame` at the output time for the side that is
 the current revision with a current preview (`fetch.edited_output`).
 
-**Gaps:** no Studio UI (endpoint only; a focused `studio_static` module with
-Playwright coverage is a follow-up). No comparison against a pending staged
+**Gaps:** (Studio UI shipped in SP-06, below.) No comparison against a pending staged
 proposal, across variants, or with drafts lost when Undo + new edit truncated
 the redo tail. Historical loudness needs a preview/review of that exact draft
 within the newest 64 per kind; drafts never rendered stay `unknown`. Black
 frames and listening remain unmeasured.
+
+## Compare UI and experiment log (SP-06)
+
+**Studio.** `studio_static/library_compare_ui.js` (+ `library_compare_ui.css`)
+renders a collapsed **Confronta bozze** section under *Pronto per pubblicare?*.
+Two selects list `draft_history` (newest first; labels `#k · command_type
+(attiva|precedente|annullata, ripristinabile)`), default previous vs active.
+**Confronta** posts `montage-compare` with both `{history_index, digest}`
+references and renders the same JSON the MCP tool returns (asserted in
+Playwright against the endpoint): per side duration, clips, joins/word check,
+cue counts, D3 counts and loudness with its evidence (`measured` — current or
+matched render, `measured_report` — ledger numbers only, `unknown` + reason);
+deltas for duration, clips added/removed/changed/moved, joins (repeated joins
+counted one by one at their own output time), word coverage
+(checked/partial/unknown), cues, QC issue codes and loudness. Matched instants
+seek the full preview when the side they belong to is the current revision
+with a current preview; otherwise they open the source take at `source_ms` and
+say that historical drafts have no retained pixels. The panel follows edits
+made elsewhere: if a selected reference was truncated (Undo + new edit), it
+resets to the defaults with an explicit message.
+
+**Decision.** «Torna a questa bozza» (side not active) asks for confirmation
+and sends ONE `command-batch` of `|k − cursor|` existing `history.undo` /
+`history.redo` commands (≤ 24, the batch limit; farther drafts are refused
+with an explanation) at the current revision — atomic, revision-checked,
+undoable with ↶/↷, and rejected if the target state is approved. It then logs
+`reverted` (baseline) or `kept` (candidate). «Mantieni» / «Registra senza
+decidere» only log `kept` / `undecided`. None of them approve, render or
+export. The Director does the same with `pausio_apply_montage_edits`
+(`history.undo`/`history.redo`) followed by `pausio_record_montage_experiment`.
+
+**Experiment log.** One shared service, `montage_experiments`:
+`record(...)` recomputes `montage_compare.compare` for the exact pair (measures
+are never accepted from the client) and appends `{id, recorded_at, actor
+(studio|mcp), revision, baseline, candidate, active_after, variable, verdict,
+note, measures, evidence_unavailable}` to
+`assemblies/<session>/<variant>/experiments.json` (0600, temp file + fsync +
+atomic replace under a lock, newest 100; malformed rows/files read as empty,
+never guessed). `variable` ∈ `cut_timing, pause_length, clip_order,
+clip_selection, captions, caption_emphasis, visual_fx, transitions, graphics,
+b_roll, audio_mix, loudness, other`; `verdict` ∈ `kept, reverted, undecided`.
+`measures` holds numbers/IDs only (duration, clip counts, joins + word check,
+cue deltas, issue deltas, both readiness summaries, loudness delta, per-side
+render/loudness evidence). `evidence_unavailable` ⊆
+`baseline_loudness_unknown, candidate_loudness_unknown, word_coverage_unknown,
+word_coverage_partial, baseline_pixels_unavailable,
+candidate_pixels_unavailable` (listening and black frames are never measured,
+so they are not flags). The optional plain-text `note` (≤ 280, no control
+characters) is stored only in that local file: MCP responses and compare's
+`experiment_log` carry `has_note` instead; only the Studio list endpoint
+returns notes. The log is not part of the project export, never committed and
+never used in CI fixtures beyond synthetic temp dirs.
+
+**MCP.** `pausio_record_montage_experiment({scope, variant, revision,
+baseline?, candidate?, variable, verdict, note?})` (write, `readOnlyHint:
+false`) uses the compare grant path: edit grant for that variant, current
+revision, both drafts within the take allowlist, active grant, own 12/min
+limiter; no new consent, no Director batch budget. Returns `{schema_version,
+variant, revision, entry (no note), log {count, max_entries, by_verdict,
+recent[≤10]}, timeline_changed:false}`. Reads ride on compare:
+`experiment_log` is in every `pausio_compare_montage_drafts` /
+`montage-compare` result (identical in both clients). Capability flag
+`experiment_log` (requires `studio_grant.edit`). Tool count 47.
+
+**Tests.** `tests/test_montage_experiments.py` (bounds, crash-safe atomic
+write, malformed files, note validation, MCP/Studio parity of measures and
+compare JSON incl. log, no tape change, grant/revocation/rate limit, other
+variant, stale revision, redo-truncated reference, unconsented take,
+go-back batch reversibility); `tests/browser/test_compare_playwright.py`
+(panel vs endpoint JSON, repeated join, matched instants with and without a
+current preview, measured vs unknown loudness, cancelled and accepted
+«Torna a questa bozza», ↷ redo, «Mantieni» with local note, stale selection
+reset, 320/390/1440 px without horizontal overflow).
+
+**Gaps.** No durable A/B refs beyond history (see DECISIONS.md SP-06), no
+pending-proposal or cross-variant comparison, no pixels for historical
+drafts, no Director-side enforcement of experiment caps (documented guard
+rails only), notes are not shared with the Director.
