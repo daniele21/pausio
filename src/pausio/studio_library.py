@@ -42,6 +42,10 @@ from pausio.project_commands import (ProjectTape, ProjectFormatError, MULTI_SOUR
 from .session_access import SessionAccess
 
 
+# Measured audio reports kept per variant and kind after their render is replaced (D4).
+MEASURE_KINDS = ("preview", "review")
+MEASURE_KEEP = 64
+
 class SessionStudio:
     def __init__(self, directory: Path | None = None):
         self.directory = directory
@@ -205,7 +209,13 @@ class SessionStudio:
             path = self._report_path(output)
             if path.is_symlink() or not path.is_file() or path.stat().st_size > 64 * 1024:
                 return None
-            report = json.loads(path.read_text(encoding="utf-8"))
+            return self._valid_report(json.loads(path.read_text(encoding="utf-8")), tape)
+        except (OSError, ValueError, TypeError, OverflowError):
+            return None
+
+    def _valid_report(self, report, tape):
+        """The audio report if it is well formed and belongs to this tape's audio settings and clips."""
+        try:
             fields = {"schema_version", "settings", "clips", "baseline", "pre_master", "effective_target_lufs",
                       "method", "warnings", "output", "target_status", "ffmpeg"}
             if (not isinstance(report, dict) or set(report) != fields
@@ -243,6 +253,54 @@ class SessionStudio:
             return report
         except (OSError, ValueError, TypeError, OverflowError):
             return None
+
+    @staticmethod
+    def _measure_path(output):
+        # One small record per content-addressed render; the video may be gone.
+        return output.parent / "measurements" / f"{output.stem}.json"
+
+    def _measured_report(self, lib, session, variant, tape, kind):
+        """Validated audio report of this exact tape document from the bounded
+        measurement ledger. It survives the replacement of the render it came
+        from; nothing is ever re-measured or guessed."""
+        if kind not in MEASURE_KINDS:
+            return None
+        path = self._measure_path(self._artifact(lib, session, variant, tape, kind))
+        try:
+            if path.parent.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size > 72 * 1024:
+                return None
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            if (not isinstance(entry, dict) or set(entry) != {"schema_version", "kind", "report"}
+                    or entry["schema_version"] != 1 or entry["kind"] != kind):
+                return None
+            return self._valid_report(entry["report"], tape)
+        except (OSError, ValueError, TypeError, OverflowError):
+            return None
+
+    def _record_measure(self, output, kind, report):
+        """Keep the measured report of a published render; best effort, bounded."""
+        if kind not in MEASURE_KINDS:
+            return
+        path = self._measure_path(output)
+        try:
+            folder = _private_directory(path.parent)
+            raw = json.dumps({"schema_version": 1, "kind": kind, "report": report},
+                             ensure_ascii=False, allow_nan=False).encode("utf-8")
+            staged = folder / f".{uuid.uuid4().hex}.tmp"
+            with staged.open("xb") as f:
+                os.fchmod(f.fileno(), 0o600)
+                f.write(raw)
+                f.flush()
+                os.fsync(f.fileno())
+            staged.replace(path)
+            pattern = re.compile(kind + r"-[0-9a-f]{64}\.json")
+            rows = sorted((q for q in folder.glob(kind + "-*.json")
+                           if pattern.fullmatch(q.name) and not q.is_symlink() and q.is_file()),
+                          key=lambda q: q.stat().st_mtime_ns, reverse=True)
+            for old in rows[MEASURE_KEEP:]:
+                old.unlink(missing_ok=True)
+        except (OSError, ValueError, LibraryError):
+            pass  # the render itself is published; history comparison just stays unknown
 
     def _ready(self, lib, session, variant, tape, kind):
         path = self._artifact(lib, session, variant, tape, kind)
@@ -911,6 +969,7 @@ class SessionStudio:
                         for old in output.parent.glob(kind+"-*-audio-*.json"):
                             if old != report_path and re.fullmatch(kind+r"-[0-9a-f]{64}-audio-[0-9a-f]{64}\.json", old.name) and not old.is_symlink():
                                 old.unlink(missing_ok=True)
+                        self._record_measure(output, kind, report)
                     self.job = {**self.job, "done": 1}
             self.job = {**self.job, "status": "done"}
         except ImportError:

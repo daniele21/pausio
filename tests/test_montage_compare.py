@@ -351,5 +351,60 @@ class CompareStudioMCP(unittest.TestCase):
         self.assertEqual(undone["baseline"]["render"]["status"], "matched_digest")
 
 
+    def test_measured_loudness_survives_render_replacement(self):
+        from pausio.local_mcp import StudioClient, call_tool
+        from pausio import studio_library
+        self.post("create", {"session": "shoot", "title": "Shoot"})
+        self.post("variant", {"session": "shoot", "variant": "angle-a"})
+        a = self.upload(self.a)
+        p = self.state()["project"]
+        p = self.command(p, "clip.add", {"asset_id": a, "clip_id": "1"*32, "start_ms": 0, "end_ms": 1500})
+        client = StudioClient(self.server.server_port)
+        body = dict(session="shoot", assets=[a], text=False, prepare=True, variant="angle-a", edit=True)
+        self.assertEqual(self.req("POST", "/api/library/grant-session", body, {"Origin": "http://"+self.host})[0], 200)
+        scope = call_tool("pausio_list_sessions", {}, client)["sessions"][0]["scope"]
+        args = {"scope": scope, "variant": "angle-a"}
+        # Preview the first draft, then edit and preview again: Studio deletes the
+        # first preview video and its sidecar, as the ChatGPT trial on Rattle hit.
+        call_tool("pausio_prepare_montage_preview", {**args, "revision": p["revision"], "kind": "preview"}, client)
+        self.wait_job()
+        first = call_tool("pausio_get_montage_readiness", {**args, "revision": p["revision"]}, client)["measurements"]
+        self.assertIsNotNone(first["integrated_lufs"])
+        ref = {r["history_index"]: {"history_index": r["history_index"], "digest": r["digest"]}
+               for r in call_tool("pausio_get_montage", args, client)["draft_history"]["points"]}
+        p = self.command(p, "clip.audio.gain", {"clip_id": "1"*32, "gain_db": -6})
+        call_tool("pausio_prepare_montage_preview", {**args, "revision": p["revision"], "kind": "preview"}, client)
+        self.wait_job()
+        folder = next((self.root / "library" / "assemblies").glob("*/*"))
+        self.assertEqual(len(list(folder.glob("preview-*.mp4"))), 1)  # old video really gone
+        self.assertEqual(len(list((folder / "measurements").glob("preview-*.json"))), 2)
+        before = self.frozen()
+        both = call_tool("pausio_compare_montage_drafts", {**args, "revision": p["revision"], "baseline": ref[1]}, client)
+        self.assertEqual(self.frozen(), before)
+        base, cand = both["baseline"], both["candidate"]
+        self.assertEqual(base["render"]["status"], "measured_report")
+        self.assertEqual(base["render"]["kind"], "preview")
+        self.assertEqual(base["loudness"]["status"], "measured")
+        self.assertEqual(base["loudness"]["integrated_lufs"], first["integrated_lufs"])
+        self.assertEqual(base["loudness"]["true_peak_dbtp"], first["true_peak_dbtp"])
+        self.assertEqual(cand["render"]["status"], "current")
+        self.assertEqual(both["deltas"]["loudness"]["status"], "measured")
+        self.assertLess(both["deltas"]["loudness"]["integrated_lu"], -3)
+        self.assertFalse(both["matched_frames"]["fetch"]["edited_output"]["baseline"])  # no pixels for a gone video
+        # A record that does not belong to that draft's audio settings is ignored.
+        record = next(r for r in (folder / "measurements").glob("preview-*.json")
+                      if json.loads(r.read_text())["report"]["output"]["integrated_lufs"] == first["integrated_lufs"])
+        entry = json.loads(record.read_text()); entry["report"]["settings"] = {"enabled": "tampered"}
+        record.write_text(json.dumps(entry))
+        again = call_tool("pausio_compare_montage_drafts", {**args, "revision": p["revision"], "baseline": ref[1]}, client)
+        self.assertEqual(again["baseline"]["loudness"]["status"], "unknown")
+        self.assertEqual(again["baseline"]["render"]["status"], "unknown")
+        # The ledger is bounded per kind; the newest records are kept.
+        for i in range(studio_library.MEASURE_KEEP + 3):
+            (folder / "measurements" / f"preview-{i:064x}.json").write_text("{}")
+        self.server.library_studio._record_measure(next(folder.glob("preview-*.mp4")), "preview",
+                                                   json.loads(next(folder.glob("preview-*-audio-*.json")).read_text()))
+        self.assertEqual(len(list((folder / "measurements").glob("preview-*.json"))), studio_library.MEASURE_KEEP)
+
 if __name__ == "__main__":
     unittest.main()

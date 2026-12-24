@@ -365,7 +365,18 @@ revision and redo tail) and Studio keeps one render per kind; loudness is
 therefore taken only from the D3-validated sidecar of a render whose digest
 equals an exactly reconstructed document (current tape, or the tip-time
 document of that position probed over the last 4096 revisions), otherwise
-`unknown`. Trade-off accepted: drafts lost to redo-tail truncation and
-historical loudness after a render is replaced are not comparable. If those
+`unknown`. Trade-off accepted: drafts lost to redo-tail truncation are not
+comparable.
+
+*Amendment (measurement ledger):* the live Rattle trial showed that preview →
+edit → preview lost the first draft's loudness, because publishing a render
+deletes the previous video and its sidecar. Each published `preview`/`review`
+now also writes its validated audio report to
+`assemblies/<session>/<variant>/measurements/<kind>-<tape digest>.json`
+(private 0600, newest 64 per kind, best effort: a failed write never fails the
+render). D4 accepts a ledger record only for the exact reconstructed digest and
+only if it re-validates against that draft's audio settings and clip IDs; it
+reports `render.status = measured_report` and never offers frames for it.
+Videos are still not retained; no snapshot or history semantics changed. If those
 become important, add explicit immutable snapshots in a later ADR rather than
 changing undo semantics.

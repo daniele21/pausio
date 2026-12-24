@@ -459,13 +459,16 @@ measured.
 
 **Loudness evidence.** Renders are content-addressed by the full tape document
 (including the monotonic revision and redo tail) and Studio keeps only the
-latest render per kind and variant. A side is `measured` only from the
-existing D3-validated sidecar of a render whose digest equals an exactly
-reconstructed document: the current tape, or the position's tip-time document
-`{commands[:k], cursor k, revision r}` for r in the last 4096 revisions. To
-compare two measured drafts, render the baseline as `review` and the candidate
-as `preview` (or vice versa); `measured_on` says which. Everything else is
-`unknown`; the tool never renders.
+latest render per kind and variant, but every published `preview`/`review`
+also writes its measured audio report to a per-variant ledger
+(`measurements/<kind>-<digest>.json`, newest 64 per kind) that survives the
+video's replacement. A side is `measured` only from a D3-validated report whose
+digest equals an exactly reconstructed document: the current tape, or the
+position's tip-time document `{commands[:k], cursor k, revision r}` for r in
+the last 4096 revisions. `render.status` is `current` / `matched_digest` (video
+still on disk) or `measured_report` (ledger only: numbers, no frames).
+So preview → edit → preview leaves both drafts measured; `measured_on` says
+which kind. Everything else is `unknown`; the tool never renders.
 
 **Matched frames.** Up to 6 `matches {asset_id, source_ms,
 baseline_output_ms, candidate_output_ms, baseline_clip_id, candidate_clip_id}`
@@ -477,5 +480,6 @@ the current revision with a current preview (`fetch.edited_output`).
 **Gaps:** no Studio UI (endpoint only; a focused `studio_static` module with
 Playwright coverage is a follow-up). No comparison against a pending staged
 proposal, across variants, or with drafts lost when Undo + new edit truncated
-the redo tail. Historical loudness exists only while that exact render is the
-latest of its kind. Black frames and listening remain unmeasured.
+the redo tail. Historical loudness needs a preview/review of that exact draft
+within the newest 64 per kind; drafts never rendered stay `unknown`. Black
+frames and listening remain unmeasured.
