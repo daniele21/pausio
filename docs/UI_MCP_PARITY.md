@@ -32,7 +32,8 @@ effects and validation, not that remote clients can bypass user consent.
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
 | Discover command payloads (D1) | **Comandi avanzati** (collapsed, timeline panel) generates forms from the same descriptors via `POST /api/library/command-descriptors`; the existing specialised panels still hard-code their own forms | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
-| Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
+| Speech integrity per cut (SP-01) | Same readiness panel (Italian labels for `speech_*`, `duplicate_source_span`, `repeated_join`) and D2 *Verifica*/staged report list | `speech_integrity` in `pausio_validate_montage_edits` and `pausio_get_montage_readiness`; counts in `pausio_compare_montage_drafts` | `speech_integrity.analyze/collect`; identical JSON for the same text consent (tested with a cached ASR transcript). Word timing only under the text grant; no text returned; audio processing not included |
+| Publication readiness (D3) | Collapsed **Pronto per pubblicare?** section under *Genera anteprima* in the montage review flow (`library_readiness_ui.js`), backed by `POST /api/library/montage-readiness {session,variant,revision}`; issues with a range seek the current rendered preview (output ms) or, without one, the source take at the projected source time, and highlight the timeline clips | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients for the same text consent (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
 | Compare drafts (D4) | **Backend only:** `POST /api/library/montage-compare {session,variant,revision,baseline?,candidate?}` (no UI yet — gap) | `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})` | `montage_compare.compare` over two positions of the variant's existing undo/redo history; identical JSON in both clients with the same text consent (tested). Read-only, single variant, 12/min on MCP, never returns text or pixels, never stores snapshots or touches history |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
@@ -430,7 +431,10 @@ No new consent, raw score trace, text, media or project schema.
 
 `pausio_get_montage_readiness({scope,variant,revision})` and the Studio
 endpoint `POST /api/library/montage-readiness {session,variant,revision}` call
-the same `montage_readiness.collect` service and return identical JSON. MCP
+the same `montage_readiness.collect` service and return identical JSON for the
+same text consent (Studio is the local creator and reads word timing; an MCP
+grant without text gets `speech_evidence_not_authorized` instead of per-edge
+speech issues, see [Speech integrity](#speech-integrity-sp-01)). MCP
 uses the same grant checks as `pausio_get_montage` (edit grant, exact variant,
 every timeline/caption take authorized) plus the exact revision, and is limited
 to 12 calls/min per grant on top of the shared 60 reads/min. Stale revisions
@@ -456,17 +460,21 @@ not_measured), `suggestion` text, `candidate_command {type,target}` or null
 (a hint to stage/apply yourself; never auto-applied) and optional
 `suggested_tool`.
 
-Codes. Errors: `timeline_empty`, `source_missing`, `source_file_missing`
+Response also carries `speech_integrity` (SP-01 report, below). Codes.
+Errors: `speech_word_clipped` (only for a proven cut inside a verified word),
+`timeline_empty`, `source_missing`, `source_file_missing`
 (stored original absent or size changed; hash is not recomputed — render
 re-verifies), `source_metadata_mismatch`, `composition_asset_mismatch`.
 Warnings: `clip_very_short` (<600 ms), `audio_absent`, `voice_muted`,
 `caption_cut_at_join`, `caption_too_short` (<700 ms), `caption_too_long`
 (>46 chars, Pausio's own cue grouping limit), `caption_reading_speed_high`
 (>20 chars/s), `caption_emphasis_dense` (more than 2 emphasized words in an
-output cue, or every word of a cue of 2+ words; counts only), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
+output cue, or every word of a cue of 2+ words; counts only), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`,
+`speech_edge_tight`, `duplicate_source_span`, `repeated_join`.
 Unknown: `render_absent`, `render_stale`, `loudness_unmeasured`,
 `black_frames_not_measured` (always — the renderer runs no black detection),
-`listening_not_performed` (always). Info: `caption_flicker_gap` (<120 ms),
+`listening_not_performed` (always), `speech_edge_unverified`,
+`speech_timing_coverage_partial`, `speech_evidence_not_authorized`. Info: `caption_flicker_gap` (<120 ms),
 `caption_font_outside_trial` (outside 60–72 px at 1080×1920),
 `captions_absent`, `caption_source_orphaned`, `final_approval_pending`.
 
@@ -511,6 +519,81 @@ ranges are highlighted per clip, not as a sub-clip range marker; no
 `candidate_command` shortcut (deliberately: edits stay explicit); screen
 reader and Safari behaviour are not verified.
 
+## Speech integrity (SP-01)
+
+`speech_integrity.py` is one pure service used by D2 (`montage_batch.report`
+→ `pausio_validate_montage_edits`, Studio *Verifica* dry run and the staged
+proposal report), D3 (`montage_readiness.collect`) and D4 (per-side counts).
+Studio and MCP return identical JSON for the same text consent (tested with a
+real cached ASR transcript). It never returns caption or transcript text,
+never decodes media, never infers timing from text length and never treats
+ASR silence or a quiet interval as proof.
+
+**Evidence, bound to the take's SHA-256.** (1) caption word clocks that
+rebuild their cue text (`word_alignment.complete_words`, same rule as speech
+protection); (2) the cached local ASR transcript of the take
+(`asset_id` = source SHA-256; first present cache, like `pausio_get_take_evidence`),
+read **only under the text grant**; (3) only as context, the cached
+`audio-qc` quiet intervals (silencedetect −35 dB/450 ms), reported as
+`quiet_interval` and evidence `vad` when nothing else exists — they never
+decide a status. Unreadable caches are absent, not silence.
+
+**Edges.** Every clip start/end except source boundaries (0/duration) and
+seamless same-take continuations (`edges_skipped`). Per edge: `clip_id`,
+`asset_id`, `edge` (start|end), `source_ms`, `output_ms` (v11 clips play at
+rate 1.0: `output_start + source − start`), `status`, `evidence`
+(`caption_word_timing|asr_transcript|vad|none`), `nearest_word_boundary_ms`,
+`inside_word`, `quiet_interval` (true/false/null), `reason` and in D2 `new`
+(edge absent from the base tape). With padding `p = padding_ms` (60 ms,
+`EDGE_PADDING_MS`): `clipped` = inside a verified word by ≥ p on both sides;
+`tight` = inside by < p, or within p of a word boundary; `ok` = no word within
+p **and** verified words observed on both sides within `neighbor_window_ms`
+(3000) — an observed gap, not proven silence (`silence_proven:false`);
+`unknown` = no text grant (`text_consent_required`), no word timing
+(`no_word_timing`), one-sided/far timing (`no_word_timing_near_edge`) or inside
+a phrase without word clocks (`inside_phrase_without_word_timing`). A take
+without an audio stream is `ok` with reason `take_has_no_audio`.
+
+**Duplicates (no text).** `duplicates.source_spans[]`: two clips of the same
+take overlapping in source time (`asset_id`, `first_clip_id`, `clip_id`,
+`source_range`, `overlap_ms`, `first_output_range`, `output_range`).
+`duplicates.repeated_joins[]`: the same pair of source edges joined more than
+once (`from_asset_id`, `from_source_ms`, `to_asset_id`, `to_source_ms`, `count`,
+`output_ms[]`, `clip_ids[]`). Computed with or without text consent.
+
+**Coverage (text grant).** Per take: `used_ms`, `timed_ms`, `coverage_pct`,
+`untimed_spans`, `untimed_output_ranges` (≤ 8), `lanes {caption_word_timing,
+asr_transcript}`, `captions {cues, aligned_cues, fallback_cues}`, `asr
+{present, segments, aligned_segments, fallback_segments,
+word_timestamps_available, cache_key}`, `bound_to:"source_sha256"`. A
+transcript with aligned segments covers the whole take except segments without
+verified clocks; caption-only coverage is the verified cue spans. Without text:
+`status:"unknown"`; no-audio takes: `status:"no_audio"`.
+
+**Readiness issues.** `speech_word_clipped` (error, `candidate_command`
+`clip.trim`), `speech_edge_tight` (warning, `clip.trim`),
+`speech_edge_unverified` (unknown, `suggested_tool`
+`pausio_get_montage_audio`), one `speech_evidence_not_authorized` (unknown)
+instead of per-edge rows without text, `speech_timing_coverage_partial`
+(unknown, `caption.sources.generate`), `duplicate_source_span` (warning,
+`clip.trim` on the later clip), `repeated_join` (warning, `clip.remove` on the
+last occurrence). Edge ranges are the 500 ms inside the clip next to the edge;
+repeated joins ±500 ms around the last occurrence. `measured` holds the numeric
+fields above (IDs omitted in the UI). D4 sides add `joins.speech_check`,
+`joins.speech_edges {ok,clipped,tight,unknown}`, `joins.duplicate_source_spans`,
+`joins.repeated_joins`, and the issue-code deltas include the new codes.
+
+**Studio.** `library_readiness_ui.js` renders the new codes with Italian labels,
+hints, evidence sources and readable measures (unit test checks every
+`ISSUE_CODES` entry has a label); `library_validation_ui.js` lists clipped/tight
+edges, unverified-edge count, duplicates and repeated joins in the D2 report.
+
+**Gaps.** Padding is a named constant, not a request argument. No VAD is run
+by these reads (only the cached `audio-qc` context); Silero/WebRTC evidence
+stays in pause trials. Denoise/EQ/de-ess/leveling A/B is out of scope here (only
+the existing master/loudness reports are reused). Real listening is still
+required for every non-`clipped` edge.
+
 ## Compare drafts (D4)
 
 `pausio_compare_montage_drafts({scope,variant,revision,baseline?,candidate?})`
@@ -547,7 +630,8 @@ Composition-layer changes whose asset is not consented are omitted
 revision for the active side, null otherwise: history does not record past
 revision tokens), `duration_ms`, `clip_count`, `approved`, `joins {count,
 inside_words (null without text consent), word_check, caption_cut_at_join,
-clip_very_short}`, `captions {cue_count, cue_overlaps, scene_template_overlaps,
+clip_very_short, speech_check, speech_edges, duplicate_source_spans,
+repeated_joins}`, `captions {cue_count, cue_overlaps, scene_template_overlaps,
 issues{caption_* counts}}`, `readiness {summary, status, issue_codes{code:count},
 issues_omitted}` (D3 `assess` run on that draft), `render {status:
 current|matched_digest|measured_report|stale|absent|unknown, kind, matched_revision}` and

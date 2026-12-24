@@ -13,6 +13,7 @@ from pathlib import Path
 
 from .media_library import LibraryError
 from .project_commands import ProjectFormatError, multi_output_captions, multi_output_clips
+from . import speech_integrity
 
 MAX_BATCH_EDITS = 24
 MAX_BATCH_BYTES = 192 * 1024
@@ -269,4 +270,6 @@ def report(access, lib, base, candidate, *, duration):
             "changed_ranges": changed_ranges(base, candidate),
             "word_intersections": word_intersections(base, candidate, text=access.text),
             "missing_assets": missing_assets(lib, access.session, candidate, access),
-            "caption_collisions": caption_collisions(candidate)}
+            "caption_collisions": caption_collisions(candidate),
+            # SP-01: per-edge clipped/tight/ok/unknown, duplicates and word-timing coverage.
+            "speech_integrity": speech_integrity.collect(lib, access.session, candidate, text=access.text, base=base)}

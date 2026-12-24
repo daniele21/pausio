@@ -663,6 +663,8 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertEqual((ok["revision"],ok["before_duration_ms"],ok["projected_duration_ms"]),(0,0,1500))
         self.assertEqual(ok["changed_ranges"]["timeline"],{"before":{"start_ms":0,"end_ms":0},"after":{"start_ms":0,"end_ms":1500}})
         self.assertEqual(ok["word_intersections"],{"status":"unknown","reason":"text_consent_required"})
+        self.assertEqual((ok["speech_integrity"]["status"],ok["speech_integrity"]["reason"]),("unknown","text_consent_required"))
+        self.assertEqual([(e["edge"],e["status"],e["new"]) for e in ok["speech_integrity"]["edges"]],[("end","unknown",True)])
         self.assertEqual(ok["missing_assets"]["assets"],[])
         self.assertEqual(ok["caption_collisions"]["cue_overlaps"],[])
         self.assertEqual(snapshot(),before)
@@ -712,7 +714,13 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertTrue(cut["ok"])
         self.assertEqual([(h["word"],h["source_ms"],h["edge"]) for h in cut["word_intersections"]["intersections"]],[("Dopo",700,"end")])
         self.assertEqual(cut["changed_ranges"]["timeline"],{"before":{"start_ms":0,"end_ms":1500},"after":{"start_ms":0,"end_ms":700}})
-        self.assertEqual(validate([trim(450)],rev)["word_intersections"]["intersections"],[])
+        speech=next(e for e in cut["speech_integrity"]["edges"] if e["edge"]=="end")
+        self.assertEqual((speech["status"],speech["evidence"],speech["source_ms"],speech["new"],speech["nearest_word_boundary_ms"]),
+                         ("clipped","caption_word_timing",700,True,200))
+        self.assertNotIn("Dopo",json.dumps(cut["speech_integrity"]))
+        tight=validate([trim(450)],rev)
+        self.assertEqual(tight["word_intersections"]["intersections"],[])
+        self.assertEqual([(e["status"],e["nearest_word_boundary_ms"]) for e in tight["speech_integrity"]["edges"]],[("tight",50)])
         self.assertEqual(access.director_batches,2)
         self.assertEqual(call("apply_montage_edits",revision=rev,commands=[trim(700)])["duration_ms"],cut["projected_duration_ms"])
         # Own bounded limiter, independent from stage/apply attempts.

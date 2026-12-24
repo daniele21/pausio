@@ -425,7 +425,7 @@ class MontageAccess:
                                                    duration=lambda t: describe(t)["duration_ms"]))
             else:
                 result.update({k: None for k in ("projected_duration_ms", "changed_ranges", "word_intersections",
-                                                 "missing_assets", "caption_collisions")})
+                                                 "missing_assets", "caption_collisions", "speech_integrity")})
         if not access.summary().get("active"):
             raise LibraryError("Consenso scaduto.")
         return result
