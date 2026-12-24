@@ -145,7 +145,10 @@ _STYLE_APPLY = _obj(
      "version": {"type": "integer", "minimum": 1, "maximum": style_profiles.MAX_VERSION, "x-unit": "profile version"},
      "overrides": {"type": "object", "properties": style_profiles.override_schema(), "required": [],
                    "additionalProperties": False,
-                   "description": "Bounded flat group.field overrides; {} = the profile as published"}})
+                   "description": "Bounded flat group.field overrides; {} = the profile as published"}},
+    {"graphics_mapping": {"type": "integer", "enum": [1, 2], "default": style_profiles.GRAPHICS_MAPPING,
+                          "description": "Token->renderer mapping: 2 (default) also renders easing, corner radius, "
+                                         "spacing and the accent (scene accent 'profile'); 1 = SP-03 look"}})
 _EFFECT_ROW = _obj(
     {"id": _ID, "segment_id": {**_ID, "description": "clip_id the effect is anchored to"},
      "start_ms": _ms("source"), "end_ms": _ms("source"),
@@ -158,7 +161,8 @@ _SCENE_ROW = _obj(
     {"id": _ID, "template": {"type": "string", "enum": list(TEMPLATES)}, "start_ms": _ms("output"),
      "duration_ms": _ms("none", min(t.get("min_duration_ms", 2500) for t in TEMPLATES.values()),
                         max(t.get("max_duration_ms", 12000) for t in TEMPLATES.values())),
-     "accent": {"type": "string", "enum": ["mint", "orange"]},
+     "accent": {"type": "string", "enum": ["mint", "orange", "profile"],
+                "description": "profile = accent of the active style profile (graphics_mapping 2), else mint"},
      "content": {"type": "object", "description": "Exactly the template's field keys; see pausio_get_scene_templates."}})
 
 E = EXAMPLE

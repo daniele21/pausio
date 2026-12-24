@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark"><title>Sessioni · Pausio Studio</title>
-  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css"><link rel="stylesheet" href="/library_range_ui.css"><link rel="stylesheet" href="/library_command_editor_ui.css"><link rel="stylesheet" href="/library_style_ui.css">
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/library.css"><link rel="stylesheet" href="/library_readiness_ui.css"><link rel="stylesheet" href="/library_range_ui.css"><link rel="stylesheet" href="/library_command_editor_ui.css"><link rel="stylesheet" href="/library_style_ui.css"><link rel="stylesheet" href="/library_recipe_ui.css">
   <script defer src="/library_audio_ui.js"></script>
   <script defer src="/library_evidence_ui.js"></script>
   <script defer src="/library_edit_ui.js"></script>
@@ -13,6 +13,7 @@
   <script defer src="/library_readiness_ui.js"></script>
   <script defer src="/library_range_ui.js"></script>
   <script defer src="/library_style_ui.js"></script>
+  <script defer src="/library_recipe_ui.js"></script>
   <script defer src="/library_command_editor_ui.js"></script>
   <script defer src="/library.js"></script>
 </head>
@@ -327,12 +328,13 @@
           <details id="montage-scenes" class="library-edit-panel" hidden>
             <summary>Scene grafiche · <span id="montage-scene-count">0 scene</span></summary>
             <p class="muted">Scena nel tempo del video montato. La voce resta intatta; controlla la grafica nell'anteprima FFmpeg.</p>
+            <details id="scene-recipes" class="library-options"><summary>Ricette scena</summary><div id="recipe-panel"></div></details>
             <form id="montage-scene-form" class="library-scene-form">
               <label>Template<select id="montage-scene-type"></select></label>
               <div id="montage-scene-fields" class="library-scene-form"></div>
               <label>Inizio output (s)<input id="montage-scene-start" type="number" min="0" step="0.001" required value="0"></label>
               <label>Durata (s)<input id="montage-scene-duration" type="number" min=".9" max="12" step=".001" required></label>
-              <label>Accento<select id="montage-scene-accent"><option value="mint">Verde acqua</option><option value="orange">Arancione</option></select></label>
+              <label>Accento<select id="montage-scene-accent"><option value="mint">Verde acqua</option><option value="orange">Arancione</option><option value="profile">Accento dello stile</option></select></label>
               <div class="library-inline"><button id="montage-scene-save" class="button button-outline" type="submit">Aggiungi scena</button><button id="montage-scene-cancel" class="button button-outline" type="button" hidden>Annulla modifica</button></div>
             </form>
             <div id="montage-scene-list"></div>

@@ -8,11 +8,15 @@ from __future__ import annotations
 from typing import Callable
 
 
-def compose_dashboard(scene: dict, rect: Callable, label: Callable) -> str:
-    """Timed ASS cards in the TOP region; source video occupies the bottom."""
+def compose_dashboard(scene: dict, rect: Callable, label: Callable, accent: str | None = None) -> str:
+    """Timed ASS cards in the TOP region; source video occupies the bottom.
+
+    ``accent`` is the resolved profile accent for ``accent: "profile"`` (SP-04);
+    None keeps the legacy mint/orange mapping.
+    """
     a, end = scene["start_ms"], scene["start_ms"] + scene["duration_ms"]
     d = scene["content"]
-    mint = "#65D9CB" if scene["accent"] == "mint" else "#FFA875"
+    mint = accent or ("#65D9CB" if scene["accent"] in ("mint", "profile") else "#FFA875")
     background, panel, text, muted = "#0B1725", "#192B3C", "#F4F7FA", "#B7C8D2"
     height = d["presenter_height_pct"]
     # Coordinates in the canonical libass 1080x1920 canvas, not export pixels.

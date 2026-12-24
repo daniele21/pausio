@@ -298,6 +298,14 @@ reject unfamiliar commands rather than silently dropping edits.
   rendering) and the card typography/backdrop/fade the renderer uses.
   Later caption commands replace the caption part (last writer wins).
   See `style_profiles.py` and DECISIONS.md (SP-03).
+  Optional `graphics_mapping: 2` (SP-04; set by Pausio for new
+  applications, only value accepted) selects the v2 token mapping: rounded
+  profile card panels (radius/spacing/backdrop), eased fades and the
+  palette accent for scenes with `accent: "profile"`. Absent = SP-03 v1.
+- v11 `scene.template.*` rows also accept `accent: "profile"` (SP-04): the
+  active v2 profile accent, mint without one. v10 keeps mint/orange.
+  Scene recipes (SP-04) are not stored; they expand to ordinary
+  `graphic.overlay.add` / `scene.template.add` / `image.overlay.add`.
 - `video.transform.add/update/remove` and
   `video.transition.add/update/remove` reuse v10 shapes; segment IDs
   in this mode are **clip IDs**, not source asset IDs. Motion is on

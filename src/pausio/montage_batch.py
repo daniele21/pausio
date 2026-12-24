@@ -275,6 +275,30 @@ def style_changes(base, candidate, *, duration_ms):
                    emphasis_counts=[len(c.get("emphasis") or ()) for c in cues])
 
 
+def plan_recipe(raw, base, assets):
+    """SP-04: expand a scene recipe request into existing typed commands (read-only)."""
+    from .scene_recipes import RecipeError, context, expand
+    try:
+        return expand(raw, context(base, assets=assets))
+    except RecipeError as exc:
+        raise LibraryError(str(exc)) from exc
+
+
+def request_commands(body, keys):
+    """``commands`` or (SP-04) a ``recipe`` request: exactly one of them."""
+    if isinstance(body, dict) and "recipe" in body and "commands" not in body:
+        return (*keys, "recipe"), None
+    return (*keys, "commands"), body.get("commands") if isinstance(body, dict) else None
+
+
+def merge_recipe(result, recipe):
+    """Attach the expansion; recipe errors join ``errors`` so ``ok`` stays one verdict."""
+    from .scene_recipes import validation_errors
+    errors = validation_errors(recipe) + list(result["errors"])
+    result.update(ok=not errors, errors=errors, recipe=recipe)
+    return result
+
+
 REPORT_KEYS = ("projected_duration_ms", "changed_ranges", "word_intersections", "missing_assets",
                "caption_collisions", "style_changes")
 

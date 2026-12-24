@@ -17,6 +17,8 @@ MAX_SCENES = 16
 SCENE_FIELDS = frozenset({"id", "template", "start_ms", "duration_ms", "accent", "content"})
 _SCENE_ID = re.compile(r"^[0-9a-f]{32}$")
 _COLORS = {"mint": "#66D4C5", "orange": "#FFA875"}
+PROFILE_ACCENT = "profile"
+ACCENTS = (*_COLORS, PROFILE_ACCENT)
 _BACKGROUND = "#091420"
 _PANEL = "#152536"
 _TEXT = "#F2F6F8"
@@ -183,7 +185,10 @@ def catalog() -> list[dict]:
             for name, spec in TEMPLATES.items()]
 
 
-def validate_scene(raw: Any, total_ms: int) -> dict:
+def validate_scene(raw: Any, total_ms: int, *, profile_accent: bool = False) -> dict:
+    """Strict scene row. ``profile_accent`` (v11 multi-take only) also allows
+    ``accent: "profile"``: the active style profile's accent (graphics_mapping
+    2), falling back to mint without one. v10 single-take stays mint/orange."""
     if not isinstance(raw, dict) or set(raw) != SCENE_FIELDS:
         raise ValueError("Scena: campi mancanti o sconosciuti.")
     if type(raw["id"]) is not str or not _SCENE_ID.fullmatch(raw["id"]):
@@ -199,7 +204,8 @@ def validate_scene(raw: Any, total_ms: int) -> dict:
         start < 0 or not minimum <= duration <= maximum or
         start + duration > total_ms):
         raise ValueError(f"Scena: {minimum}–{maximum} ms dentro la timeline montata.")
-    if type(raw["accent"]) is not str or raw["accent"] not in _COLORS:
+    if type(raw["accent"]) is not str or (raw["accent"] not in _COLORS and
+                                          not (profile_accent and raw["accent"] == PROFILE_ACCENT)):
         raise ValueError("Scena: colore non supportato.")
     content = raw["content"]
     specs = TEMPLATES[template]["fields"]
@@ -225,14 +231,14 @@ def validate_scene(raw: Any, total_ms: int) -> dict:
             "duration_ms": duration, "accent": raw["accent"], "content": dict(content)}
 
 
-def validate_scenes(rows: Any, total_ms: int) -> None:
+def validate_scenes(rows: Any, total_ms: int, *, profile_accent: bool = False) -> None:
     if not isinstance(rows, (list, tuple)) or len(rows) > MAX_SCENES:
         raise ValueError(f"Scena: massimo {MAX_SCENES} scene per progetto.")
     seen: set[str] = set()
     previous_end = 0
     for scene in sorted(rows, key=lambda x: x["start_ms"] if isinstance(x, dict)
                         and type(x.get("start_ms")) is int else -1):
-        item = validate_scene(scene, total_ms)
+        item = validate_scene(scene, total_ms, profile_accent=profile_accent)
         if item["id"] in seen or item["start_ms"] < previous_end:
             raise ValueError("Scena: ID duplicato o intervalli visivi sovrapposti.")
         seen.add(item["id"])
@@ -271,25 +277,37 @@ def _label(start: int, end: int, text: str, x: int, y: int,
     return _event(layer, start, end, _safe(text), tags)
 
 
-def compose_scene_events(rows: list[dict], total_ms: int) -> str:
+def profile_accent_color(style: dict | None) -> str | None:
+    """Accent colour of an SP-04 (graphics_mapping 2) profile style, else None."""
+    return style.get("accent_color") if style and style.get("mapping") == 2 else None
+
+
+def compose_scene_events(rows: list[dict], total_ms: int, style: dict | None = None) -> str:
     """Full-frame scene cards; narration is untouched in the audio graph.
 
     Caller inserts these events into the existing ASS document; captions have
     higher layer (10) when a scene is present. Scene timestamps are OUTPUT ms.
+    ``style`` is the validated profile graphic style: only a graphics_mapping 2
+    style changes scene output (accent "profile", editorial-card radius, type
+    and entrance timing); None or v1 keeps the legacy output byte-identical.
     """
-    validate_scenes(rows, total_ms)
+    validate_scenes(rows, total_ms, profile_accent=True)
+    profile = profile_accent_color(style)
+    tokens = style if profile else None
     out: list[str] = []
     for scene in rows:
         a = scene["start_ms"]
         end = a + scene["duration_ms"]
         data = scene["content"]
-        accent = _COLORS[scene["accent"]]
+        own = scene["accent"] == PROFILE_ACCENT
+        accent = (profile or _COLORS["mint"]) if own else _COLORS[scene["accent"]]
         if scene["template"] == "dashboard_split":
-            out.append(compose_dashboard(scene, _rect, _label))
+            out.append(compose_dashboard(scene, _rect, _label, accent=profile if own else None))
             continue
         if scene["template"] in ("floating_insight", "permission_mock",
                                  "code_inspector", "metric_spotlight"):
-            out.append(compose_editorial_card(scene, _event, _safe))
+            out.append(compose_editorial_card(scene, _event, _safe, tokens=tokens,
+                                              accent=profile if own else None))
             continue
         out.append(_rect(a, end, 0, 0, 1080, 1920, _BACKGROUND))
         out.append(_rect(a + 150, end, 92, 135, 896, 7, accent))

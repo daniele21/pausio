@@ -58,5 +58,8 @@ a captioned key term and a card, and look at actual frames
   caption part of the style (last writer wins); re-apply the profile after
   regenerating captions.
 - Audio targets are hints: change loudness only with `audio.master.configure`
-  after listening. Easing, corner radius and spacing are stored for SP-04
-  recipes and are not rendered yet.
+  after listening. New applications store `graphics_mapping: 2` (SP-04): easing,
+  corner radius, spacing and the accent then render (rounded card panels,
+  eased fades, scene accent `profile`). Re-apply an older profile to get them;
+  `graphics_mapping: 1` keeps the SP-03 look. Recipes use the profile's safe
+  area, anchor and card size as defaults ([scene recipes](scene-recipes.md)).

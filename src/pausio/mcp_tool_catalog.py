@@ -107,10 +107,12 @@ MONTAGE_TOOLS = [
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
                   commands={"type":"array", "minItems":1, "maxItems":24, "items":
                             _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}), read_only=False),
-    _tool("pausio_validate_montage_edits", "Dry-run the exact stage/apply checks and candidate builder for 1–24 commands at the current revision under a proposal or AI Director grant. Never saves, stages, renders or uses undo/director budget (20/min). Returns ok, indexed errors (index, type, code, message), projected_duration_ms, changed output ranges, word intersections from caption word timing (text consent), missing assets (presence/size, not re-hashed), caption overlaps and write_blockers. Stale revisions are rejected; unknown facts are null or marked unknown.",
-          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
-                  commands={"type":"array", "minItems":1, "maxItems":24, "items":
-                            _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})})),
+    _tool("pausio_validate_montage_edits", "Dry-run the exact stage/apply checks and candidate builder for 1–24 commands at the current revision under a proposal or AI Director grant. Never saves, stages, renders or uses undo/director budget (20/min). Returns ok, indexed errors (index, type, code, message), projected_duration_ms, changed output ranges, word intersections from caption word timing (text consent), missing assets (presence/size, not re-hashed), caption overlaps and write_blockers. Stale revisions are rejected; unknown facts are null or marked unknown. Send exactly one of commands or recipe: a scene recipe (see pausio_get_scene_templates recipes) is expanded to existing typed commands, returned in recipe.commands with layers, geometry (text fit, safe area, caption clearance, face unknown) and issues; stage/apply those commands unchanged.",
+          {**_object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
+                     commands={"type":"array", "minItems":1, "maxItems":24, "items":
+                               _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})},
+                     recipe={"type":"object", "description":"Scene recipe request {recipe_version, layout, beat, start_ms, duration_ms, slots, motion?}"}),
+           "required": ["scope", "variant", "revision"]}),
     _tool("pausio_get_take_frame", "AI Director only: read one bounded real JPEG of an authorized take at SOURCE time, under initial frame consent. Shared source/preview rate and grant budgets.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, asset_id=_ASSET, at_ms=_TIME)),
     _tool("pausio_get_take_audio", "AI Director only: read 0.5–6 seconds of real mono WAV at SOURCE time from an authorized take, under initial audio consent. Shared source/preview rate and grant budgets.",
@@ -308,7 +310,9 @@ TOOLS: list[dict[str, Any]] = [
           "simulated permission UI, code inspector, metric takeover, classic "
           "full-screen cards and optional dashboard split. "
           "Return exact fields and defaults. Apply with scene.template.* "
-          "commands through pausio_apply_command."),
+          "commands through pausio_apply_command. Also lists bounded scene "
+          "recipes (layouts x editorial beats with typed slots) that "
+          "pausio_validate_montage_edits {recipe} expands to existing commands."),
     _tool("pausio_get_project",
           "Read the current Studio project: source SHA, revision, cuts, captions, "
           "video FX, graphic/image overlays, audio mix, approval and jobs. "
@@ -452,6 +456,11 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
                            "dashboard split via "
                            "scene.template.add/update/remove; consult "
                            "pausio_get_scene_templates for validated fields.",
+        "scene_recipes": "Read-only layout/beat recipes (speaker_only, speaker_corner_evidence, "
+                         "fullframe_evidence_then_speaker, intentional_split; hook, keyword, lower_third, "
+                         "takeaway, evidence, stat, comparison) listed by pausio_get_scene_templates and "
+                         "expanded by pausio_validate_montage_edits {recipe} into existing graphic/scene/image "
+                         "commands with a geometry report. No new command or renderer.",
         "audio": "Existing music/FX can be listed, duplicated at another output "
                  "time, mixed or muted. Small licensed/owned/generated audio "
                  "may be imported through bounded base64; large files use Studio UI.",

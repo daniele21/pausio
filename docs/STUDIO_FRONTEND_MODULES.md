@@ -65,3 +65,12 @@ There is **no npm installation, bundler or framework dependency**.
   previewed draft and revision). Ephemeral draft only; undo is the shared
   history. Loaded before `library.js`, which calls
   `styleUI.draw(project,busy,key)` once per draw.
+
+- `library_recipe_ui.js` + `library_recipe_ui.css`: collapsed **Ricette scena**
+  inside the *Scene grafiche* panel (SP-04). Layout/momento selects and typed
+  slot fields from `project.recipe_catalog`, **Anteprima (verifica)** via the
+  read-only `command-dry-run {recipe}` (commands, issues, fallbacks, geometry
+  facts), then **Applica ricetta** sends exactly `recipe.commands` through
+  `command-batch`, enabled only for the previewed request and revision.
+  Loaded after `library_style_ui.js`; `library.js` calls
+  `recipeUI.draw(project,compositionAssets,busy)` once per draw.

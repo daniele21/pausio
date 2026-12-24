@@ -18,12 +18,14 @@ function createLibraryStyleUI({element,button,post,scope,command,report}){
     'caption.outline_size':'Spessore contorno','caption.background':'Riquadro','caption.background_color':'Colore riquadro',
     'caption.behavior':'Animazione sottotitoli','caption.preset':'Preset sottotitoli','caption.y_pct':'Posizione verticale',
     'caption.x_pct':'Posizione orizzontale','graphic.font_family':'Font schede','graphic.font_weight':'Peso schede',
-    'graphic.panel_color':'Sfondo schede','graphic.motion_ms':'Durata dissolvenza schede'};
+    'graphic.panel_color':'Sfondo schede','graphic.motion_ms':'Durata dissolvenza schede',
+    'graphic.mapping':'Resa grafica (versione)','graphic.easing':'Andamento animazione','graphic.corner_radius_px':'Raggio angoli schede',
+    'graphic.spacing_px':'Spaziatura schede','graphic.accent_color':'Accento delle scene','graphic.text_color':'Testo delle schede'};
   const FALLBACK={no_captions_tokens_stored:'Nessun sottotitolo: lo stile viene salvato e si applica quando li generi (poi riapplica lo stile).',
     untimed_cues_render_static:'Alcune frasi non hanno tempi parola verificati: restano statiche, con il solo colore delle parole chiave.',
     no_graphics_defaults_for_new_cards:'Nessuna scheda grafica: font e colori valgono per le schede che aggiungerai.'};
   const VALUES={static:'statica',kinetic:'animata',word_focus:'parola per parola',custom:'personalizzato',
-    social:'social',minimal:'minimale',boxed:'riquadro'};
+    social:'social',minimal:'minimale',boxed:'riquadro',linear:'lineare',ease_out:'decelerata',ease_in_out:'morbida'};
   let project=null, catalog=null, chosen='', previewed=null, busyNow=true, context='';
 
   const status=element('p','library-style-status');status.id='style-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
