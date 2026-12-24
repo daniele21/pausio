@@ -353,5 +353,28 @@ class LiveLoopbackMCPTests(unittest.TestCase):
                 workspace.close()
 
 
+class DirectorProductionContract(unittest.TestCase):
+    def test_planning_and_edit_discovery(self):
+        from pausio.mcp_tool_catalog import capabilities_report
+        from pausio.montage_access import MONTAGE_OPERATIONS, MONTAGE_EDIT_TYPES, MAX_BATCH_EDITS
+        schemas = {t["name"]: t["inputSchema"] for t in TOOLS}
+        self.assertEqual(len(schemas), len(TOOLS))
+        report = capabilities_report()["multi_take"]
+        self.assertSetEqual(set(report["tools"]), set(MONTAGE_OPERATIONS))
+        self.assertSetEqual(set(report["commands"]), set(MONTAGE_EDIT_TYPES))
+        self.assertNotIn("timeline.approve", report["commands"])
+        for action in ("stage", "apply"):
+            batch = schemas[f"pausio_{action}_montage_edits"]
+            self.assertTrue({"scope", "variant", "revision", "commands"} <= set(batch["required"]))
+            commands = batch["properties"]["commands"]
+            self.assertEqual(commands["maxItems"], MAX_BATCH_EDITS)
+            types = commands["items"]["properties"]["type"]["enum"]
+            self.assertSetEqual(set(types), set(MONTAGE_EDIT_TYPES))
+        vad = schemas["pausio_analyze_montage_pauses"]
+        self.assertNotIn("clip_id", vad["required"])
+        self.assertTrue({"clip_id", "assets", "engine", "level", "preset"} <= vad["properties"].keys())
+        self.assertIn("compare", vad["properties"]["preset"]["enum"])
+
+
 if __name__ == "__main__":
     unittest.main()
