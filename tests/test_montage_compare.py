@@ -13,7 +13,7 @@ from urllib.parse import urlencode, quote
 
 from pausio import montage_compare as mc
 from pausio.media_library import LibraryError
-from pausio.project_commands import ProjectTape, MULTI_SOURCE_MEDIA
+from pausio.project_commands import ProjectTape, MULTI_SOURCE_MEDIA, multi_output_clips
 
 SECRET = "Parola segreta privata"
 A = {"sha256": "a"*64, "filename": "a.mp4", "duration_ms": 10000, "has_audio": True}
@@ -103,6 +103,44 @@ def cue(ident, start, end, text=SECRET, words=None):
     if words:
         row["words"] = words
     return row
+
+
+class DefectRegressions(unittest.TestCase):
+    """Cases reproduced over MCP on cb254bc (synthetic session, no real footage)."""
+
+    def test_word_coverage_is_checked_at_the_cut_not_per_source(self):
+        from pausio.montage_batch import word_intersections
+        words = [{"text": "Prima", "start_ms": 100, "end_ms": 600}, {"text": "Seconda", "start_ms": 800, "end_ms": 1700}]
+        p = tape(clip(A, "1", 0, 1900))
+        p = p.append("caption.sources.set", {"style": "social", "sources": [{"sha256": A["sha256"], "cues": [
+            {"id": "c"*32, "start_ms": 100, "end_ms": 600, "text": "Prima", "words": words[:1]},
+            {"id": "d"*32, "start_ms": 800, "end_ms": 1700, "text": "Seconda", "words": words[1:]}]}]})
+        trimmed = lambda base: base.append("clip.trim", {"clip_id": "1"*32, "start_ms": 0, "end_ms": 1200})
+        aligned = word_intersections(p, trimmed(p), text=True)
+        self.assertEqual((aligned["status"], [h["word"] for h in aligned["intersections"]]), ("checked", ["Seconda"]))
+        corrected = p.append("caption.correct", {"caption_id": "d"*32, "text": "Seconda corretta"})
+        result = word_intersections(corrected, trimmed(corrected), text=True)
+        self.assertEqual({k: result[k] for k in ("status", "new_boundaries", "boundaries_without_word_timing", "intersections")},
+                         {"status": "partial", "new_boundaries": 1, "boundaries_without_word_timing": 1, "intersections": []})
+        # A cut inside a cue that still has word timing stays fully checked.
+        inside_first = corrected.append("clip.trim", {"clip_id": "1"*32, "start_ms": 0, "end_ms": 400})
+        first = word_intersections(corrected, inside_first, text=True)
+        self.assertEqual((first["status"], [h["word"] for h in first["intersections"]]), ("checked", ["Prima"]))
+        # A cut in the silence between cues is checked (no speech there).
+        gap = corrected.append("clip.trim", {"clip_id": "1"*32, "start_ms": 0, "end_ms": 700})
+        self.assertEqual(word_intersections(corrected, gap, text=True)["status"], "checked")
+
+    def test_duplicate_joins_are_counted_with_multiplicity(self):
+        def rows(*sources):
+            return tape(*[clip(src, str(i + 1), 0, 1000) for i, src in enumerate(sources)])
+        base, cand = rows(A, B, A), rows(A, B, A, B)
+        b, c = multi_output_clips(base), multi_output_clips(cand)
+        self.assertEqual(mc._join_delta(mc._joins(b), mc._joins(c)), ([3000], []))
+        self.assertEqual(mc._join_delta(mc._joins(c), mc._joins(b)), ([], [3000]))
+        # Extra duplicates are reported at their own times; unchanged ones pair by time.
+        longer = rows(A, B, A, B, A)
+        self.assertEqual(mc._join_delta(mc._joins(b), mc._joins(multi_output_clips(longer))), ([3000, 4000], []))
+        self.assertEqual(mc._join_delta(mc._joins(b), mc._joins(b)), ([], []))
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
