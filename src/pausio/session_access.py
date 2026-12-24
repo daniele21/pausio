@@ -1,4 +1,4 @@
-"""One temporary Studio grant. Call under SessionStudio.lock."""
+"""One volatile, scoped Studio grant. Call under SessionStudio.lock."""
 from collections import deque
 import time
 import uuid
@@ -12,6 +12,7 @@ from .montage_access import MontageAccess, MONTAGE_OPERATIONS
 class SessionAccess:
     def __init__(self):
         self.scope = None
+        self.until = None
         self.reads = deque()
         self.starts = deque()
         self.stages = deque()
@@ -20,7 +21,7 @@ class SessionAccess:
 
     def grant(self, studio, body):
         extended = isinstance(body, dict) and ("variant" in body or "edit" in body)
-        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit", *(k for k in ("composition", "asset_upload", "director") if k in body)) if extended else
+        studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit", *(k for k in ("composition", "asset_upload", "director", "director_until_revoked") if k in body)) if extended else
                      ("session", "assets", "text", "prepare"))
         if extended and (type(body["edit"]) is not bool or not body["edit"]):
             raise LibraryError("Consenso di montaggio non valido.")
@@ -32,6 +33,11 @@ class SessionAccess:
             if (not extended or not body["text"] or not body["prepare"] or not isinstance(director, dict)
                     or set(director) != {"frames", "audio"} or any(type(v) is not bool for v in director.values())):
                 raise LibraryError("Consenso AI Director non valido.")
+        # Only the explicit, same-origin Studio grant may select a process-bound
+        # Director lifetime. No MCP operation can set or renew this preference.
+        until_revoked = body.get("director_until_revoked", False)
+        if "director_until_revoked" in body and (director is None or type(until_revoked) is not bool):
+            raise LibraryError("Durata AI Director non valida.")
         composition = body.get("composition", False)
         if type(composition) is not bool or (composition and not extended):
             raise LibraryError("Consenso asset non valido.")
@@ -62,7 +68,7 @@ class SessionAccess:
         self.text = body["text"]
         self.prepare = body["prepare"]
         self.scope = uuid.uuid4().hex
-        self.until = time.monotonic() + (3600 if director is not None else 900)
+        self.until = None if until_revoked else time.monotonic() + (3600 if director is not None else 900)
         self.reads.clear()
         self.starts.clear()
         self.stages.clear()
@@ -76,13 +82,13 @@ class SessionAccess:
 
     def summary(self):
         now = time.monotonic()
-        if not self.scope or now >= self.until:
+        if not self.scope or (self.until is not None and now >= self.until):
             return self.revoke()
         return {"active": True, "session": self.session, "count": len(self.assets),
-                "text": self.text, "prepare": self.prepare, "seconds": int(self.until-now),
+                "text": self.text, "prepare": self.prepare, "seconds": None if self.until is None else int(self.until-now),
                 **({"edit": True, "variant": self.variant, "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {}),
                 **({"director": dict(self.director), "director_batches": self.director_batches,
-                    "director_reads": dict(self.director_reads)} if self.director is not None else {})}
+                    "director_reads": dict(self.director_reads), "until_revoked": self.until is None} if self.director is not None else {})}
 
     @staticmethod
     def limit(queue, count):
