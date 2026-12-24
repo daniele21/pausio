@@ -268,7 +268,7 @@ class MontageAccess:
         if op == "pausio_import_montage_asset":
             studio._keys(args, ("scope", "variant", "revision", "role", "filename", "origin", "data_base64"))
             if not access.asset_upload:
-                raise LibraryError("Consenti separatamente l'importazione AI di nuovi asset in Studio.")
+                raise LibraryError("In Studio, nella scheda Monta con AI, seleziona Consenti import di nuovi asset AI e premi Rinnova accesso (oppure Avvia AI Director). Verifica Import AI autorizzato.")
             role = args["role"]
             if not isinstance(role, str) or role not in {"music", "riser", "sfx", "image", "video"}:
                 raise LibraryError("Ruolo asset non valido.")

@@ -194,7 +194,9 @@
     if(!directorReady())status='Studio non aggiornato: chiudi il processo Pausio Studio nel Terminale, riavvialo e ricarica questa pagina.';
     else if(a?.active)status=activeHere?
       ((a.director?'AI Director':a.edit?'Solo proposte':'Solo analisi')+' attivo'+(a.variant?' · '+a.variant:'')+' · '+remaining+(a.director?' · '+a.director_batches+' batch':'')+
-       (a.director?' · '+(a.director.frames?'fotogrammi':'senza fotogrammi')+' · '+(a.director.audio?'audio':'senza audio'):'')):
+       (a.director?' · '+(a.director.frames?'fotogrammi':'senza fotogrammi')+' · '+(a.director.audio?'audio':'senza audio'):''))+
+       (directorHere?' · '+(a.asset_upload?'Import AI autorizzato':'Import AI non autorizzato')+
+        (p.asset_upload!==!!a.asset_upload?' · Premi Rinnova accesso per applicare la modifica':''):''):
       'Accesso attivo per '+a.session+'. Un nuovo avvio lo sostituisce.';
     else if(assets.length>32)status='Più di 32 video: usa la selezione avanzata per l’analisi.';
     else if(!assets.length)status='Importa i video per iniziare.';

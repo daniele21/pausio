@@ -196,6 +196,8 @@
 
 /* The director is the common workflow, not another inspector panel. */
 .library-assistant-actions label { font-size:13px; font-weight:600; }
+.library-assistant-actions .library-director-upload { flex-wrap:nowrap; align-items:flex-start; max-width:32ch; }
+.library-director-upload input { flex:0 0 auto; height:auto; min-height:0; margin-top:3px; }
 .library-assistant-actions select { width:100%; min-width:0; }
 .library-assistant-settings { grid-column:1/-1; margin:0; }
 .library-director-permissions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:6px 16px; }

@@ -122,7 +122,7 @@ MONTAGE_TOOLS = [
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, asset_id=_ASSET, at_ms=_TIME)),
     _tool("pausio_get_take_audio", "AI Director only: read 0.5–6 seconds of real mono WAV at SOURCE time from an authorized take, under initial audio consent. Shared source/preview rate and grant budgets.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, asset_id=_ASSET, start_ms=_TIME, duration_ms={"type":"integer","minimum":500,"maximum":6000})),
-    _tool("pausio_import_montage_asset", "Import up to 512 KiB of generated or licensed image/audio/short video bytes into the authorized local session catalog. Separate upload consent; no paths or URLs, no timeline placement. Stage placement for human review.",
+    _tool("pausio_import_montage_asset", "Import up to 512 KiB of generated or licensed image/audio/short video bytes into the authorized local session catalog. Requires the creator's explicit Consenti import di nuovi asset AI choice in Monta con AI, confirmed by starting or renewing access in Studio. Check asset_upload=true in list_sessions/get_montage. No paths, URLs or timeline placement. Use typed direct placement under AI Director or stage placement in proposal mode.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
                   role={"type":"string","enum":["music","riser","sfx","image","video"]},
                   filename={"type":"string","maxLength":160,"minLength":1},
