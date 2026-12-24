@@ -104,6 +104,20 @@ adding a separate tool for each effect.
    fixes. Studio links each issue to its timeline location. Reuse preview jobs
    for expensive measures. A stale render or absent listening check stays
    unknown. Never return private text without grant or auto-approve.
+   *Status (feat/mcp-montage-readiness): server + Studio backend implemented,
+   Studio UI pending.* `pausio_get_montage_readiness` (44th tool) and
+   `POST /api/library/montage-readiness` share `montage_readiness.collect` and
+   return identical JSON (tested over real HTTP). It reads only, binds to the
+   revision, is limited to 12/min, and never returns text. Its timeline checks
+   cover empty timeline, missing/changed sources and composition assets, short
+   clips, captions cut at joins, short/long/fast cues, flicker gaps, font
+   outside the trial size, and muted/absent audio. Integrated LUFS and true
+   peak come only from the measured sidecar of a preview of the exact current
+   tape. A stale or absent render, black frames (not detected by the renderer)
+   and listening stay `unknown`. Not done: the Studio panel linking issues to
+   the timeline (the endpoint exists, the UI gap is recorded in
+   UI_MCP_PARITY.md), black-frame detection, and a real-client tools/list
+   check after refresh. Contract: UI_MCP_PARITY.md § Publication readiness.
 4. **D4 · Compare drafts.** Design scoped snapshots and comparison only after
    D1–D3. Bind baseline and candidate to immutable revisions within authorized
    scope. Compare duration, join risk, captions, loudness and matched frames.

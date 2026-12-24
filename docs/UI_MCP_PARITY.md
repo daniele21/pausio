@@ -29,6 +29,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Bounded composition import | Local file picker | `pausio_import_montage_asset` | Same catalog validator; separate scoped upload consent; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
 | Discover command payloads (D1) | Not yet: Studio advanced controls still hard-code their forms (deferred gap) | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
+| Publication readiness (D3) | **Backend only:** `POST /api/library/montage-readiness {session,variant,revision}` (no UI panel yet — gap) | `pausio_get_montage_readiness({scope,variant,revision})` | `montage_readiness.collect`; identical JSON in both clients (tested). Read-only, revision-bound, 12/min on MCP, never returns text, renders, approves or applies |
 | Semantic auto-editing and dynamic face tracking | Not implemented | Not implemented | External AI is the semantic director; do not advertise dynamic tracking |
 
 The original v10 Studio at / retains legacy MCP operations documented in
@@ -276,3 +277,62 @@ draft edit tools if editorial evidence supports a change; never automatically
 translate a low score to a word trim. If a candidate touches a caption
 clock, the review report abstains rather than silently dropping a caption.
 No new consent, raw score trace, text, media or project schema.
+
+## Publication readiness (D3)
+
+`pausio_get_montage_readiness({scope,variant,revision})` and the Studio
+endpoint `POST /api/library/montage-readiness {session,variant,revision}` call
+the same `montage_readiness.collect` service and return identical JSON. MCP
+uses the same grant checks as `pausio_get_montage` (edit grant, exact variant,
+every timeline/caption take authorized) plus the exact revision, and is limited
+to 12 calls/min per grant on top of the shared 60 reads/min. Stale revisions
+fail closed. The call never mutates the project, never clears a pending
+proposal, never starts a render and never returns caption, transcript, graphic
+or scene text (only random caption/clip IDs and numeric measures), with or
+without text consent.
+
+Response: `revision`, `timebase:"edited_output"`, `duration_ms`, `approved`,
+`render {kind, status: current|stale|absent, revision (null unless current),
+stale, job}`, `targets {integrated_lufs, true_peak_dbtp, tolerance_lu, source:
+project_master|plan_default}`, `measurements {measured_on, integrated_lufs,
+true_peak_dbtp, loudness_range_lu, master_target_status, black_frames:null,
+listening:null}`, `summary {error, warning, unknown, info, status:
+blocked|needs_review, publication_ready_claimed:false}`, `issues[]` (max 120,
+`issues_omitted`), `text_included:false`, `auto_applied:false`.
+
+Each issue: `code`, `severity` (error/warning/unknown/info), `output_range
+{start_ms,end_ms}` half-open in edited-output ms or null, `measured` (real
+value and threshold, or null), `evidence` (timeline, library_metadata,
+preview_report, stale_render, not_available, report_unavailable,
+not_measured), `suggestion` text, `candidate_command {type,target}` or null
+(a hint to stage/apply yourself; never auto-applied) and optional
+`suggested_tool`.
+
+Codes. Errors: `timeline_empty`, `source_missing`, `source_file_missing`
+(stored original absent or size changed; hash is not recomputed — render
+re-verifies), `source_metadata_mismatch`, `composition_asset_mismatch`.
+Warnings: `clip_very_short` (<600 ms), `audio_absent`, `voice_muted`,
+`caption_cut_at_join`, `caption_too_short` (<700 ms), `caption_too_long`
+(>46 chars, Pausio's own cue grouping limit), `caption_reading_speed_high`
+(>20 chars/s), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
+Unknown: `render_absent`, `render_stale`, `loudness_unmeasured`,
+`black_frames_not_measured` (always — the renderer runs no black detection),
+`listening_not_performed` (always). Info: `caption_flicker_gap` (<120 ms),
+`caption_font_outside_trial` (outside 60–72 px at 1080×1920),
+`captions_absent`, `caption_source_orphaned`, `final_approval_pending`.
+
+Loudness/true peak come only from the measured EBU R128 sidecar
+(`audio_master.measure_render`, decoded AAC) of a preview/review render of the
+exact current tape; renders are content-addressed by tape digest, so an older
+render is reported `stale` with revision null and never reused. Targets default
+to the plan's −14 LUFS / −1 dBTP (named constants in `montage_readiness.py`);
+when mastering is enabled the project's configured target and ceiling apply.
+
+Not implemented as codes because the v11 reducer already rejects them on every
+replay: zero-length or <100 ms clips, overlapping captions within a source,
+and image/video/audio overlays or scenes past the output end. Output caption
+overlaps across clips are impossible by construction.
+
+**Gap:** Studio has the endpoint but no readiness panel yet; linking each
+issue to the timeline (seek to `output_range.start_ms`) is a follow-up UI
+ticket in a focused `studio_static` module with Playwright coverage.

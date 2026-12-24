@@ -347,7 +347,11 @@ class CapabilityDiscovery(unittest.TestCase):
         for flag in report["feature_flags"].values():
             self.assertEqual(set(flag), {"available", "requires"})
         self.assertIn("studio_grant.text", report["feature_flags"]["caption_edits"]["requires"])
-        self.assertFalse(report["feature_flags"]["dry_run_validation"]["available"])
+        # Tool-backed flags must agree with the declared catalog.
+        names = set(report["tool_names"])
+        for flag, tool in (("dry_run_validation", "pausio_validate_montage_edits"),
+                           ("publication_readiness", "pausio_get_montage_readiness")):
+            self.assertEqual(report["feature_flags"][flag]["available"], tool in names, flag)
         self.assertFalse(report["feature_flags"]["final_approval_export"]["available"])
         for forbidden in ("/Users/", "granted\"", "session_id", "transcript\":"):
             self.assertNotIn(forbidden, raw)

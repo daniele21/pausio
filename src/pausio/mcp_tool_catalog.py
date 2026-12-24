@@ -131,6 +131,8 @@ MONTAGE_TOOLS = [
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, start_ms=_TIME, duration_ms={"type":"integer","minimum":500,"maximum":6000})),
     _tool("pausio_get_montage_job", "Read only the scoped montage job status and pause/face proposal if current.",
           _object(scope=_SCOPE, variant=_VARIANT)),
+    _tool("pausio_get_montage_readiness", "Read-only, revision-bound publication readiness of the authorized variant. Returns current revision, preview render status (current/stale/absent), issues with code, severity (error/warning/unknown/info), edited-output [start_ms,end_ms), measured value, evidence and suggested fix with an optional candidate command type to stage yourself. Loudness/true peak only from a current preview report, otherwise unknown; black frames and listening are never measured. Never returns caption text, never renders, approves or applies. 12/min.",
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME)),
 ]
 
 
@@ -380,7 +382,7 @@ FEATURE_FLAGS = {
     "preview_observation": {"available": True, "requires": ["ai_director_grant|revision_consent", "modality.frames|audio"]},
     "command_descriptors": {"available": True, "requires": []},
     "dry_run_validation": {"available": False, "requires": []},
-    "publication_readiness": {"available": False, "requires": []},
+    "publication_readiness": {"available": True, "requires": ["studio_grant"]},
     "final_approval_export": {"available": False, "requires": ["human_in_studio"]},
 }
 

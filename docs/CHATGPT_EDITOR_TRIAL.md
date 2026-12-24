@@ -178,7 +178,18 @@ applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.
 
 ## AI Director (v11, single initial authorization)
 
-In the main Monta con AI card select a draft or leave Nuovo montaggio selected, review the disclosed permission summary (customize only if needed), then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Refresh the actual connector after installing a version with the 43-tool catalog.
+In the main Monta con AI card select a draft or leave Nuovo montaggio selected, review the disclosed permission summary (customize only if needed), then click **Avvia AI Director**. The client should discover actual tools, read current scope/revision, analyze sources, present a creative direction and directly apply bounded batches with `pausio_apply_montage_edits`. Use `pausio_get_take_frame` / `pausio_get_take_audio` for direct source samples and the existing job/preview tools for iterative render review. No further manual yes/no per edit or preview during the grant. Final review and export remain in Studio. See [AI_DIRECTOR.md](AI_DIRECTOR.md). Refresh the actual connector after installing a version with the 44-tool catalog.
+
+## Check publication readiness
+
+Before asking the creator to approve, call
+`pausio_get_montage_readiness({scope,variant,revision})` on the current
+revision. Fix `error` issues first, review `warning` ranges, and treat every
+`unknown` as not verified: run `pausio_prepare_montage_preview` when the render
+is absent or stale, then read readiness again for measured loudness and true
+peak. Black frames and listening are never measured by Pausio; inspect frames
+and listen (with granted modalities) or hand those checks to the creator.
+`candidate_command` is only a hint; stage or apply your own validated batch.
 
 ## Discover command payloads first
 
