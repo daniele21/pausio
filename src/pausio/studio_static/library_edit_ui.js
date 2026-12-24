@@ -163,10 +163,25 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
         const value=field('Testo','text',cue.text);value.maxLength=300;
         const start=field('Inizio sorgente (s)','number',seconds(cue.start_ms)),end=field('Fine sorgente (s)','number',seconds(cue.end_ms));
         for(const f of [start,end]){f.min='0';f.max=seconds(take.metadata.duration_ms);f.step='0.001';f.required=true;}
-        const actions=element('div','library-inline');actions.append(button('Salva testo',()=>{if(value.value.trim())command('caption.correct',{caption_id:cue.id,text:value.value});},busy),button('Salva timing',()=>{if(start.checkValidity()&&end.checkValidity())command('caption.retime',{caption_id:cue.id,start_ms:Math.round(Number(start.value)*1000),end_ms:Math.round(Number(end.value)*1000)});else report('Timing non valido.',true);},busy),button('Vai al punto',()=>play(take.asset_id,cue.start_ms),busy));row.append(actions);group.append(row);
+        const actions=element('div','library-inline');actions.append(button('Salva testo',()=>{if(value.value.trim())command('caption.correct',{caption_id:cue.id,text:value.value,keep_word_timing:true});},busy),button('Salva timing',()=>{if(start.checkValidity()&&end.checkValidity())command('caption.retime',{caption_id:cue.id,start_ms:Math.round(Number(start.value)*1000),end_ms:Math.round(Number(end.value)*1000)});else report('Timing non valido.',true);},busy),button('Vai al punto',()=>play(take.asset_id,cue.start_ms),busy));row.append(actions);row.append(keyTerms(cue));group.append(row);
       }
       cues.append(group);
     }
+  }
+  // Key-term emphasis: one toggle per whitespace word of the source cue text,
+  // sent as the typed caption.emphasis.set command (server validates bounds).
+  const MAX_KEY_TERMS=4;
+  function keyTerms(cue){
+    const chosen=new Set(cue.emphasis||[]), box=element('div','library-caption-keys');
+    box.setAttribute('role','group');box.setAttribute('aria-label','Parole chiave');
+    box.append(element('span','muted',cue.words?.length?'Parole chiave · tempi parola verificati':'Parole chiave · senza tempi parola (solo colore)'));
+    cue.text.split(/\s+/).filter(Boolean).forEach((word,i)=>{
+      const on=chosen.has(i);
+      const b=button(word,()=>{const next=new Set(chosen);if(on)next.delete(i);else next.add(i);command('caption.emphasis.set',{caption_id:cue.id,word_indexes:[...next].sort((x,y)=>x-y)});},busy||(!on&&chosen.size>=MAX_KEY_TERMS));
+      b.classList.add('library-caption-key');b.setAttribute('aria-pressed',String(on));
+      b.title=on?'Rimuovi enfasi':'Evidenzia come parola chiave';box.append(b);
+    });
+    return box;
   }
   const motionFields=['clip','kind','start','end','from','to','x','y'];
   const m=id=>$('montage-motion-'+id);

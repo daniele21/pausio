@@ -14,6 +14,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Timeline/add/replace/trim/reorder/split/remove | Timeline, proposal import, pause review | `pausio_get_montage`, `pausio_stage_montage_edits` | SessionStudio.edit_tape → ProjectTape v11 |
 | AI Natural pause analysis | Analyze pause button | `pausio_analyze_montage_pauses`, `pausio_get_montage_job` | Same revision-bound audio-QC job and clip.split proposal; quiet interval, not semantic speech detection |
 | Caption generation, correction, timing, style | Caption panel | `pausio_stage_montage_edits` | Source SHA cues, cached transcript selection; text permission |
+| Caption key-term emphasis (#64) | Caption panel → **Parole chiave** toggles per word (`aria-pressed`), plus timing status ("tempi parola verificati" / "senza tempi parola") | `caption.emphasis.set` via validate/stage/apply (text consent) | Same v11 reducer, `remap_captions` and ASS renderer; see contract below |
 | Manual video FX / dips | FX panel | `pausio_stage_montage_edits` | Shared source-time transform/transition validators |
 | Suggested motion | Naturale / Educativo / Dinamico | `pausio_suggest_montage_visual_fx` then stage | Same deterministic cut/caption-boundary engine; no semantic/face/energy claims |
 | Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eight existing templates; same libass/FFmpeg output-time composition |
@@ -39,6 +40,55 @@ The original v10 Studio at / retains legacy MCP operations documented in
 differ; do not conflate `pausio_get_project` / `pausio_apply_command` with
 the scoped v11 tools. This is **not complete v10 → v11 feature parity**: remaining gaps below.
 
+## Caption timing and key-term emphasis (#64)
+
+Contract (v11 multi-take; single-source v10 projects get the correction rule
+only):
+
+- **Word timing is only ever verified ASR timing.** For replay compatibility
+  the legacy payload `caption.correct {caption_id, text}` still drops the
+  cue's word timing; Studio sends `keep_word_timing: true` (strict boolean,
+  documented in the D1 descriptor) and agents should too. With the flag,
+  `caption.correct` aligns
+  old/new whitespace tokens with a deterministic `difflib.SequenceMatcher` on
+  case/punctuation-normalized tokens. A new token keeps the exact clock of its
+  old token in `equal` blocks and equal-length `replace` blocks (spelling fix,
+  same-count rewrite); attached punctuation words (`Kubernetes` + `,`) form one
+  token whose clock is the union of their verified clocks. Deleted tokens just
+  disappear. Any inserted token or unequal replace leaves the **whole cue
+  untimed** (no partial `words`), so `word_intersections` counts cuts inside it
+  in `boundaries_without_word_timing` and the renderer animates nothing there.
+  `caption.retime` drops the cue's words (display window moved, speech did
+  not) and keeps emphasis. Emphasis re-maps through corrections in both
+  modes. Rule recorded in DECISIONS.md.
+- **`caption.emphasis.set`** payload `{caption_id, word_indexes}`:
+  `word_indexes` = 0–4 distinct integers, each a 0-based index into the
+  whitespace-split cue text; it replaces the cue's key-term set, `[]` clears
+  it. Stored canonically as sorted `emphasis` on the source cue (absent when
+  empty; also accepted in `caption.sources.set` cues). Clock `none`; consent
+  `text` like every caption command; resets approval; undo/redo/re-import via
+  the same tape. Emphasis is re-mapped through corrections (dropped for
+  removed/unmapped tokens) and through cuts (follows kept verified words; an
+  untimed cue keeps its text and emphasis on every kept fragment).
+- **Rendering** (same ASS for preview/export, fixed allowlisted tags, tokens
+  escaped): emphasized tokens use the key colour `#4DE3FF` (fallback `#FFCD65`
+  when the custom text colour equals it) in every preset — static, no timing
+  needed. `word_focus` keeps the emphasis colours on its verified-word
+  overlays (active emphasized word = focus colour + key outline). `kinetic`
+  adds a layer-1 pulse (key-coloured `\3c` glow, `\blur2`) only while an
+  emphasized token's verified clock runs, clipped to after the phrase entrance
+  and before the fade. Malformed words (overlapping, negative, outside the cue,
+  not rebuilding the text) or emphasis indexes render as plain text.
+- **Readability guard:** validation caps 4 per cue; readiness warns
+  `caption_emphasis_dense` above 2 per output cue or when every word of a 2+
+  word cue is emphasized (candidate command `caption.emphasis.set`).
+- Tests: `tests/test_caption_emphasis.py` (synthetic fixtures, exact ASS, FFmpeg
+  libass colour burn), `tests/browser/test_caption_emphasis_playwright.py`
+  (toggle, undo/redo, correction, 1440/390/320 px). Gaps: no human A56 phone QA
+  yet; emoji glyphs depend on the local libass font fallback; per-word style
+  choices beyond one "key" style are not implemented; the legacy single-take
+  Studio (`app.js`) has no emphasis control.
+
 ## Command discovery (D1, server-side)
 
 `pausio_get_capabilities` (no arguments) returns `protocol_version`
@@ -46,10 +96,10 @@ the scoped v11 tools. This is **not complete v10 → v11 feature parity**: remai
 tools; compare with the client's cached tools/list to detect a stale
 connector), `tool_count`, scoped `feature_flags`, `tool_argument_branches`
 and `multi_take.command_discovery` (batch limits, clock definitions,
-precondition/consent glossary and a compact index of the 40 v11 edit types).
+precondition/consent glossary and a compact index of the 41 v11 edit types).
 Full descriptors are paged: pass exactly one of
 `command_types` (1–8 distinct allowlisted types) or `cursor` (`"0"`, then
-`next_cursor`; 8 per page, 5 pages). Each descriptor gives the JSON-Schema
+`next_cursor`; 8 per page, 6 pages). Each descriptor gives the JSON-Schema
 payload (`additionalProperties:false`, required/optional fields, integer
 bounds, `x-unit`, `x-clock` = source | output | asset | none), `requires`
 (preconditions), `consent` (server-enforced grant requirements such as
@@ -128,7 +178,7 @@ In the primary **Monta con AI** panel select an unapproved variant (or leave **N
 - Direct draft apply: `pausio_apply_montage_edits({scope,variant,revision,commands})`; same 1–24 command validation and reducer as stage, max 60 batches/grant. Illegal commands, stale revisions and unauthorized assets fail atomically.
 - Source observation: `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`, `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`; source time and verified hash, real bounded JPEG/WAV. Source and preview share rate limits and grant totals.
 - Preview observation: existing montage frame/audio tools reuse the selected Director modality permissions across draft revisions, not a stale artifact.
-- Dry run: `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`. Coverage is judged at each cut: a boundary on a take without word timing, or inside a cue whose word timing was dropped by `caption.correct`/`caption.retime`, counts in `boundaries_without_word_timing` and makes the status `partial`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
+- Dry run: `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`. Coverage is judged at each cut: a boundary on a take without word timing, or inside a cue whose word timing was dropped by `caption.correct` (legacy payload, or insert/merge/split of words with `keep_word_timing`)/`caption.retime`, counts in `boundaries_without_word_timing` and makes the status `partial`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
 - Proposal-only mode below remains supported, without any implicit upgrade.
 
 ## Multi-take proposal-only workflow and exact contract
@@ -359,7 +409,8 @@ re-verifies), `source_metadata_mismatch`, `composition_asset_mismatch`.
 Warnings: `clip_very_short` (<600 ms), `audio_absent`, `voice_muted`,
 `caption_cut_at_join`, `caption_too_short` (<700 ms), `caption_too_long`
 (>46 chars, Pausio's own cue grouping limit), `caption_reading_speed_high`
-(>20 chars/s), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
+(>20 chars/s), `caption_emphasis_dense` (more than 2 emphasized words in an
+output cue, or every word of a cue of 2+ words; counts only), `loudness_off_target` (±1 LU), `true_peak_over_ceiling`.
 Unknown: `render_absent`, `render_stale`, `loudness_unmeasured`,
 `black_frames_not_measured` (always — the renderer runs no black detection),
 `listening_not_performed` (always). Info: `caption_flicker_gap` (<120 ms),

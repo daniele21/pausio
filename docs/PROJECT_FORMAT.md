@@ -178,7 +178,7 @@ The deterministic ASS composer maps source times through KEEP cuts and applies f
 
 ## Verified word-focus captions — portable v6
 
-`caption.set` may include `words` per cue, each with exact original-source `text`, `start_ms`, `end_ms` from a real word-aligned ASR segment. There are 1–12 ordered, non-overlapping, in-bounds word intervals per cue; the normalized joined words must equal the reviewed cue text. The `word_focus` preset displays the full cue normally and highlights the exact verified word only during its original interval. Cut remapping discards clipped/missing words rather than showing text from a removed pause. When a creator corrects text or retimes a cue, its word alignment is explicitly invalidated (no invented timestamps); selecting `word_focus` then falls back to plain phrase display for that cue. V1–V5 projects are readable; export writes v6.
+`caption.set` may include `words` per cue, each with exact original-source `text`, `start_ms`, `end_ms` from a real word-aligned ASR segment. There are 1–12 ordered, non-overlapping, in-bounds word intervals per cue; the normalized joined words must equal the reviewed cue text. The `word_focus` preset displays the full cue normally and highlights the exact verified word only during its original interval. Cut remapping discards clipped/missing words rather than showing text from a removed pause. When a creator retimes a cue, or corrects it with the legacy `caption.correct {caption_id, text}` payload, its word alignment is explicitly invalidated (no invented timestamps); selecting `word_focus` then falls back to plain phrase display for that cue. With the optional `keep_word_timing: true` (sent by Studio), a correction whose tokens all map 1:1 (same word, spelling fix, deletion) keeps the verified clocks of those words; inserts/merges/splits still invalidate the cue. V1–V5 projects are readable; export writes v6.
 
 ## Local image PIP/B-roll — portable v7
 
@@ -274,8 +274,19 @@ reject unfamiliar commands rather than silently dropping edits.
   A cue is shared by repeated uses of the same original; per-occurrence
   output mapping intersects each KEEP independently. New trims/moves
   do not need a new transcription. Generate again (with confirmation)
-  to include previously unused portions/takes. Correcting/retiming a
-  cue drops its word alignment, as in v10.
+  to include previously unused portions/takes. Retiming a cue drops its
+  word alignment. `caption.correct {caption_id, text}` (legacy payload)
+  drops it too, unchanged for replay compatibility. With the optional
+  strict boolean `keep_word_timing: true` (v10 and v11) a correction keeps
+  verified word clocks only when every new token maps 1:1 to an old timed
+  token (equal or same-length rewrite; deletions allowed); otherwise the
+  cue becomes untimed (see DECISIONS.md, #64).
+- `caption.emphasis.set` `{caption_id, word_indexes}` sets the cue's
+  key-term emphasis: 0–4 distinct 0-based indexes of whitespace-split
+  cue words (`[]` clears). Stored as sorted `emphasis` on the source cue
+  (optional in `caption.sources.set` cues, rejected in v10 `caption.set`),
+  re-mapped through corrections and cuts, rendered as a fixed key colour
+  (animated only from verified word clocks). See UI_MCP_PARITY.md.
 - `video.transform.add/update/remove` and
   `video.transition.add/update/remove` reuse v10 shapes; segment IDs
   in this mode are **clip IDs**, not source asset IDs. Motion is on

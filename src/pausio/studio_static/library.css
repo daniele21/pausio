@@ -153,6 +153,10 @@
 .library-caption-row label { display:grid; gap:4px; min-width:0; }
 .library-caption-row input { width:100%; }
 .library-caption-row .library-inline { grid-column:1/-1; }
+.library-caption-keys { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:6px; align-items:center; min-width:0; }
+.library-caption-keys > span { flex-basis:100%; font-size:.85rem; }
+.library-caption-key { padding:4px 10px; min-height:32px; overflow-wrap:anywhere; max-width:100%; }
+.library-caption-key[aria-pressed=true] { border-color:var(--accent); color:var(--accent); background:var(--surface-soft); font-weight:700; }
 .library-caption-sources { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; gap:8px; }
 .library-caption-sources select { width:100%; }
 @media (max-width:650px) {

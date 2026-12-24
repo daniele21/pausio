@@ -221,7 +221,7 @@ _DROP = object()
 
 class DescriptorCoverage(unittest.TestCase):
     def test_every_allowlisted_type_has_exactly_one_descriptor(self):
-        self.assertEqual(len(MONTAGE_EDIT_TYPES), 40)
+        self.assertEqual(len(MONTAGE_EDIT_TYPES), 41)
         self.assertSetEqual(set(COMMAND_TYPES), set(MONTAGE_EDIT_TYPES))
         for kind in COMMAND_TYPES:
             d = descriptor(kind)
@@ -380,7 +380,7 @@ class CapabilityDiscovery(unittest.TestCase):
             seen += [d["type"] for d in page["command_descriptors"]]
             cursor, pages = page["next_cursor"], pages + 1
         self.assertEqual(seen, list(COMMAND_TYPES))
-        self.assertEqual(pages, 5)
+        self.assertEqual(pages, 6)
 
     def test_lookup_by_type_and_fail_closed_errors(self):
         page = call_tool("pausio_get_capabilities", {"command_types": ["caption.correct", "clip.split"]}, None)
@@ -390,7 +390,7 @@ class CapabilityDiscovery(unittest.TestCase):
         for bad in ({"command_types": ["timeline.approve"]}, {"command_types": ["clip.add", "<script>"]},
                     {"command_types": []}, {"command_types": list(COMMAND_TYPES[:9])},
                     {"command_types": ["clip.add", "clip.add"]}, {"command_types": "clip.add"},
-                    {"cursor": "3"}, {"cursor": "40"}, {"cursor": "-8"}, {"cursor": 0},
+                    {"cursor": "3"}, {"cursor": "48"}, {"cursor": "-8"}, {"cursor": 0},
                     {"cursor": "0", "command_types": ["clip.add"]}, {"page": 1}):
             with self.subTest(bad=bad), self.assertRaises(MCPToolError) as ctx:
                 call_tool("pausio_get_capabilities", bad, None)

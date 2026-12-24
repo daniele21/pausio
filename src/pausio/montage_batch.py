@@ -209,7 +209,8 @@ def word_intersections(base, candidate, *, text):
                 continue
             checked += 1
             # Coverage is decided at the cut, not per source: a cue whose words were
-            # invalidated (caption.correct/retime) leaves its span unchecked.
+            # invalidated (retime, or a correction adding/merging words) leaves its
+            # span unchecked. Cues never hold partial words (captions.correct_caption).
             if not words.get(sha) or any(c["start_ms"] < boundary < c["end_ms"] and not c.get("words")
                                          for c in cues[sha]):
                 unaligned += 1

@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from pausio.captions import (
-    remap_captions,
-    CAPTION_STYLES, MAX_CAPTIONS, MAX_CAPTION_LENGTH,
+    remap_captions, correct_caption, validate_emphasis,
+    CAPTION_STYLES, MAX_CAPTION_WORDS, MAX_CAPTIONS, MAX_CAPTION_LENGTH,
     default_caption_config, validate_caption_config
 )
 from pausio.domain import EditPlan, Interval
@@ -34,7 +34,7 @@ MAX_MULTI_CLIPS = 24
 MAX_MULTI_DURATION_MS = 600_000
 MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve",
                          "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
-                         "caption.style", "caption.configure", "caption.clear",
+                         "caption.emphasis.set", "caption.style", "caption.configure", "caption.clear",
                          "video.transform.add", "video.transform.update", "video.transform.remove",
                          "video.transition.add", "video.transition.update", "video.transition.remove",
                          "scene.template.add", "scene.template.update", "scene.template.remove", "audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure", "image.overlay.add", "image.overlay.update", "image.overlay.remove", "graphic.overlay.add", "graphic.overlay.update", "graphic.overlay.remove", "video.overlay.add", "video.overlay.update", "video.overlay.remove"})
@@ -176,16 +176,26 @@ def _caption_text(value: Any) -> str:
     return value.strip()
 
 
-def _captions(raw: Any, duration_ms: int) -> list[dict]:
+def _keep_word_timing(payload: dict, kind: str) -> bool:
+    """Opt-in v2 correction semantics. Absent/false = legacy drop (replay-compatible)."""
+    if set(payload) == {"caption_id", "text"}:
+        return False
+    _object(payload, {"caption_id", "text", "keep_word_timing"}, kind)
+    if type(payload["keep_word_timing"]) is not bool:
+        raise ProjectFormatError("keep_word_timing: valore vero/falso.")
+    return payload["keep_word_timing"]
+
+
+def _captions(raw: Any, duration_ms: int, *, allow_emphasis: bool = True) -> list[dict]:
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_CAPTIONS:
         raise ProjectFormatError("I sottotitoli devono essere tra 1 e 500.")
     last_end = 0
     ids = set()
     result = []
     for row in raw:
-        if not isinstance(row, dict) or set(row) not in (
-            {"id", "start_ms", "end_ms", "text"},
-            {"id", "start_ms", "end_ms", "text", "words"}
+        if not isinstance(row, dict) or not (
+            {"id", "start_ms", "end_ms", "text"} <= set(row)
+            <= {"id", "start_ms", "end_ms", "text", "words", "emphasis"}
         ):
             raise ProjectFormatError("caption: campi non validi.")
         cue = row
@@ -200,7 +210,7 @@ def _captions(raw: Any, duration_ms: int) -> list[dict]:
                    "text": _caption_text(cue["text"])}
         if "words" in cue:
             words = cue["words"]
-            if not isinstance(words, list) or not 1 <= len(words) <= 12:
+            if not isinstance(words, list) or not 1 <= len(words) <= MAX_CAPTION_WORDS:
                 raise ProjectFormatError("Allineamento: servono da 1 a 12 parole.")
             verified = []
             prior_end = start
@@ -218,6 +228,17 @@ def _captions(raw: Any, duration_ms: int) -> list[dict]:
             if joined != caption["text"]:
                 raise ProjectFormatError("Parole allineate diverse dal sottotitolo.")
             caption["words"] = verified
+        if "emphasis" in cue:
+            if not allow_emphasis:
+                raise ProjectFormatError("caption: enfasi disponibile solo nei montaggi v11.")
+            # Canonical form: a non-empty sorted index list, absent when empty.
+            try:
+                emphasis = validate_emphasis(cue["emphasis"], caption["text"])
+            except ValueError as exc:
+                raise ProjectFormatError(str(exc)) from exc
+            if not emphasis or emphasis != cue["emphasis"]:
+                raise ProjectFormatError("Enfasi: indici ordinati e non vuoti.")
+            caption["emphasis"] = emphasis
         result.append(caption)
     return result
 
@@ -652,22 +673,52 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                 caption_style = style
                 caption_config = default_caption_config(style)
             elif kind in {"caption.correct", "caption.retime"}:
-                fields = {"caption_id", "text"} if kind == "caption.correct" else {"caption_id", "start_ms", "end_ms"}
-                _object(payload, fields, kind)
+                if kind == "caption.correct":
+                    keep = _keep_word_timing(payload, kind)
+                else:
+                    _object(payload, {"caption_id", "start_ms", "end_ms"}, kind)
                 ident = _id(payload["caption_id"], "caption_id")
                 found = False
                 for sha, cues in source_captions.items():
                     if not any(c["id"] == ident for c in cues):
                         continue
                     found = True
-                    changes = ({"text": _caption_text(payload["text"])} if kind == "caption.correct"
-                               else {"start_ms": payload["start_ms"], "end_ms": payload["end_ms"]})
-                    updated = [{**{k:v for k,v in c.items() if k != "words"}, **changes}
-                               if c["id"] == ident else c for c in cues]
+                    if kind == "caption.correct":
+                        # Legacy payload drops word clocks exactly as before; with
+                        # keep_word_timing only 1:1 verified clocks survive
+                        # (captions.correct_caption). Emphasis is re-mapped in both.
+                        text = _caption_text(payload["text"])
+                        updated = [correct_caption(c, text, keep_word_timing=keep) if c["id"] == ident else c
+                                   for c in cues]
+                    else:
+                        # Retime changes the display window, not when words were
+                        # spoken: verified word clocks are dropped, emphasis kept.
+                        changes = {"start_ms": payload["start_ms"], "end_ms": payload["end_ms"]}
+                        updated = [{**{k:v for k,v in c.items() if k != "words"}, **changes}
+                                   if c["id"] == ident else c for c in cues]
                     source_captions[sha] = _captions(updated, sources[sha]["duration_ms"])
                     break
                 if not found:
                     raise ProjectFormatError("Sottotitolo non trovato.")
+            elif kind == "caption.emphasis.set":
+                _object(payload, {"caption_id", "word_indexes"}, kind)
+                ident = _id(payload["caption_id"], "caption_id")
+                sha = next((sha for sha, cues in source_captions.items()
+                            if any(c["id"] == ident for c in cues)), None)
+                if sha is None:
+                    raise ProjectFormatError("Sottotitolo non trovato.")
+                updated = []
+                for cue in source_captions[sha]:
+                    if cue["id"] == ident:
+                        try:
+                            emphasis = validate_emphasis(payload["word_indexes"], cue["text"])
+                        except ValueError as exc:
+                            raise ProjectFormatError(str(exc)) from exc
+                        cue = {k: v for k, v in cue.items() if k != "emphasis"}
+                        if emphasis:
+                            cue["emphasis"] = emphasis
+                    updated.append(cue)
+                source_captions[sha] = _captions(updated, sources[sha]["duration_ms"])
             elif kind == "caption.clear":
                 _object(payload, set(), kind)
                 if not source_captions:
@@ -943,22 +994,28 @@ def _replay(media: dict, commands: tuple[dict, ...]) -> ProjectView:
             _object(payload, {"cues", "style"}, kind)
             if payload["style"] not in CAPTION_STYLES:
                 raise ProjectFormatError("Stile sottotitoli non supportato.")
-            captions = _captions(payload["cues"], duration)
+            captions = _captions(payload["cues"], duration, allow_emphasis=False)
             caption_style = payload["style"]
             caption_config = default_caption_config(caption_style)
             approved = False
         elif kind == "caption.correct":
-            _object(payload, {"caption_id", "text"}, kind)
+            keep = _keep_word_timing(payload, kind)
             ident = _id(payload["caption_id"], "caption_id")
             text = _caption_text(payload["text"])
             if not any(c["id"] == ident for c in captions):
                 raise ProjectFormatError("Sottotitolo non trovato.")
-            # Once edited, the ASR word text no longer proves individual
-            # timestamps. Invalidate word alignment instead of guessing.
-            captions = [
-                {**{k:v for k,v in c.items() if k != "words"}, "text": text}
-                if c["id"] == ident else c for c in captions
-            ]
+            if keep:
+                # Edited text proves timing only for tokens that map one-to-one
+                # to verified ASR words; otherwise the cue becomes untimed.
+                captions = _captions([correct_caption(c, text) if c["id"] == ident else c
+                                      for c in captions], duration, allow_emphasis=False)
+            else:
+                # Legacy payload (replay compatibility): once edited, the ASR
+                # word text no longer proves timestamps. Invalidate alignment.
+                captions = [
+                    {**{k:v for k,v in c.items() if k != "words"}, "text": text}
+                    if c["id"] == ident else c for c in captions
+                ]
             approved = False
         elif kind == "caption.retime":
             _object(payload, {"caption_id", "start_ms", "end_ms"}, kind)
