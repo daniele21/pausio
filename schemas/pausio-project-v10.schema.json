@@ -560,6 +560,9 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 300
+                },
+                "keep_word_timing": {
+                  "type": "boolean"
                 }
               }
             }

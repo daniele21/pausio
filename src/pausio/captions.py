@@ -142,7 +142,7 @@ def word_token_groups(text: str, words: list[dict] | None) -> list[list[int]] | 
     return groups
 
 
-def correct_caption(cue: dict, text: str) -> dict:
+def correct_caption(cue: dict, text: str, *, keep_word_timing: bool = True) -> dict:
     """Apply a text correction, keeping only timing that maps one-to-one.
 
     Old and new display tokens are aligned with a deterministic difflib diff on
@@ -153,6 +153,9 @@ def correct_caption(cue: dict, text: str) -> dict:
     untimed (no partial ``words``), so cut checks and the renderer never treat
     it as aligned. Deleted tokens simply disappear. Emphasis follows the same
     mapping; emphasis on removed or re-written (unmapped) tokens is dropped.
+
+    ``keep_word_timing=False`` is the legacy ``caption.correct`` payload: all
+    word clocks are dropped (replay compatibility), emphasis is still re-mapped.
     """
     old_tokens, new_tokens = caption_tokens(cue["text"]), caption_tokens(text)
     matcher = SequenceMatcher(None, [_token_key(t) for t in old_tokens],
@@ -169,7 +172,7 @@ def correct_caption(cue: dict, text: str) -> dict:
     if kept:
         result["emphasis"] = kept
     groups = word_token_groups(cue["text"], cue.get("words"))
-    if groups is not None and len(mapping) == len(new_tokens) and new_tokens:
+    if keep_word_timing and groups is not None and len(mapping) == len(new_tokens) and new_tokens:
         words = [{"text": new_tokens[j],
                   "start_ms": min(cue["words"][w]["start_ms"] for w in groups[mapping[j]]),
                   "end_ms": max(cue["words"][w]["end_ms"] for w in groups[mapping[j]])}

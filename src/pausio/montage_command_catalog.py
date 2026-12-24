@@ -277,12 +277,15 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                                    requires=(*_CLIPS, "cached_transcripts"), consent=("text",),
                                    notes="Server builds cues from real cached ASR timings; stored as caption.sources.set."),
     "caption.correct": _d("none", _obj({"caption_id": _ref("caption id"),
-                                        "text": {"type": "string", "minLength": 1, "maxLength": MAX_CAPTION_LENGTH}}),
-                          {"caption_id": E["caption"], "text": "Ciao a tutti"},
+                                        "text": {"type": "string", "minLength": 1, "maxLength": MAX_CAPTION_LENGTH}},
+                                       {"keep_word_timing": {**_BOOL, "description":
+                                           "true = keep verified word timing that maps 1:1; absent/false = legacy drop"}}),
+                          {"caption_id": E["caption"], "text": "Ciao a tutti", "keep_word_timing": True},
                           requires=(*_CLIPS, "captions"), consent=("text",),
-                          notes="Keeps verified word timing only when every new word maps 1:1 to an old timed "
-                                "word (same word or a same-length rewrite); any inserted/merged word makes the cue "
-                                "untimed. Emphasis follows the same mapping."),
+                          notes="Send keep_word_timing: true. Then verified word timing is kept only when every new "
+                                "word maps 1:1 to an old timed word (same word or a same-length rewrite); any "
+                                "inserted/merged word makes the cue untimed. Without it (legacy payload) the cue's "
+                                "word timing is always dropped. Emphasis is re-mapped in both modes."),
     "caption.emphasis.set": _d("none", _obj({"caption_id": _ref("caption id"), "word_indexes": _EMPHASIS}),
                                {"caption_id": E["caption"], "word_indexes": [0]},
                                requires=(*_CLIPS, "captions"), consent=("text",),

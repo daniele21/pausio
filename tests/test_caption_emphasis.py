@@ -96,12 +96,48 @@ class CorrectionKeepsOnlyVerifiedTiming(unittest.TestCase):
                "words": [w("Due", 0, 450), w("parole", 700, 1300)]}
         p = ProjectTape(media).append("timeline.keep_all", {}).append(
             "caption.set", {"cues": [cue], "style": "word_focus"})
-        fixed = p.append("caption.correct", {"caption_id": CUE_ID, "text": "Due paròle"})
+        fixed = p.append("caption.correct", {"caption_id": CUE_ID, "keep_word_timing": True, "text": "Due paròle"})
         self.assertEqual(fixed.view.captions[0]["words"][1], w("paròle", 700, 1300))
         self.assertEqual(ProjectTape.from_dict(fixed.as_dict()).view, fixed.view)
+        # Legacy payload (no flag) keeps the pre-#64 meaning: words dropped.
+        legacy = p.append("caption.correct", {"caption_id": CUE_ID, "text": "Due paròle"})
+        self.assertEqual(legacy.view.captions[0], {k: v for k, v in cue.items() if k != "words"} | {"text": "Due paròle"})
+        self.assertEqual(p.append("caption.correct", {"caption_id": CUE_ID, "text": "Due paròle",
+                                                      "keep_word_timing": False}).view.captions, legacy.view.captions)
         with self.assertRaises(ProjectFormatError):  # emphasis is a v11 feature
             ProjectTape(media).append("timeline.keep_all", {}).append(
                 "caption.set", {"cues": [{**cue, "emphasis": [0]}], "style": "social"})
+
+
+class LegacyReplayCompatibility(unittest.TestCase):
+    """Saved histories with the original caption.correct payload replay unchanged."""
+
+    def test_saved_v11_history_without_flag_drops_words_exactly_as_before(self):
+        import json
+        p = montage()
+        saved = p.append("caption.correct", {"caption_id": CUE_ID,
+                                             "text": "Configura Kubernets, l'API e il machine-learning 🚀"}).as_dict()
+        replayed = ProjectTape.from_dict(json.loads(json.dumps(saved)))
+        expected = {k: v for k, v in timed_cue().items() if k != "words"}
+        expected["text"] = "Configura Kubernets, l'API e il machine-learning 🚀"
+        self.assertEqual(json.dumps(source_cue(replayed), sort_keys=True), json.dumps(expected, sort_keys=True))
+        self.assertEqual(json.dumps(replayed.as_dict(), sort_keys=True), json.dumps(saved, sort_keys=True))
+        flagged = p.append("caption.correct", {"caption_id": CUE_ID, "keep_word_timing": True,
+                                               "text": "Configura Kubernets, l'API e il machine-learning 🚀"})
+        self.assertEqual(len(source_cue(ProjectTape.from_dict(flagged.as_dict()))["words"]), 7)
+        # Emphasis (new in #64, absent from legacy documents) re-maps in both modes.
+        emphasized = p.append("caption.emphasis.set", {"caption_id": CUE_ID, "word_indexes": [1]})
+        legacy = emphasized.append("caption.correct", {"caption_id": CUE_ID, "text": "Ora " + TEXT})
+        self.assertEqual(source_cue(legacy)["emphasis"], [2])
+        self.assertNotIn("words", source_cue(legacy))
+
+    def test_flag_is_strict(self):
+        p = montage()
+        for flag in ("true", 1, None):
+            with self.subTest(flag=flag), self.assertRaises(ProjectFormatError):
+                p.append("caption.correct", {"caption_id": CUE_ID, "text": TEXT, "keep_word_timing": flag})
+        with self.assertRaises(ProjectFormatError):
+            p.append("caption.correct", {"caption_id": CUE_ID, "text": TEXT, "keep_words": True})
 
 
 class EmphasisCommand(unittest.TestCase):
@@ -139,15 +175,15 @@ class EmphasisCommand(unittest.TestCase):
 
     def test_emphasis_follows_corrections_and_retime(self):
         p = montage().append("caption.emphasis.set", {"caption_id": CUE_ID, "word_indexes": [1, 2]})
-        moved = p.append("caption.correct", {"caption_id": CUE_ID,
+        moved = p.append("caption.correct", {"caption_id": CUE_ID, "keep_word_timing": True,
                                              "text": "Ora configura Kubernetes, l'API e il machine-learning 🚀"})
         self.assertEqual(source_cue(moved)["emphasis"], [2, 3])  # re-mapped through the insert
         self.assertNotIn("words", source_cue(moved))             # insert -> untimed cue
-        removed = p.append("caption.correct", {"caption_id": CUE_ID,
+        removed = p.append("caption.correct", {"caption_id": CUE_ID, "keep_word_timing": True,
                                                "text": "Configura e il machine-learning 🚀"})
         self.assertNotIn("emphasis", source_cue(removed))         # emphasized tokens deleted
         self.assertEqual(len(source_cue(removed)["words"]), 5)    # deletion keeps the rest timed
-        respelled = p.append("caption.correct", {"caption_id": CUE_ID,
+        respelled = p.append("caption.correct", {"caption_id": CUE_ID, "keep_word_timing": True,
                                                  "text": "Configura Kubernets, l'API e il machine-learning 🚀"})
         self.assertEqual(source_cue(respelled)["emphasis"], [1, 2])  # 1:1 rewrite keeps its emphasis
         retimed = p.append("caption.retime", {"caption_id": CUE_ID, "start_ms": 50, "end_ms": 3000})
@@ -178,11 +214,11 @@ class EmphasisCommand(unittest.TestCase):
     def test_word_intersections_stay_honest_after_corrections(self):
         p = montage()
         cut_inside = lambda base: base.append("clip.trim", {"clip_id": "1"*32, "start_ms": 0, "end_ms": 1000})
-        fixed = p.append("caption.correct", {"caption_id": CUE_ID,
+        fixed = p.append("caption.correct", {"caption_id": CUE_ID, "keep_word_timing": True,
                                              "text": "Configura Kubernets, l'API e il machine-learning 🚀"})
         checked = word_intersections(fixed, cut_inside(fixed), text=True)
         self.assertEqual((checked["status"], [h["word"] for h in checked["intersections"]]), ("checked", ["Kubernets,"]))
-        inserted = p.append("caption.correct", {"caption_id": CUE_ID,
+        inserted = p.append("caption.correct", {"caption_id": CUE_ID, "keep_word_timing": True,
                                                 "text": "Configura bene Kubernetes, l'API e il machine-learning 🚀"})
         partial = word_intersections(inserted, cut_inside(inserted), text=True)
         self.assertEqual((partial["status"], partial["boundaries_without_word_timing"], partial["intersections"]),
@@ -306,6 +342,8 @@ class ReadabilityGuard(unittest.TestCase):
         self.assertEqual(issues([1, 6]), [])
         dense = issues([0, 1, 6])
         self.assertEqual(len(dense), 1)
+        from pausio import montage_compare
+        self.assertIn("caption_emphasis_dense", montage_compare._CAPTION_CODES)
         self.assertEqual(dense[0]["measured"]["emphasized_words"], 3)
         self.assertEqual(dense[0]["candidate_command"]["type"], "caption.emphasis.set")
         self.assertNotIn("Kubernetes", str(dense))  # counts only, never caption text

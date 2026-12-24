@@ -384,7 +384,18 @@ changing undo semantics.
 ## Captions: keep only verified word timing through corrections (#64)
 
 Word clocks in captions come exclusively from local ASR timestamps. A text
-correction used to drop all of a cue's words. Now `captions.correct_caption`
+correction used to drop all of a cue's words. **Replay compatibility:** project
+commands carry no per-command version, so changing what the existing
+`caption.correct {caption_id, text}` payload means would silently change the
+replayed view of every saved history (an approved project could gain kinetic
+highlights on cues that were untimed when it was approved). That payload
+therefore keeps its legacy meaning (always drop the cue's words, v10 and v11).
+The new behaviour is opt-in with a strict boolean
+`caption.correct {caption_id, text, keep_word_timing: true}` (`false` = legacy);
+older binaries reject the unknown field and fail closed. Studio (library and
+single-take editor) sends `true`. Emphasis is re-mapped through the token
+alignment in both modes: it is new in #64, so no legacy document carries it.
+With the flag, `captions.correct_caption`
 aligns old and new whitespace tokens with `difflib.SequenceMatcher`
 (`autojunk=False`, NFC + casefold + punctuation-stripped keys, so the result is
 deterministic and replayable). A new token inherits its old token's exact clock

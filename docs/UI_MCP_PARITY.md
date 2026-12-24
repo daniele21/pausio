@@ -45,7 +45,11 @@ the scoped v11 tools. This is **not complete v10 → v11 feature parity**: remai
 Contract (v11 multi-take; single-source v10 projects get the correction rule
 only):
 
-- **Word timing is only ever verified ASR timing.** `caption.correct` aligns
+- **Word timing is only ever verified ASR timing.** For replay compatibility
+  the legacy payload `caption.correct {caption_id, text}` still drops the
+  cue's word timing; Studio sends `keep_word_timing: true` (strict boolean,
+  documented in the D1 descriptor) and agents should too. With the flag,
+  `caption.correct` aligns
   old/new whitespace tokens with a deterministic `difflib.SequenceMatcher` on
   case/punctuation-normalized tokens. A new token keeps the exact clock of its
   old token in `equal` blocks and equal-length `replace` blocks (spelling fix,
@@ -55,7 +59,8 @@ only):
   untimed** (no partial `words`), so `word_intersections` counts cuts inside it
   in `boundaries_without_word_timing` and the renderer animates nothing there.
   `caption.retime` drops the cue's words (display window moved, speech did
-  not) and keeps emphasis. Rule recorded in DECISIONS.md.
+  not) and keeps emphasis. Emphasis re-maps through corrections in both
+  modes. Rule recorded in DECISIONS.md.
 - **`caption.emphasis.set`** payload `{caption_id, word_indexes}`:
   `word_indexes` = 0–4 distinct integers, each a 0-based index into the
   whitespace-split cue text; it replaces the cue's key-term set, `[]` clears
@@ -173,7 +178,7 @@ In the primary **Monta con AI** panel select an unapproved variant (or leave **N
 - Direct draft apply: `pausio_apply_montage_edits({scope,variant,revision,commands})`; same 1–24 command validation and reducer as stage, max 60 batches/grant. Illegal commands, stale revisions and unauthorized assets fail atomically.
 - Source observation: `pausio_get_take_frame({scope,variant,revision,asset_id,at_ms})`, `pausio_get_take_audio({scope,variant,revision,asset_id,start_ms,duration_ms})`; source time and verified hash, real bounded JPEG/WAV. Source and preview share rate limits and grant totals.
 - Preview observation: existing montage frame/audio tools reuse the selected Director modality permissions across draft revisions, not a stale artifact.
-- Dry run: `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`. Coverage is judged at each cut: a boundary on a take without word timing, or inside a cue whose word timing was dropped by `caption.correct` (insert/merge/split of words)/`caption.retime`, counts in `boundaries_without_word_timing` and makes the status `partial`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
+- Dry run: `pausio_validate_montage_edits({scope,variant,revision,commands})`: read-only dry run of the same 1–24 command/192 KiB checks, permissions and shared candidate builder (`montage_batch.build_candidate`) as stage/apply, under a proposal or Director grant. Nothing is saved, staged, rendered or added to undo history; it does not use the 12/min stage/apply attempts or the 60-batch Director budget, but has its own 20/min limiter (plus the shared 60/min read limiter). Stale revisions, wrong variant/scope and malformed batch size are rejected exactly like apply. Returns `ok`, indexed `errors` (`index`, `type`, `code`, `message`; all state-independent errors such as disallowed command, missing text consent or unauthorized take, otherwise stops at the first failing index), `projected_duration_ms`, `changed_ranges` (output timeline before/after, layer rows, settings), `word_intersections` (new cut boundaries inside caption-aligned words, text consent only; otherwise `unknown`. Coverage is judged at each cut: a boundary on a take without word timing, or inside a cue whose word timing was dropped by `caption.correct` (legacy payload, or insert/merge/split of words with `keep_word_timing`)/`caption.retime`, counts in `boundaries_without_word_timing` and makes the status `partial`), `missing_assets` (presence/size, not re-hashed), `caption_collisions` (output cue overlaps and cues during scene templates; geometry `unknown`) and `write_blockers`. Report fields are `null` when the batch fails.
 - Proposal-only mode below remains supported, without any implicit upgrade.
 
 ## Multi-take proposal-only workflow and exact contract
