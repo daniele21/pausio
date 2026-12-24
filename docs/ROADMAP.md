@@ -218,7 +218,7 @@ one slice rather than deferring one interface.
 
 ## AI Director
 
-Implemented on the Director branch: one scoped, revocable 60-minute grant for
+Implemented on the Director branch: one scoped, revocable grant (60-minute default or explicit process-lifetime consent, with unchanged quotas) for
 analysis, validated atomic draft edits and iterative source/preview feedback.
 Final approval/export remains human-only. See [AI_DIRECTOR.md](AI_DIRECTOR.md).
 Native Mac runner, hosted CI and real connector smoke tests are distinct gates;
