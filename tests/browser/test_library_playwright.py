@@ -56,6 +56,13 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.reload()
                     page.locator("#editorial > summary").click()
                     page.wait_for_function("document.querySelector('#ed-note').value === 'A clear thesis'")
+                    page.locator("#ed-step").select_option("paper")
+                    page.locator("#ed-note").fill("Opening")
+                    page.locator("#ed-add").click()
+                    for i,value in enumerate(["100","3100","Strong start"]):
+                        page.locator("#ed-clips input").nth(i).fill(value)
+                    page.locator("#ed-check").click()
+                    page.locator("#cancel-proposal").click()
                     page.locator("#editorial > summary").click()
                     page.locator("#composition-options > summary").click()
                     page.locator("#hyperframes-options > summary").click()

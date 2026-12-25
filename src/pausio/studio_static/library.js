@@ -110,9 +110,14 @@
           return {asset_id:asset.value,start_ms:start.valueAsNumber,end_ms:end.valueAsNumber,reason:reason.value};
         });
         if(action==='proposal-validate'){
-          const result=await post(action,{...body,format:'pausio.montage-proposal',schema_version:1,
-            expected_revision:notebook.revision,clips:clips.map(({reason,...clip})=>clip)});
-          if(key===JSON.stringify(scope()))$('ed-status').textContent='Sequenza valida: '+result.clips.length+' clip. Montaggio invariato.';
+          const doc={...body,format:'pausio.montage-proposal',schema_version:1,
+            expected_revision:notebook.revision,clips:clips.map(({reason,...clip})=>clip)};
+          const preview=await post(action,doc);
+          if(key!==JSON.stringify(scope())||doc.expected_revision!==data.project?.revision)throw Error('Rileggi il piano.');
+          proposal={document:doc,preview};
+          drawObservations();
+          $('ed-status').textContent='Sequenza valida. Verifica la proposta prima di applicarla.';
+          $('proposal-review').scrollIntoView({block:'center'});
           return;
         }
         Object.assign(body,{revision:notebook.revision,version:notebook.version,step:$('ed-step').value,note:$('ed-note').value,clips});
@@ -121,7 +126,7 @@
       if(key!==JSON.stringify(scope()))return;
       notebook=result;notebookKey=key;
       const labels=['Brief','Analisi','Direzione','Storyboard','Naturale','Bilanciato','Sintetico','Raccordi','Grafica','Qualità','Consegna'];
-      $('ed-step').replaceChildren(...Object.keys(result.guide).map((s,i)=>new Option(labels[i]+(result.latest[s]?' ✓':''),s)));
+      $('ed-step').replaceChildren(...'brief analysis direction paper natural balanced tight review design quality delivery'.split(' ').map((s,i)=>new Option(labels[i]+(result.latest[s]?' ✓':''),s)));
       $('ed-step').value=result.resume;$('ed-fields').disabled=false;
       $('ed-status').textContent='Piano v'+result.version+' · Montaggio r'+result.revision;
       editorialDraw();
