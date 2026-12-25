@@ -451,6 +451,30 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertEqual(self.state()["project"]["image_overlays"],[])
             result=call_tool("pausio_validate_montage_edits",{"scope":scope,"variant":"angle-a","revision":p["revision"],"commands":[remote["command"]]},client)
             self.assertTrue(result["ok"],result)
+            # A render completed after revocation must not publish a new asset,
+            # even if the native adapter returns a successfully rendered file.
+            started=threading.Event(); release=threading.Event()
+            path2=self.root/"revoked.png"
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=red:s=604x184","-frames:v","1","-threads","1",str(path2)],check=True)
+            @contextmanager
+            def delayed(r,*,cancelled):
+                started.set()
+                if not release.wait(5): raise RuntimeError("test timed out")
+                scene=templates.compile_scene(r)
+                yield path2,{"renderer":"hyperframes","renderer_version":"0.0.0","role":"image",
+                    "template":scene["template"],"duration_ms":scene["duration_ms"],
+                    "recipe_sha256":scene["recipe_sha256"],"placement":scene["placement"]}
+            with patch("pausio.hyperframes_render.render_asset",side_effect=delayed):
+                call_tool("pausio_generate_hyperframes_asset",{"scope":scope,**args},client)
+                try:
+                    self.assertTrue(started.wait(5))
+                    self.assertEqual(self.req("POST","/api/library/revoke-session",{},{"Origin":"http://"+self.host})[0],200)
+                finally: release.set()
+                self.server.library_studio.worker.join(timeout=10)
+                state=self.state()
+                self.assertEqual(state["job"]["status"],"error")
+                self.assertEqual(len(state["composition_assets"]),1)
+                self.assertEqual(state["project"]["revision"],p["revision"])
 
     def test_composition_mcp_asset_scope_render_and_roundtrip(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool

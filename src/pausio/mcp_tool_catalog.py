@@ -417,7 +417,7 @@ FEATURE_FLAGS = {
     "director_until_revoked": {"available": True, "requires": ["human_in_studio"]},
     "caption_edits": {"available": True, "requires": ["studio_grant.edit", "studio_grant.text"]},
     "graphic_scene_text_edits": {"available": True, "requires": ["studio_grant.edit", "studio_grant.text"]},
-    "hyperframes_generation": {"available": True, "requires": ["studio_grant.edit", "studio_grant.prepare", "asset_upload", "preprovisioned_native_runtime"], "runtime_discovery": "pausio_get_montage.hyperframes.runtime"},
+    "hyperframes_generation": {"available": True, "requires": ["studio_grant.edit", "studio_grant.prepare", "studio_grant.asset_upload", "preprovisioned_native_runtime"]},
     "composition_asset_edits": {"available": True, "requires": ["studio_grant.edit", "composition_asset_consent"]},
     "asset_upload": {"available": True, "requires": ["studio_grant.asset_upload"]},
     "preparation_jobs": {"available": True, "requires": ["studio_grant.prepare"]},
