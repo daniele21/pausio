@@ -48,10 +48,17 @@ class HyperFramesDiagnostics(unittest.TestCase):
             manifest = {"version":"0.10.70", "files":{
                 n: renderer._digest(home / "assets" / n) for n in renderer.FILES}}
             with patch.object(renderer, "_runtime", return_value=(home, home / "cli", home / "node", home / "browser", manifest)), \
-                    patch.object(renderer, "_process", side_effect=LibraryError("Synthetic check failure")):
+                    patch.object(renderer, "_process", side_effect=LibraryError("Synthetic check failure")) as process:
                 with self.assertRaisesRegex(LibraryError, "Synthetic check failure"):
                     with renderer.render_asset(demo(t.catalog()["templates"][0])):
                         pass
+                args, folder, env, _ = process.call_args.args
+                self.assertEqual(args[:3], [renderer.SANDBOX, "-p", renderer.PROFILE])
+                self.assertEqual(folder.parent, Path("/tmp"))
+                self.assertEqual(env["TMPDIR"], str(folder))
+                self.assertEqual(env["PRODUCER_BROWSER_GPU_MODE"], "software")
+                self.assertEqual(env["PRODUCER_RESTRICT_PAGE_NETWORK"], "1")
+                self.assertNotIn("HYPERFRAMES_CHROME_SANDBOX", env)
 
     def test_internal_synthetic_diagnostic_only(self):
         from pathlib import Path

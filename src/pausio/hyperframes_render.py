@@ -147,7 +147,11 @@ def render_asset(recipe, *, cancelled=lambda: False, _synthetic_diagnostic=None)
     scene = templates.compile_scene(recipe)
     home, cli, node, browser, manifest = _runtime()
     try:
-        with tempfile.TemporaryDirectory(prefix="pausio-hf-") as work:
+        # On macOS TMPDIR often resolves to /private/var/folders/...; Chromium
+        # appends profile, DevTools and IPC socket names. Keep the per-job 0700
+        # directory short to avoid UNIX-domain socket path limits. No network
+        # or browser sandbox permission is relaxed.
+        with tempfile.TemporaryDirectory(prefix="pausio-hf-", dir="/tmp") as work:
             folder = Path(work)
             if shutil.disk_usage(folder).free < MAX_WORK:
                 raise LibraryError("Spazio insufficiente per HyperFrames.")
@@ -164,7 +168,10 @@ def render_asset(recipe, *, cancelled=lambda: False, _synthetic_diagnostic=None)
                    "CI": "1", "NO_COLOR": "1", "DO_NOT_TRACK": "1",
                    "HYPERFRAMES_TELEMETRY_REGION": "consent", "HYPERFRAMES_NO_WARM_CHECK": "1",
                    "HYPERFRAMES_BROWSER_PATH": str(browser), "PRODUCER_HEADLESS_SHELL_PATH": str(browser),
-                   "PRODUCER_RESTRICT_PAGE_NETWORK": "1"}
+                   "PRODUCER_RESTRICT_PAGE_NETWORK": "1",
+                   # Editorial HTML requires no hardware GPU / WebGPU. Keep
+                   # deterministic capture and avoid the GPU mode probe on CI.
+                   "PRODUCER_BROWSER_GPU_MODE": "software"}
             prefix = [SANDBOX, "-p", PROFILE, str(node), str(cli)]
             # Browser must really run, no cached/skip/fallback success.
             report = _process(prefix + ["check", "--json", "--strict", "--no-cache", "--safe-zone", "off"],
