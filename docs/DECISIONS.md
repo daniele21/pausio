@@ -796,3 +796,36 @@ and invoke the same job. No network downloads or agent-supplied executable
 source; preprovision a reviewed runtime and fonts and fail closed on missing
 dependencies, browser validation, consent expiry or stale revision. Exact-head
 native CI and actual visual observation are separate release gates.
+
+## Sequential Editorial Workflow v2 and `/workflow` React surface
+
+**Context.** The legacy `editorial_v1` notebook tracked freeform notes by step
+without enforcing phase order, full take coverage, locked upstream selections,
+or selective invalidation. Creators and external AI directors need a strict
+`Brief → Content → Audio → Video → Review` flow where upstream locks cannot be
+silently violated by downstream suggestions.
+
+**Decision.**
+- **Pure domain and SQLite store.** Introduce `src/pausio/editorial_workflow.py`
+  (pure stdlib domain: `WORKFLOW_SCHEMA_VERSION = 2`, brief/analysis/selection
+  validators, ordered-subset audio enforcement, command scoping per phase, and
+  deterministic selective invalidation) paired with
+  `src/pausio/editorial_workflow_store.py` reusing the existing private
+  `MediaLibrary` SQLite connection with optimistic concurrency
+  (`workflow_version`), size bounds, `ON DELETE CASCADE` from `assemblies`,
+  and a non-destructive read-only `read_legacy_v1` summary (never auto-promoting
+  v1 notes into locked v2 selections).
+- **Schema contract.** Publish `schemas/pausio-editorial-workflow-v2.schema.json`
+  (draft 2020-12) covering state, brief, phase analyses, and selections.
+- **UI packaging.** Build the new sequential workflow interface with React,
+  TypeScript, and Vite and package the compiled static assets directly under
+  `src/pausio/studio_static/workflow/`, served by Studio at `/workflow`
+  alongside legacy `/library` and `/`. Running `pausio studio` therefore keeps
+  zero Node.js runtime dependency; Studio HTTP and MCP share the same workflow
+  application service, while final approval and export remain human-only.
+
+**Trade-offs.** Workflow v2 stores editorial decisions and alternatives beside
+the v11 `ProjectTape` without modifying the timeline reducer; applying commands
+to the montage continues through the existing typed batch/review/approve flow.
+The v1 notebook remains intact and read-only from v2 so existing sessions can
+be inspected without losing history.

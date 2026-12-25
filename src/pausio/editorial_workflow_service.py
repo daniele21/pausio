@@ -1,0 +1,418 @@
+"""Shared application service for sequential editorial workflow v2.
+
+Both loopback Studio HTTP handlers and MCP tool handlers dispatch through this
+module so state, validation, locking, optimistic concurrency, and undoable
+materialization onto ``ProjectTape`` are identical for human and AI clients.
+"""
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from . import editorial_workflow as wf
+from . import editorial_workflow_store as store
+from .media_library import LibraryError
+from .montage_access import MONTAGE_EDIT_TYPES
+from .montage_compare import chain
+from .project_commands import ProjectFormatError
+
+
+def _takes_and_durations(lib: Any, session: str) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    takes = lib.list_media(session)
+    durations = {t["asset_id"]: int(t["metadata"]["duration_ms"]) for t in takes}
+    return takes, durations
+
+
+def _resolve_context(
+    studio: Any,
+    lib: Any,
+    args: dict[str, Any],
+    access: Any | None,
+    *,
+    key: str,
+) -> tuple[str, str, Any, str, list[dict[str, Any]], dict[str, int]]:
+    variant = args["variant"]
+    if access is not None:
+        if not (
+            access.full_director
+            and access.text
+            and access.summary().get("active")
+            and args[key] == access.scope
+        ):
+            raise LibraryError("Serve AI Director completo per il workflow editoriale.")
+        tape = access.montage.bound(access, studio, lib, args)
+        session = access.session
+        actor = "mcp"
+        takes, durations = _takes_and_durations(lib, session)
+        if set(durations) != set(access.assets):
+            raise LibraryError("Il workflow richiede tutti i take della sessione.")
+    else:
+        session = args["session"]
+        tape = studio._tape(lib, session, variant)
+        actor = "studio"
+        takes, durations = _takes_and_durations(lib, session)
+    return session, variant, tape, actor, takes, durations
+
+
+def _check_revision(tape: Any, revision: Any) -> None:
+    if type(revision) is not int or revision != tape.revision:
+        raise store.ConflictError("Versione del montaggio superata. Rileggi lo stato.")
+
+
+def _compute_state(
+    studio: Any,
+    lib: Any,
+    session: str,
+    variant: str,
+    tape: Any,
+    takes: list[dict[str, Any]],
+) -> dict[str, Any]:
+    raw = store.load_raw(lib.db, session, variant)
+    legacy = store.read_legacy_v1(lib.db, session, variant)
+    digest = chain(tape)[tape.history_cursor]
+    takes_fp = wf.takes_fingerprint(takes)
+    preview_ready = studio._ready(lib, session, variant, tape, "preview")
+    export_ready = studio._ready(lib, session, variant, tape, "export")
+    state = wf.compute_workflow_state(
+        session=session,
+        variant=variant,
+        workflow_version=raw["workflow_version"],
+        brief=raw["brief"],
+        brief_fp=raw["brief_fp"],
+        takes_fp=takes_fp,
+        analyses=raw["analyses"],
+        selections=raw["selections"],
+        tape_revision=tape.revision,
+        tape_digest=digest,
+        preview_ready=preview_ready,
+        approved=bool(tape.view.approved),
+        export_ready=export_ready,
+        legacy_v1=legacy,
+    )
+    # Alias `revision` for callers expecting the same field name as legacy endpoints,
+    # and expose a human-readable `stale_reason` string alongside `stale_reasons`.
+    state["revision"] = tape.revision
+    _reason_labels = {
+        "brief_missing": "Brief editoriale mancante.",
+        "brief_changed": "Brief aggiornato rispetto a questa analisi.",
+        "takes_changed": "Elenco take o trascrizioni aggiornati.",
+        "content_not_selected": "Seleziona prima la proposta Contenuti.",
+        "content_changed": "Selezione Contenuti cambiata.",
+        "audio_not_selected": "Seleziona prima il ritmo Audio.",
+        "audio_changed": "Selezione Audio cambiata.",
+        "upstream_stale": "Una fase precedente è da rivalutare.",
+    }
+    for phase_data in state["phases"].values():
+        reasons = phase_data.get("stale_reasons") or []
+        phase_data["stale_reason"] = (
+            " ".join(_reason_labels.get(r, r) for r in reasons) if reasons else None
+        )
+        sel = phase_data.get("selection")
+        if isinstance(sel, dict) and not sel.get("title") and sel.get("alternative_title"):
+            sel["title"] = sel["alternative_title"]
+    return state
+
+
+def _find_alternative(analysis: dict[str, Any] | None, alternative_id: str) -> dict[str, Any]:
+    if not isinstance(analysis, dict):
+        raise LibraryError("Analisi non trovata per questa fase.")
+    for alt in analysis.get("alternatives", []):
+        if alt.get("alternative_id") == alternative_id:
+            return alt
+    raise LibraryError(f"Alternativa non trovata: {alternative_id!r}.")
+
+
+def get_state(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
+    key = "scope" if access is not None else "session"
+    studio._keys(args, (key, "variant"))
+    with studio.lock, studio.library() as lib:
+        session, variant, tape, _, takes, _ = _resolve_context(studio, lib, args, access, key=key)
+        return _compute_state(studio, lib, session, variant, tape, takes)
+
+
+def save_brief(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
+    key = "scope" if access is not None else "session"
+    studio._keys(args, (key, "variant", "workflow_version", "revision", "brief"))
+    with studio.lock, studio.library() as lib, lib._write():
+        session, variant, tape, _, takes, _ = _resolve_context(studio, lib, args, access, key=key)
+        if access is not None:
+            access.limit(access.montage.experiment_writes, 12)
+        _check_revision(tape, args["revision"])
+        try:
+            brief = wf.validate_brief(args["brief"])
+            brief_fp = wf.brief_fingerprint(brief)
+        except wf.WorkflowValidationError as exc:
+            raise LibraryError(str(exc)) from exc
+        assert brief_fp is not None
+        store.save_brief(
+            lib.db,
+            session,
+            variant,
+            expected_version=args["workflow_version"],
+            brief=brief,
+            brief_fp=brief_fp,
+        )
+        return _compute_state(studio, lib, session, variant, tape, takes)
+
+
+def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
+    key = "scope" if access is not None else "session"
+    required = {key, "variant", "workflow_version", "revision", "phase", "summary", "alternatives"}
+    optional = {"take_coverage", "parent_selection_id"}
+    if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
+        raise LibraryError("Parametri non validi.")
+    with studio.lock, studio.library() as lib, lib._write():
+        session, variant, tape, actor, takes, durations = _resolve_context(
+            studio, lib, args, access, key=key
+        )
+        if access is not None:
+            access.limit(access.montage.experiment_writes, 12)
+        _check_revision(tape, args["revision"])
+        state = _compute_state(studio, lib, session, variant, tape, takes)
+        if state["brief_fingerprint"] is None:
+            raise LibraryError("Salva prima il brief editoriale.")
+        phase = args["phase"]
+        parent_selection: dict[str, Any] | None = None
+        parent_clips: list[dict[str, Any]] | None = None
+        parent_selection_id: str | None = None
+
+        if phase == "audio":
+            parent_selection = state["locks"].get("content")
+            if not parent_selection:
+                raise LibraryError("Seleziona e blocca prima la fase Contenuti.")
+            parent_selection_id = parent_selection["selection_id"]
+            if args.get("parent_selection_id") not in (None, parent_selection_id):
+                raise store.ConflictError("Versione del blocco Contenuti superata. Rileggi lo stato.")
+            content_ana = store.get_analysis(lib.db, session, variant, parent_selection["analysis_id"])
+            parent_alt = _find_alternative(content_ana, parent_selection["alternative_id"])
+            parent_clips = parent_alt.get("clips")
+        elif phase == "video":
+            parent_selection = state["locks"].get("audio")
+            if not parent_selection:
+                raise LibraryError("Seleziona e blocca prima la fase Audio.")
+            parent_selection_id = parent_selection["selection_id"]
+            if args.get("parent_selection_id") not in (None, parent_selection_id):
+                raise store.ConflictError("Versione del blocco Audio superata. Rileggi lo stato.")
+        elif phase == "content":
+            if args.get("parent_selection_id") is not None:
+                raise LibraryError("La fase Contenuti non accetta parent_selection_id.")
+
+        payload: dict[str, Any] = {
+            "summary": args["summary"],
+            "alternatives": args["alternatives"],
+        }
+        if "take_coverage" in args:
+            payload["take_coverage"] = args["take_coverage"]
+
+        try:
+            normalized = wf.validate_analysis(
+                phase,
+                payload,
+                durations=durations,
+                parent_selection=parent_selection,
+                parent_clips=parent_clips,
+                take_ids=set(durations),
+            )
+        except wf.WorkflowValidationError as exc:
+            raise LibraryError(str(exc)) from exc
+
+        analysis_id = f"ana-{phase}-{uuid.uuid4().hex[:16]}"
+        store.save_analysis(
+            lib.db,
+            session,
+            variant,
+            expected_version=args["workflow_version"],
+            analysis_id=analysis_id,
+            phase=phase,
+            payload=normalized,
+            actor=actor,
+            brief_fp=state["brief_fingerprint"],
+            takes_fp=state["takes_fingerprint"],
+            parent_selection_id=parent_selection_id,
+        )
+        return _compute_state(studio, lib, session, variant, tape, takes)
+
+
+def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
+    key = "scope" if access is not None else "session"
+    studio._keys(args, (key, "variant", "analysis_id", "alternative_id"))
+    with studio.lock, studio.library() as lib:
+        session, variant, tape, _, takes, _ = _resolve_context(studio, lib, args, access, key=key)
+        analysis = store.get_analysis(lib.db, session, variant, args["analysis_id"])
+        alt = _find_alternative(analysis, args["alternative_id"])
+        assert analysis is not None
+        return {
+            "session": session,
+            "variant": variant,
+            "analysis_id": analysis["analysis_id"],
+            "phase": analysis["phase"],
+            "version": analysis["version"],
+            "actor": analysis["actor"],
+            "created_at": analysis["created_at"],
+            "alternative": alt,
+            "take_coverage": analysis.get("take_coverage"),
+            "revision": tape.revision,
+        }
+
+
+def select_alternative(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
+    key = "scope" if access is not None else "session"
+    required = {
+        key,
+        "variant",
+        "workflow_version",
+        "revision",
+        "phase",
+        "analysis_id",
+        "alternative_id",
+        "reason",
+    }
+    optional = {"decision_mode"}
+    if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
+        raise LibraryError("Parametri non validi.")
+    with studio.lock, studio.library() as lib, lib._write():
+        session, variant, tape, actor, takes, _ = _resolve_context(
+            studio, lib, args, access, key=key
+        )
+        if access is not None:
+            access.limit(access.montage.experiment_writes, 12)
+        _check_revision(tape, args["revision"])
+        state = _compute_state(studio, lib, session, variant, tape, takes)
+        if state["brief_fingerprint"] is None:
+            raise LibraryError("Salva prima il brief editoriale.")
+        phase = args["phase"]
+        analysis = store.get_analysis(lib.db, session, variant, args["analysis_id"])
+        if analysis is None or analysis.get("phase") != phase:
+            raise LibraryError("Analisi non trovata per questa fase.")
+
+        # Ensure the analysis is still aligned with current brief/takes and upstream lock.
+        if (
+            analysis.get("brief_fingerprint") != state["brief_fingerprint"]
+            or analysis.get("takes_fingerprint") != state["takes_fingerprint"]
+        ):
+            raise store.ConflictError("Analisi obsoleta rispetto a brief o take correnti.")
+
+        parent_selection_id: str | None = None
+        if phase == "audio":
+            parent_lock = state["locks"].get("content")
+            if not parent_lock:
+                raise LibraryError("Seleziona e blocca prima la fase Contenuti.")
+            parent_selection_id = parent_lock["selection_id"]
+            if analysis.get("parent_selection_id") != parent_selection_id:
+                raise store.ConflictError("Analisi Audio basata su un blocco Contenuti superato.")
+        elif phase == "video":
+            parent_lock = state["locks"].get("audio")
+            if not parent_lock:
+                raise LibraryError("Seleziona e blocca prima la fase Audio.")
+            parent_selection_id = parent_lock["selection_id"]
+            if analysis.get("parent_selection_id") != parent_selection_id:
+                raise store.ConflictError("Analisi Video basata su un blocco Audio superato.")
+
+        # Server always assigns actor; MCP callers cannot claim human click.
+        decision_mode = "delegated" if access is not None else args.get("decision_mode", "human")
+        try:
+            selection_payload = wf.validate_selection(
+                phase,
+                analysis,
+                args["alternative_id"],
+                args["reason"],
+                decision_mode=decision_mode,
+            )
+        except wf.WorkflowValidationError as exc:
+            raise LibraryError(str(exc)) from exc
+
+        selection_id = f"sel-{phase}-{uuid.uuid4().hex[:16]}"
+        store.save_selection(
+            lib.db,
+            session,
+            variant,
+            expected_version=args["workflow_version"],
+            selection_id=selection_id,
+            phase=phase,
+            payload=selection_payload,
+            actor=actor,
+            analysis_id=analysis["analysis_id"],
+            brief_fp=state["brief_fingerprint"],
+            takes_fp=state["takes_fingerprint"],
+            parent_selection_id=parent_selection_id,
+        )
+        return _compute_state(studio, lib, session, variant, tape, takes)
+
+
+def _strip_clips(clips: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {"asset_id": c["asset_id"], "start_ms": c["start_ms"], "end_ms": c["end_ms"]}
+        for c in clips
+    ]
+
+
+def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
+    """Materialize a locked workflow selection onto ``ProjectTape`` atomically.
+
+    Never approves or exports the montage. Every change is undoable through the
+    existing ``ProjectTape`` history.
+    """
+    key = "scope" if access is not None else "session"
+    studio._keys(args, (key, "variant", "workflow_version", "revision", "phase"))
+    with studio.lock, studio.library() as lib, lib._write():
+        session, variant, tape, _, takes, _ = _resolve_context(
+            studio, lib, args, access, key=key
+        )
+        if access is not None:
+            access.limit(access.starts, 12)
+        _check_revision(tape, args["revision"])
+        state = _compute_state(studio, lib, session, variant, tape, takes)
+        if args["workflow_version"] != state["workflow_version"]:
+            raise store.ConflictError("Versione del workflow superata. Rileggi lo stato.")
+        phase = args["phase"]
+        if phase not in wf.PHASES:
+            raise LibraryError(f"Fase non applicabile: {phase!r}.")
+        lock = state["locks"].get(phase)
+        if not lock:
+            raise LibraryError(f"La fase {phase} non ha una selezione valida e aggiornata.")
+
+        applied_commands = 0
+        proposed = tape
+
+        def _apply_cmd(cmd_type: str, cmd_payload: dict[str, Any]) -> None:
+            nonlocal proposed, applied_commands
+            if cmd_type == "timeline.approve" or cmd_type not in MONTAGE_EDIT_TYPES:
+                raise LibraryError(f"Comando non consentito in apply_selection: {cmd_type!r}.")
+            try:
+                proposed = studio.edit_tape(lib, session, proposed, cmd_type, cmd_payload)
+            except ProjectFormatError as exc:
+                raise LibraryError(f"Comando {cmd_type} non valido: {exc}") from exc
+            applied_commands += 1
+
+        if phase == "content":
+            ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
+            alt = _find_alternative(ana, lock["alternative_id"])
+            _apply_cmd("clip.replace", {"clips": _strip_clips(alt["clips"])})
+        elif phase == "audio":
+            ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
+            alt = _find_alternative(ana, lock["alternative_id"])
+            _apply_cmd("clip.replace", {"clips": _strip_clips(alt["clips"])})
+            for cmd in alt.get("commands") or []:
+                _apply_cmd(cmd["type"], cmd["payload"])
+        elif phase == "video":
+            audio_lock = state["locks"].get("audio")
+            if not audio_lock:
+                raise LibraryError("Selezione Audio bloccata richiesta prima di applicare il Video.")
+            audio_ana = store.get_analysis(lib.db, session, variant, audio_lock["analysis_id"])
+            audio_alt = _find_alternative(audio_ana, audio_lock["alternative_id"])
+            _apply_cmd("clip.replace", {"clips": _strip_clips(audio_alt["clips"])})
+            for cmd in audio_alt.get("commands") or []:
+                _apply_cmd(cmd["type"], cmd["payload"])
+            video_ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
+            video_alt = _find_alternative(video_ana, lock["alternative_id"])
+            for cmd in video_alt.get("commands") or []:
+                _apply_cmd(cmd["type"], cmd["payload"])
+
+        studio._check_sources(lib, session, proposed, verify=True)
+        studio._save(lib, session, variant, proposed)
+        updated_state = _compute_state(studio, lib, session, variant, proposed, takes)
+        return {
+            "workflow": updated_state,
+            "revision": proposed.revision,
+            "applied_commands": applied_commands,
+        }

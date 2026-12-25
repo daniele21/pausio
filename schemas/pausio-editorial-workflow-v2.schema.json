@@ -1,0 +1,394 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/daniele21/pausio/blob/main/schemas/pausio-editorial-workflow-v2.schema.json",
+  "title": "Pausio Sequential Editorial Workflow v2",
+  "description": "Schema for sequential editorial workflow v2 state, brief, phase analyses (content/audio/video), and selections.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "session",
+    "variant",
+    "workflow_version",
+    "tape_revision",
+    "tape_digest",
+    "brief",
+    "brief_fingerprint",
+    "takes_fingerprint",
+    "active_phase",
+    "next_action",
+    "phases",
+    "locks",
+    "preview_ready",
+    "approved",
+    "export_ready",
+    "archived_analyses",
+    "archived_selections",
+    "legacy_v1",
+    "timeline_changed"
+  ],
+  "properties": {
+    "schema_version": { "const": 2, "type": "integer" },
+    "session": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "variant": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "workflow_version": { "type": "integer", "minimum": 0 },
+    "tape_revision": { "type": "integer", "minimum": 0 },
+    "tape_digest": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "brief": { "oneOf": [{ "$ref": "#/$defs/brief" }, { "type": "null" }] },
+    "brief_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+    "takes_fingerprint": { "$ref": "#/$defs/sha256" },
+    "active_phase": { "$ref": "#/$defs/allPhase" },
+    "next_action": { "type": "string", "minLength": 1, "maxLength": 400 },
+    "phases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "audio", "video", "review"],
+      "properties": {
+        "content": { "$ref": "#/$defs/workPhaseState" },
+        "audio": { "$ref": "#/$defs/workPhaseState" },
+        "video": { "$ref": "#/$defs/workPhaseState" },
+        "review": { "$ref": "#/$defs/reviewPhaseState" }
+      }
+    },
+    "locks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content", "audio", "video"],
+      "properties": {
+        "content": { "oneOf": [{ "$ref": "#/$defs/selection" }, { "type": "null" }] },
+        "audio": { "oneOf": [{ "$ref": "#/$defs/selection" }, { "type": "null" }] },
+        "video": { "oneOf": [{ "$ref": "#/$defs/selection" }, { "type": "null" }] }
+      }
+    },
+    "preview_ready": { "type": "boolean" },
+    "approved": { "type": "boolean" },
+    "export_ready": { "type": "boolean" },
+    "archived_analyses": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/archivedAnalysis" }
+    },
+    "archived_selections": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/archivedSelection" }
+    },
+    "legacy_v1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["present", "version", "steps", "resume"],
+      "properties": {
+        "present": { "type": "boolean" },
+        "version": { "type": "integer", "minimum": 0 },
+        "steps": { "type": "array", "items": { "type": "string" } },
+        "resume": { "type": "string" }
+      }
+    },
+    "timeline_changed": { "const": false }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "phase": { "enum": ["content", "audio", "video"] },
+    "allPhase": { "enum": ["content", "audio", "video", "review"] },
+    "phaseStatus": { "enum": ["blocked", "ready", "analyzing", "review", "selected", "stale", "failed"] },
+    "coverageStatus": { "enum": ["included", "excluded", "missing_transcript", "unusable"] },
+    "decisionMode": { "enum": ["human", "delegated"] },
+    "edgeStatus": { "enum": ["ok", "tight", "clipped", "unknown"] },
+    "altId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$" },
+    "cmdType": { "type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$" },
+    "clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_id", "start_ms", "end_ms", "reason"],
+      "properties": {
+        "asset_id": { "type": "string", "minLength": 1 },
+        "start_ms": { "type": "integer", "minimum": 0 },
+        "end_ms": { "type": "integer", "minimum": 100 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 240 }
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "payload"],
+      "properties": {
+        "type": { "$ref": "#/$defs/cmdType" },
+        "payload": { "type": "object" }
+      }
+    },
+    "brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["audience", "thesis"],
+      "properties": {
+        "audience": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "thesis": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "context": { "type": "string", "maxLength": 1000 },
+        "takeaway": { "type": "string", "maxLength": 500 },
+        "format": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tone": { "type": "string", "maxLength": 120 },
+        "target_duration_s": { "oneOf": [{ "type": "integer", "minimum": 5, "maximum": 1800 }, { "type": "null" }] },
+        "constraints": { "type": "array", "maxItems": 12, "items": { "type": "string", "minLength": 1, "maxLength": 240 } },
+        "required_claims": { "type": "array", "maxItems": 12, "items": { "type": "string", "minLength": 1, "maxLength": 240 } }
+      }
+    },
+    "contentAlternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alternative_id", "rank", "title", "rationale", "tradeoffs", "clips", "duration_ms"],
+      "properties": {
+        "alternative_id": { "$ref": "#/$defs/altId" },
+        "rank": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rationale": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "tradeoffs": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "limitations": { "type": "string", "maxLength": 600 },
+        "evidence_refs": { "type": "array", "maxItems": 24, "items": { "type": "string", "minLength": 1, "maxLength": 160 } },
+        "identical_to": { "oneOf": [{ "$ref": "#/$defs/altId" }, { "type": "null" }] },
+        "clips": { "type": "array", "minItems": 1, "maxItems": 24, "items": { "$ref": "#/$defs/clip" } },
+        "duration_ms": { "type": "integer", "minimum": 100 },
+        "assembled_text": { "type": "string", "maxLength": 8000 },
+        "exclusions": { "type": "array", "maxItems": 24, "items": { "$ref": "#/$defs/clip" } }
+      }
+    },
+    "audioAlternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alternative_id", "rank", "title", "rationale", "tradeoffs",
+        "clips", "duration_ms", "vad_profile", "pause_removed_ms",
+        "joins_count", "protected_words_ok", "uncertain_edges"
+      ],
+      "properties": {
+        "alternative_id": { "$ref": "#/$defs/altId" },
+        "rank": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rationale": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "tradeoffs": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "limitations": { "type": "string", "maxLength": 600 },
+        "evidence_refs": { "type": "array", "maxItems": 24, "items": { "type": "string", "minLength": 1, "maxLength": 160 } },
+        "identical_to": { "oneOf": [{ "$ref": "#/$defs/altId" }, { "type": "null" }] },
+        "clips": { "type": "array", "minItems": 1, "maxItems": 48, "items": { "$ref": "#/$defs/clip" } },
+        "duration_ms": { "type": "integer", "minimum": 100 },
+        "vad_profile": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "pause_removed_ms": { "type": "integer", "minimum": 0 },
+        "joins_count": { "type": "integer", "minimum": 0 },
+        "protected_words_ok": { "type": "boolean" },
+        "uncertain_edges": {
+          "type": "array",
+          "maxItems": 48,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["output_ms", "status", "reason"],
+            "properties": {
+              "output_ms": { "type": "integer", "minimum": 0 },
+              "status": { "$ref": "#/$defs/edgeStatus" },
+              "reason": { "type": "string", "minLength": 1, "maxLength": 240 }
+            }
+          }
+        },
+        "audio_settings": { "oneOf": [{ "type": "object" }, { "type": "null" }] },
+        "commands": { "type": "array", "maxItems": 24, "items": { "$ref": "#/$defs/command" } }
+      }
+    },
+    "videoAlternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alternative_id", "rank", "title", "rationale", "tradeoffs",
+        "direction_label", "style_profile", "visual_beats"
+      ],
+      "properties": {
+        "alternative_id": { "$ref": "#/$defs/altId" },
+        "rank": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rationale": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "tradeoffs": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "limitations": { "type": "string", "maxLength": 600 },
+        "evidence_refs": { "type": "array", "maxItems": 24, "items": { "type": "string", "minLength": 1, "maxLength": 160 } },
+        "identical_to": { "oneOf": [{ "$ref": "#/$defs/altId" }, { "type": "null" }] },
+        "direction_label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "style_profile": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "visual_beats": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["output_start_ms", "duration_ms", "kind", "label", "reason"],
+            "properties": {
+              "output_start_ms": { "type": "integer", "minimum": 0 },
+              "duration_ms": { "type": "integer", "minimum": 100 },
+              "kind": { "type": "string", "minLength": 1, "maxLength": 40 },
+              "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "reason": { "type": "string", "minLength": 1, "maxLength": 240 }
+            }
+          }
+        },
+        "caption_settings": { "oneOf": [{ "type": "object" }, { "type": "null" }] },
+        "commands": { "type": "array", "maxItems": 24, "items": { "$ref": "#/$defs/command" } }
+      }
+    },
+    "takeCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset_id", "status", "reason"],
+      "properties": {
+        "asset_id": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "#/$defs/coverageStatus" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 240 }
+      }
+    },
+    "contentAnalysis": {
+      "type": "object",
+      "required": ["phase", "summary", "take_coverage", "alternatives"],
+      "properties": {
+        "analysis_id": { "type": "string" },
+        "phase": { "const": "content" },
+        "version": { "type": "integer", "minimum": 1 },
+        "actor": { "type": "string" },
+        "created_at": { "type": "integer" },
+        "brief_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "takes_fingerprint": { "$ref": "#/$defs/sha256" },
+        "parent_selection_id": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "take_coverage": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/takeCoverage" } },
+        "alternatives": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/$defs/contentAlternative" } }
+      }
+    },
+    "audioAnalysis": {
+      "type": "object",
+      "required": ["phase", "summary", "alternatives"],
+      "properties": {
+        "analysis_id": { "type": "string" },
+        "phase": { "const": "audio" },
+        "version": { "type": "integer", "minimum": 1 },
+        "actor": { "type": "string" },
+        "created_at": { "type": "integer" },
+        "brief_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "takes_fingerprint": { "$ref": "#/$defs/sha256" },
+        "parent_selection_id": { "type": "string" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "alternatives": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/$defs/audioAlternative" } }
+      }
+    },
+    "videoAnalysis": {
+      "type": "object",
+      "required": ["phase", "summary", "alternatives"],
+      "properties": {
+        "analysis_id": { "type": "string" },
+        "phase": { "const": "video" },
+        "version": { "type": "integer", "minimum": 1 },
+        "actor": { "type": "string" },
+        "created_at": { "type": "integer" },
+        "brief_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "takes_fingerprint": { "$ref": "#/$defs/sha256" },
+        "parent_selection_id": { "type": "string" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "alternatives": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "$ref": "#/$defs/videoAlternative" } }
+      }
+    },
+    "analysis": {
+      "oneOf": [
+        { "$ref": "#/$defs/contentAnalysis" },
+        { "$ref": "#/$defs/audioAnalysis" },
+        { "$ref": "#/$defs/videoAnalysis" }
+      ]
+    },
+    "selection": {
+      "type": "object",
+      "required": ["phase", "alternative_id", "reason", "decision_mode"],
+      "properties": {
+        "selection_id": { "type": "string" },
+        "phase": { "$ref": "#/$defs/phase" },
+        "version": { "type": "integer", "minimum": 1 },
+        "actor": { "type": "string" },
+        "created_at": { "type": "integer" },
+        "analysis_id": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+        "parent_selection_id": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+        "brief_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "takes_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "alternative_id": { "$ref": "#/$defs/altId" },
+        "alternative_title": { "type": "string", "maxLength": 120 },
+        "alternative_rank": { "oneOf": [{ "type": "integer", "minimum": 1, "maximum": 3 }, { "type": "null" }] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "decision_mode": { "$ref": "#/$defs/decisionMode" },
+        "duration_ms": { "type": "integer", "minimum": 100 },
+        "clips": { "type": "array", "items": { "$ref": "#/$defs/clip" } },
+        "direction_label": { "type": "string", "maxLength": 80 }
+      }
+    },
+    "workPhaseState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "phase", "status", "stale", "stale_reasons", "analysis",
+        "analysis_stale", "selection", "selection_stale", "locked_selection_id"
+      ],
+      "properties": {
+        "phase": { "$ref": "#/$defs/phase" },
+        "status": { "$ref": "#/$defs/phaseStatus" },
+        "stale": { "type": "boolean" },
+        "stale_reasons": { "type": "array", "items": { "type": "string" } },
+        "analysis": { "oneOf": [{ "$ref": "#/$defs/analysis" }, { "type": "null" }] },
+        "analysis_stale": { "type": "boolean" },
+        "selection": { "oneOf": [{ "$ref": "#/$defs/selection" }, { "type": "null" }] },
+        "selection_stale": { "type": "boolean" },
+        "locked_selection_id": { "oneOf": [{ "type": "string" }, { "type": "null" }] }
+      }
+    },
+    "reviewPhaseState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["phase", "status", "stale", "stale_reasons", "preview_ready", "approved", "export_ready"],
+      "properties": {
+        "phase": { "const": "review" },
+        "status": { "$ref": "#/$defs/phaseStatus" },
+        "stale": { "type": "boolean" },
+        "stale_reasons": { "type": "array", "items": { "type": "string" } },
+        "preview_ready": { "type": "boolean" },
+        "approved": { "type": "boolean" },
+        "export_ready": { "type": "boolean" }
+      }
+    },
+    "archivedAnalysis": {
+      "type": "object",
+      "required": ["analysis_id", "phase", "version", "stale", "stale_reasons"],
+      "properties": {
+        "analysis_id": { "type": "string" },
+        "phase": { "$ref": "#/$defs/phase" },
+        "version": { "type": "integer" },
+        "created_at": { "type": "integer" },
+        "actor": { "type": "string" },
+        "brief_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "takes_fingerprint": { "$ref": "#/$defs/sha256" },
+        "parent_selection_id": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+        "alternatives_count": { "type": "integer", "minimum": 0 },
+        "stale": { "type": "boolean" },
+        "stale_reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "archivedSelection": {
+      "type": "object",
+      "required": ["selection_id", "phase", "version", "alternative_id", "decision_mode", "stale", "stale_reasons"],
+      "properties": {
+        "selection_id": { "type": "string" },
+        "phase": { "$ref": "#/$defs/phase" },
+        "version": { "type": "integer" },
+        "created_at": { "type": "integer" },
+        "actor": { "type": "string" },
+        "analysis_id": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+        "alternative_id": { "$ref": "#/$defs/altId" },
+        "alternative_title": { "type": "string" },
+        "decision_mode": { "$ref": "#/$defs/decisionMode" },
+        "brief_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "takes_fingerprint": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] },
+        "parent_selection_id": { "oneOf": [{ "type": "string" }, { "type": "null" }] },
+        "duration_ms": { "oneOf": [{ "type": "integer" }, { "type": "null" }] },
+        "stale": { "type": "boolean" },
+        "stale_reasons": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

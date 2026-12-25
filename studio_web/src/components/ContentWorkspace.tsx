@@ -1,0 +1,467 @@
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { fetchWorkflowAlternative } from '../api/client';
+import type {
+  ContentAlternative,
+  TakeCoverageStatus,
+  TakeItem,
+  WorkflowState,
+} from '../api/types';
+import {
+  TAKE_COVERAGE_LABELS,
+  formatMs,
+  resolveTakeLabel,
+  sumClipDurationMs,
+} from '../utils/format';
+
+interface ContentWorkspaceProps {
+  workflow: WorkflowState;
+  takes: TakeItem[];
+  selecting: boolean;
+  onSelectAlternative: (
+    analysisId: string,
+    alternativeId: string,
+    reason: string,
+  ) => void;
+  onStartDirector?: () => void;
+  directorActive: boolean;
+}
+
+function coveragePillClass(status: TakeCoverageStatus): string {
+  switch (status) {
+    case 'included':
+      return 'pill pill-keep';
+    case 'missing_transcript':
+      return 'pill pill-accent';
+    case 'unusable':
+      return 'pill pill-danger';
+    case 'excluded':
+    default:
+      return 'pill pill-muted';
+  }
+}
+
+export function ContentWorkspace({
+  workflow,
+  takes,
+  selecting,
+  onSelectAlternative,
+  onStartDirector,
+  directorActive,
+}: ContentWorkspaceProps) {
+  const phase = workflow.phases.content;
+  const analysis = phase.analysis;
+  const selection = phase.selection;
+  const alternatives = [...(analysis?.alternatives ?? [])].sort(
+    (a, b) => a.rank - b.rank,
+  );
+
+  const [inspectedId, setInspectedId] = useState<string>('');
+  const [reason, setReason] = useState<string>('');
+
+  useEffect(() => {
+    if (!alternatives.length) {
+      setInspectedId('');
+      return;
+    }
+    if (
+      selection?.alternative_id &&
+      alternatives.some((a) => a.alternative_id === selection.alternative_id)
+    ) {
+      setInspectedId(selection.alternative_id);
+      return;
+    }
+    setInspectedId((prev) =>
+      prev && alternatives.some((a) => a.alternative_id === prev)
+        ? prev
+        : alternatives[0].alternative_id,
+    );
+  }, [analysis?.analysis_id, selection?.alternative_id, alternatives.length]);
+
+  useEffect(() => {
+    if (selection && selection.alternative_id === inspectedId) {
+      setReason(selection.reason || '');
+    } else {
+      setReason('');
+    }
+  }, [inspectedId, selection?.alternative_id, selection?.reason]);
+
+  const inspectedSummary =
+    alternatives.find((a) => a.alternative_id === inspectedId) ?? null;
+
+  const detailQuery = useQuery({
+    queryKey: [
+      'workflow-alternative',
+      workflow.session,
+      workflow.variant,
+      analysis?.analysis_id,
+      inspectedId,
+    ],
+    queryFn: () =>
+      fetchWorkflowAlternative(
+        workflow.session,
+        workflow.variant,
+        analysis!.analysis_id,
+        inspectedId,
+      ),
+    enabled: Boolean(analysis?.analysis_id && inspectedId),
+    staleTime: 30_000,
+  });
+
+  const detail: ContentAlternative | null =
+    detailQuery.data?.alternative &&
+    detailQuery.data.alternative_id === inspectedId
+      ? {
+          ...(inspectedSummary ?? ({} as ContentAlternative)),
+          ...(detailQuery.data.alternative as ContentAlternative),
+        }
+      : inspectedSummary;
+
+  const isLockedSelection = Boolean(
+    selection &&
+      analysis &&
+      selection.analysis_id === analysis.analysis_id &&
+      selection.alternative_id === inspectedId &&
+      phase.status === 'selected',
+  );
+
+  const hasDownstreamProgress =
+    workflow.phases.audio.analysis !== null ||
+    workflow.phases.audio.selection !== null ||
+    workflow.phases.video.analysis !== null ||
+    workflow.phases.video.selection !== null;
+
+  const takeCoverage = analysis?.take_coverage ?? [];
+
+  if (!analysis || alternatives.length === 0) {
+    return (
+      <div className="wf-empty">
+        <p className="wf-eyebrow">Fase 1 · Contenuto</p>
+        <h2>Nessuna proposta narrativa disponibile</h2>
+        <p>
+          {directorActive
+            ? 'AI Director è attivo. Chiedi a ChatGPT o Claude di analizzare le trascrizioni dei take e salvare fino a 3 proposte narrative con '
+            : 'Avvia AI Director per collegare ChatGPT o Claude a questa variante, poi chiedi di analizzare le trascrizioni dei take con '}
+          <span className="wf-code-inline">pausio_save_editorial_analysis</span>
+          .
+        </p>
+        {!directorActive && onStartDirector ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onStartDirector}
+          >
+            Avvia AI Director
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div>
+        <p className="wf-eyebrow">Fase 1 · Contenuto</p>
+        <h1 className="wf-page-title">
+          Scegli la <em>struttura narrativa</em>
+        </h1>
+        {analysis.summary ? (
+          <p className="wf-secondary" style={{ marginTop: '6px', maxWidth: '780px' }}>
+            {analysis.summary}
+          </p>
+        ) : null}
+      </div>
+
+      {phase.stale_reason ? (
+        <div className="wf-banner wf-banner-warn" role="alert">
+          <span className="wf-banner-text">
+            <strong>Da rivalutare:</strong> {phase.stale_reason}
+          </span>
+        </div>
+      ) : null}
+
+      {takeCoverage.length > 0 ? (
+        <section className="wf-coverage-bar" aria-label="Copertura dei take">
+          <span className="wf-section-label">
+            Copertura take ({takeCoverage.length})
+          </span>
+          <div className="wf-coverage-list">
+            {takeCoverage.map((item) => (
+              <div key={item.asset_id} className="wf-coverage-item">
+                <span className="wf-coverage-name">
+                  {resolveTakeLabel(item.asset_id, takes)}
+                </span>
+                <span className={coveragePillClass(item.status)}>
+                  {TAKE_COVERAGE_LABELS[item.status] || item.status}
+                </span>
+                {item.reason ? (
+                  <span className="wf-muted" style={{ fontSize: '11.5px' }}>
+                    {item.reason}
+                  </span>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <div className="wf-split">
+        <div className="wf-alt-list" role="listbox" aria-label="Proposte narrative">
+          {alternatives.map((alt) => {
+            const isInspected = alt.alternative_id === inspectedId;
+            const isLocked =
+              selection?.analysis_id === analysis.analysis_id &&
+              selection?.alternative_id === alt.alternative_id;
+            const duration =
+              alt.duration_ms ?? sumClipDurationMs(alt.clips);
+            const clipCount = alt.clip_count ?? alt.clips?.length ?? 0;
+
+            return (
+              <button
+                key={alt.alternative_id}
+                type="button"
+                role="option"
+                aria-selected={isInspected}
+                className={[
+                  'wf-alt-card',
+                  isInspected ? 'is-inspected' : '',
+                  isLocked ? 'is-locked' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onClick={() => setInspectedId(alt.alternative_id)}
+              >
+                <div className="wf-alt-top">
+                  <div className="wf-alt-badges">
+                    <span className="pill tabular">#{alt.rank}</span>
+                    {alt.rank === 1 ? (
+                      <span className="pill pill-accent">Consigliata</span>
+                    ) : null}
+                    {isLocked ? (
+                      <span className="pill pill-selected">Scelta ✓</span>
+                    ) : null}
+                    {alt.identical_to ? (
+                      <span className="pill pill-muted">
+                        Identica a {alt.identical_to}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}>
+                    {formatMs(duration)}
+                  </span>
+                </div>
+
+                <h3 className="wf-alt-title">{alt.title}</h3>
+
+                <div className="wf-alt-meta tabular">
+                  <span>{clipCount} clip</span>
+                  {alt.exclusions?.length ? (
+                    <span>{alt.exclusions.length} esclusioni</span>
+                  ) : null}
+                </div>
+
+                {alt.rationale ? (
+                  <p className="wf-alt-copy">{alt.rationale}</p>
+                ) : null}
+
+                {alt.tradeoffs ? (
+                  <p className="wf-alt-copy" style={{ color: 'var(--ink-secondary)' }}>
+                    <strong>Compromessi:</strong> {alt.tradeoffs}
+                  </p>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+
+        {detail ? (
+          <article className="wf-detail-pane" aria-label="Dettaglio proposta narrativa">
+            <div className="wf-card-header" style={{ marginBottom: 0 }}>
+              <div>
+                <p className="wf-eyebrow">Proposta #{detail.rank}</p>
+                <h2 className="wf-card-title">{detail.title}</h2>
+              </div>
+              <div className="wf-alt-badges">
+                {detail.rank === 1 ? (
+                  <span className="pill pill-accent">Consigliata</span>
+                ) : null}
+                {isLockedSelection ? (
+                  <span className="pill pill-selected">Bloccata ✓</span>
+                ) : null}
+              </div>
+            </div>
+
+            {detailQuery.isFetching && !detail.assembled_text ? (
+              <div className="wf-muted" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span className="wf-spinner" aria-hidden="true" />
+                Caricamento dettagli della proposta…
+              </div>
+            ) : null}
+
+            <div className="wf-metrics-grid">
+              <div className="wf-metric-box">
+                <div className="wf-metric-label">Durata stimata</div>
+                <div className="wf-metric-value mono">
+                  {formatMs(detail.duration_ms ?? sumClipDurationMs(detail.clips))}
+                </div>
+              </div>
+              <div className="wf-metric-box">
+                <div className="wf-metric-label">Clip incluse</div>
+                <div className="wf-metric-value tabular">
+                  {detail.clip_count ?? detail.clips?.length ?? 0}
+                </div>
+              </div>
+              <div className="wf-metric-box">
+                <div className="wf-metric-label">Esclusioni</div>
+                <div className="wf-metric-value tabular">
+                  {detail.exclusions?.length ?? 0}
+                </div>
+              </div>
+            </div>
+
+            {detail.rationale ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">Motivazione</h3>
+                <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
+              </div>
+            ) : null}
+
+            {detail.tradeoffs ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">Compromessi</h3>
+                <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
+              </div>
+            ) : null}
+
+            {detail.assembled_text ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">Testo montato</h3>
+                <div className="wf-transcript-box">{detail.assembled_text}</div>
+              </div>
+            ) : null}
+
+            {detail.clips?.length ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">
+                  Sequenza clip sorgente ({detail.clips.length})
+                </h3>
+                <div className="wf-item-list">
+                  {detail.clips.map((clip, idx) => (
+                    <div
+                      key={`${clip.asset_id}-${clip.start_ms}-${clip.end_ms}-${idx}`}
+                      className="wf-list-row"
+                    >
+                      <div className="wf-list-row-main">
+                        <div className="wf-list-row-title">
+                          {resolveTakeLabel(clip.asset_id, takes)}
+                        </div>
+                        {clip.reason ? (
+                          <div className="wf-list-row-reason">{clip.reason}</div>
+                        ) : null}
+                      </div>
+                      <span className="wf-list-row-time mono">
+                        {formatMs(clip.start_ms)} – {formatMs(clip.end_ms)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {detail.exclusions?.length ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">
+                  Esclusioni ({detail.exclusions.length})
+                </h3>
+                <div className="wf-item-list">
+                  {detail.exclusions.map((clip, idx) => (
+                    <div
+                      key={`ex-${clip.asset_id}-${clip.start_ms}-${idx}`}
+                      className="wf-list-row"
+                    >
+                      <div className="wf-list-row-main">
+                        <div className="wf-list-row-title">
+                          {resolveTakeLabel(clip.asset_id, takes)}
+                        </div>
+                        {clip.reason ? (
+                          <div className="wf-list-row-reason">{clip.reason}</div>
+                        ) : null}
+                      </div>
+                      <span className="wf-list-row-time mono" style={{ color: 'var(--muted)' }}>
+                        {formatMs(clip.start_ms)} – {formatMs(clip.end_ms)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {detail.evidence_refs?.length ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">Riferimenti ed evidenze</h3>
+                <div className="wf-ref-list">
+                  {detail.evidence_refs.map((ref, idx) => (
+                    <span key={`${ref}-${idx}`} className="wf-ref-chip">
+                      {ref}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {detail.limitations ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">Limiti dichiarati</h3>
+                <p className="wf-muted" style={{ margin: 0 }}>{detail.limitations}</p>
+              </div>
+            ) : null}
+
+            <div className="wf-action-box">
+              {selection && !isLockedSelection && hasDownstreamProgress ? (
+                <div className="wf-banner wf-banner-warn">
+                  <span className="wf-banner-text">
+                    Cambiare la proposta narrativa segnerà le fasi Audio e Video
+                    successive come da rivalutare.
+                  </span>
+                </div>
+              ) : null}
+
+              <label className="wf-field">
+                <span className="wf-field-label">
+                  Nota sulla scelta (opzionale)
+                </span>
+                <input
+                  type="text"
+                  className="wf-input"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Perché scegli questa struttura narrativa?"
+                  disabled={selecting}
+                />
+              </label>
+
+              <button
+                type="button"
+                className={`btn btn-lg btn-wrap ${isLockedSelection ? 'btn-keep' : 'btn-primary'}`}
+                disabled={selecting || isLockedSelection}
+                onClick={() =>
+                  onSelectAlternative(
+                    analysis.analysis_id,
+                    detail.alternative_id,
+                    reason.trim(),
+                  )
+                }
+              >
+                {selecting
+                  ? 'Salvataggio scelta…'
+                  : isLockedSelection
+                    ? 'Proposta narrativa scelta ✓'
+                    : 'Scegli questa proposta narrativa'}
+              </button>
+            </div>
+          </article>
+        ) : null}
+      </div>
+    </div>
+  );
+}

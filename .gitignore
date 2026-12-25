@@ -27,3 +27,5 @@ htmlcov/
 outputs/
 *.transcript.json
 models/
+studio_web/node_modules/
+studio_web/dist/

@@ -56,6 +56,8 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
     "pausio_get_montage_readiness", "pausio_compare_montage_drafts", "pausio_record_montage_experiment",
     "pausio_generate_editorial_trials", "pausio_get_editorial_plan", "pausio_save_editorial_step",
+    "pausio_get_editorial_workflow", "pausio_save_editorial_brief", "pausio_save_editorial_analysis",
+    "pausio_get_editorial_alternative", "pausio_select_editorial_alternative", "pausio_apply_editorial_selection",
     "pausio_generate_hyperframes_asset",
 })
 
@@ -276,6 +278,24 @@ class MontageAccess:
         if op in ("pausio_get_editorial_plan", "pausio_save_editorial_step"):
             from . import editorial
             return editorial.handle(studio, args, access, save=op == "pausio_save_editorial_step")
+        if op == "pausio_get_editorial_workflow":
+            from . import editorial_workflow_service as wf_service
+            return wf_service.get_state(studio, args, access)
+        if op == "pausio_save_editorial_brief":
+            from . import editorial_workflow_service as wf_service
+            return wf_service.save_brief(studio, args, access)
+        if op == "pausio_save_editorial_analysis":
+            from . import editorial_workflow_service as wf_service
+            return wf_service.save_analysis(studio, args, access)
+        if op == "pausio_get_editorial_alternative":
+            from . import editorial_workflow_service as wf_service
+            return wf_service.get_alternative(studio, args, access)
+        if op == "pausio_select_editorial_alternative":
+            from . import editorial_workflow_service as wf_service
+            return wf_service.select_alternative(studio, args, access)
+        if op == "pausio_apply_editorial_selection":
+            from . import editorial_workflow_service as wf_service
+            return wf_service.apply_selection(studio, args, access)
         if op == "pausio_get_montage":
             studio._keys(args, ("scope", "variant"))
             with studio.library() as lib:

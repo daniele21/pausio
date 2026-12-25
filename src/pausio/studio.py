@@ -1410,6 +1410,24 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif action in ("editorial-plan", "editorial-step"):
                 from pausio import editorial
                 result = editorial.handle(service, self._read_json(), save=action == "editorial-step")
+            elif action == "workflow-state":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.get_state(service, self._read_json())
+            elif action == "workflow-brief":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.save_brief(service, self._read_json())
+            elif action == "workflow-analysis":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.save_analysis(service, self._read_json())
+            elif action == "workflow-alternative":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.get_alternative(service, self._read_json())
+            elif action == "workflow-select":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.select_alternative(service, self._read_json())
+            elif action == "workflow-apply":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.apply_selection(service, self._read_json())
             elif action == "montage-experiment":
                 result = montage_experiments.for_studio(service, self._read_json())
             elif action == "montage-experiments":
@@ -1605,6 +1623,40 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._send_bytes(200, (STATIC_DIR / file_name).read_bytes(), mime)
             except OSError:
                 self._failed(500, "Asset UI non disponibile.")
+            return
+        if path in ("/workflow", "/workflow/") or path.startswith("/workflow/assets/"):
+            workflow_dir = (STATIC_DIR / "workflow").resolve()
+            if path in ("/workflow", "/workflow/"):
+                target = workflow_dir / "index.html"
+                mime = "text/html; charset=utf-8"
+            else:
+                asset_name = path.removeprefix("/workflow/assets/")
+                if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", asset_name):
+                    self._failed(404, "Asset workflow non trovato.")
+                    return
+                ext = Path(asset_name).suffix.lower()
+                mimes = {
+                    ".js": "text/javascript; charset=utf-8",
+                    ".css": "text/css; charset=utf-8",
+                    ".svg": "image/svg+xml",
+                    ".png": "image/png",
+                    ".json": "application/json; charset=utf-8",
+                }
+                mime = mimes.get(ext, "")
+                if not mime:
+                    self._failed(404, "Tipo asset non consentito.")
+                    return
+                target = (workflow_dir / "assets" / asset_name).resolve()
+                if not str(target).startswith(str(workflow_dir / "assets") + os.sep):
+                    self._failed(403, "Percorso asset non consentito.")
+                    return
+            if target.is_symlink() or not target.is_file():
+                self._failed(404, "Workflow non compilato. Esegui la build di studio_web.")
+                return
+            try:
+                self._send_bytes(200, target.read_bytes(), mime)
+            except OSError:
+                self._failed(500, "Asset workflow non disponibile.")
             return
         if path.startswith("/api/library/"):
             self._library_get(path.removeprefix("/api/library/"))
