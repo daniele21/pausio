@@ -134,7 +134,7 @@ else
   echo "    reusing cached HyperFrames runtime"
 fi
 source "$hf_dir/environment.sh"
-PAUSIO_REQUIRE_HYPERFRAMES=1 python -m unittest tests.test_hyperframes_native -v
+PAUSIO_REQUIRE_HYPERFRAMES=1 python -m unittest discover -s tests -p test_hyperframes_native.py -v
 stage_done
 
 if [[ "$run_full" == "1" ]]; then
