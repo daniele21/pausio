@@ -55,7 +55,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
     "pausio_get_montage_readiness", "pausio_compare_montage_drafts", "pausio_record_montage_experiment",
-    "pausio_get_editorial_plan", "pausio_save_editorial_step",
+    "pausio_generate_editorial_trials", "pausio_get_editorial_plan", "pausio_save_editorial_step",
     "pausio_generate_hyperframes_asset",
 })
 
@@ -167,7 +167,7 @@ class MontageAccess:
         # Optional rendered source for edited-output samples: the full preview
         # (default) or a current range preview containing the requested time.
         target = args.get("render", "preview") if isinstance(args, dict) and not source else "preview"
-        if target not in ("preview", "range"):
+        if target not in ("preview", "range","natural","balanced","tight"):
             raise LibraryError("Render non valido: preview o range.")
         if isinstance(args, dict) and "render" in args and not source:
             keys = (*keys, "render")
@@ -187,6 +187,12 @@ class MontageAccess:
                 total = meta["duration_ms"]
                 if not frame and not meta["has_audio"]:
                     raise LibraryError("Take senza traccia audio.")
+            elif target in ("natural","balanced","tight"):
+                from .editorial_trials import media
+                if not (access.full_director and access.text and args["scope"] == access.scope
+                        and set(access.assets) == {t["asset_id"] for t in lib.list_media(access.session)}):
+                    raise LibraryError("Serve AI Director completo per tutti i take.")
+                path,total = media(studio,lib,access.session,access.variant,tape,target)
             elif target == "preview":
                 if not studio._ready(lib,access.session,access.variant,tape,"preview"):
                     raise LibraryError("Anteprima non disponibile.")
@@ -256,6 +262,14 @@ class MontageAccess:
             raise LibraryError("Versione non aggiornata; rileggi il montaggio.")
 
     def handle(self, access, studio, op, args):
+        if op == "pausio_generate_editorial_trials":
+            from . import editorial
+            studio._keys(args, ("scope","variant","revision","version"))
+            editorial.handle(studio, {k:args[k] for k in ("scope","variant")}, access)
+            access.limit(access.starts, 4)
+            studio.start_job(dict(kind="editorial-trials",session=access.session,variant=access.variant,
+                                  revision=args["revision"],version=args["version"]), request_scope=access.scope)
+            return {"accepted":True,"kind":"editorial-trials","shared_media":False}
         if op in ("pausio_get_editorial_plan", "pausio_save_editorial_step"):
             from . import editorial
             return editorial.handle(studio, args, access, save=op == "pausio_save_editorial_step")
@@ -325,7 +339,7 @@ class MontageAccess:
             with studio.library() as lib:
                 tape = self.bound(access, studio, lib, args)
             job = studio.job
-            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review", "range", "hyperframes"):
+            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review", "range", "hyperframes", "editorial-trials"):
                 return {"job": None}
             result = {k: job[k] for k in ("kind", "status", "done", "total")}
             if job["kind"] == "range":

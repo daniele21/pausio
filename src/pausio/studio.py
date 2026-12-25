@@ -1473,6 +1473,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
             elif action == "media" and (set(args) in ({"session", "asset"}, {"session", "asset", "proxy"}, {"session", "variant", "kind", "revision"})
+                                        or (set(args) == {"session","variant","kind","revision","token"} and args["kind"] in ("natural","balanced","tight"))
                                         or (set(args) == {"session", "variant", "kind", "revision", "start_ms", "duration_ms"} and args["kind"] == "range")):
                 path = service.media_path(**args)
                 self._stream_media(path, path.stat().st_size, headers_only, exported=args.get("kind") == "export")

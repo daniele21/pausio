@@ -944,6 +944,38 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertFalse(studio.access.summary()["active"])
         self.assertFalse(SessionStudio(self.root).access.summary()["active"])
 
+    def test_editorial_renders(self):
+        from unittest.mock import patch
+        from pausio.local_mcp import StudioClient, call_tool
+        from pausio.editorial_trials import split
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        key=dict(session="shoot",variant="angle-a")
+        self.post("variant",key)
+        a=self.upload(self.a)
+        grant=dict(**key,assets=[a],text=True,prepare=True,edit=True,director="full")
+        self.assertEqual(self.req("POST","/api/library/grant-session",grant,{"Origin":"http://"+self.host})[0],200)
+        client=StudioClient(self.server.server_port)
+        auth=dict(scope=call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"],variant="angle-a")
+        rows=[dict(asset_id=a,start_ms=0,end_ms=1900,reason="Opening")]
+        self.post("editorial-step",dict(**key,step="paper",clips=rows,revision=0,version=0,note="A"))
+        words=[dict(start_ms=100,end_ms=400,text="Hi"),dict(start_ms=1400,end_ms=1700,text="there")]
+        ev={a:dict(quiet=[(410,1390)],transcript=dict(segments=[
+            dict(start_ms=100,end_ms=1700,text="Hi there",words=words)]))}
+        with patch("pausio.speech_integrity.load_evidence",return_value=ev):
+            call_tool("pausio_generate_editorial_trials",dict(**auth,revision=0,version=1),client)
+            self.wait_job()
+        plan=call_tool("pausio_get_editorial_plan",auth,client)
+        self.assertEqual((plan["version"],plan["revision"]),(4,0))
+        trials=plan["trials"]
+        self.assertGreater(trials["natural"]["duration_ms"],trials["balanced"]["duration_ms"])
+        self.assertGreater(trials["balanced"]["duration_ms"],trials["tight"]["duration_ms"])
+        url="/api/library/media?"+urlencode(dict(**key,revision=0,kind="tight",token=trials["tight"]["sha256"]))
+        self.assertEqual(self.req("GET",url)[0],200)
+        self.assertEqual(call_tool("pausio_get_montage_frame",dict(**auth,revision=0,render="tight",at_ms=150),client)["render"],"tight")
+        ev[a]["quiet"]=[]
+        self.assertEqual(split(rows,ev,140),rows)
+        self.post("editorial-step",dict(**key,step="brief",clips=[],revision=0,version=4,note="Updated"))
+        self.assertNotEqual(self.req("GET",url)[0],200)
     def test_editorial_resume_and_scope(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
         self.post("create", {"session":"shoot","title":"Shoot"})

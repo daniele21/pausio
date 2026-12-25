@@ -14,7 +14,7 @@ Pausio **non è un agente AI autonomo**: il client ChatGPT/Claude valuta contenu
 - [cli.py](../src/pausio/cli.py): interfaccia CLI.
 - [SCENE_TEMPLATES_V1.md](SCENE_TEMPLATES_V1.md) e [EDITORIAL_MOTION_SYSTEM_V1.md](EDITORIAL_MOTION_SYSTEM_V1.md): scene disponibili e loro limiti.
 
-**Attenzione: server ≠ client.** Il server dichiara **50 tool MCP** (`TOOLS` in mcp_tool_catalog.py): 20 dell'editor singolo legacy v10 elencati nella sezione 3, 27 del multi-take v11 (`pausio_list_sessions` … `pausio_record_montage_experiment`, vedi in fondo e [UI_MCP_PARITY.md](UI_MCP_PARITY.md)) e 3 per campioni condivisi e code di lavoro (`pausio_list_shared_samples`, `pausio_read_shared_sample`, `pausio_get_batch_status`). L'elenco effettivamente invocabile da ChatGPT/Claude dipende dal connettore e dal suo aggiornamento: leggere le capability, quindi verificare il risultato reale di **tools/list** nel client. Un tool dichiarato dal codice non va considerato raggiungibile dalla chat finché non compare tra quelli connessi.
+**Attenzione: server ≠ client.** Il server dichiara **51 tool MCP** (`TOOLS` in mcp_tool_catalog.py): 20 dell'editor singolo legacy v10 elencati nella sezione 3, 28 del multi-take v11 (`pausio_list_sessions` … `pausio_record_montage_experiment`, vedi in fondo e [UI_MCP_PARITY.md](UI_MCP_PARITY.md)) e 3 per campioni condivisi e code di lavoro (`pausio_list_shared_samples`, `pausio_read_shared_sample`, `pausio_get_batch_status`). L'elenco effettivamente invocabile da ChatGPT/Claude dipende dal connettore e dal suo aggiornamento: leggere le capability, quindi verificare il risultato reale di **tools/list** nel client. Un tool dichiarato dal codice non va considerato raggiungibile dalla chat finché non compare tra quelli connessi.
 
 ## 2. Mappa decisionale rapida
 
@@ -40,7 +40,7 @@ Pausio **non è un agente AI autonomo**: il client ChatGPT/Claude valuta contenu
 
 ## 3. I 20 tool MCP dell'editor singolo (legacy v10)
 
-Questa sezione elenca solo il sottoinsieme legacy v10 dei 50 tool dichiarati. I tool del multi-take v11 sono descritti in fondo alla pagina e in [UI_MCP_PARITY.md](UI_MCP_PARITY.md); `pausio_list_shared_samples`, `pausio_read_shared_sample` e `pausio_get_batch_status` sono documentati nello schema di mcp_tool_catalog.py.
+Questa sezione elenca solo il sottoinsieme legacy v10 dei 51 tool dichiarati. I tool del multi-take v11 sono descritti in fondo alla pagina e in [UI_MCP_PARITY.md](UI_MCP_PARITY.md); `pausio_list_shared_samples`, `pausio_read_shared_sample` e `pausio_get_batch_status` sono documentati nello schema di mcp_tool_catalog.py.
 
 ### 3.1 Scoprire e osservare: 8 tool
 
@@ -196,7 +196,7 @@ La CLI e il MCP non espongono necessariamente le stesse operazioni o lo stesso c
 - **No invio dell'MP4 in ChatGPT** via MCP, né accesso generico ai file del Mac; solo export/download locali in Studio.
 - **No audio mastering LUFS**, trascrizione senza pesi in cache, né approvazione finale unattended.
 - **No tool di semantic editing autonomo** in Pausio: le scelte editoriali le produce il client e Pausio le valida/esegue.
-- **No garanzia** che i 50 tool server siano esposti dal connettore ChatGPT installato: controllare tools/list. I tool visual/audio possono inoltre dipendere dal supporto del client ai contenuti MCP multimediali.
+- **No garanzia** che i 51 tool server siano esposti dal connettore ChatGPT installato: controllare tools/list. I tool visual/audio possono inoltre dipendere dal supporto del client ai contenuti MCP multimediali.
 - Non dedurre che il **karaoke word-by-word** o transizioni non dichiarate siano implementati: verificarne il comportamento nel reducer e nel render effettivo prima di prometterli.
 
 ## 9. Manutenzione del catalogo
@@ -257,7 +257,7 @@ variant grant; do not assume all catalog entries are present in a live tunnel.
 
 - `pausio_record_montage_experiment({scope,variant,revision,baseline?,candidate?,variable,verdict,note?})`: appends one entry to the variant's private local experiment log (newest 100) under the same grant as compare; Pausio recomputes the D4 comparison of the pair and stores its numbers, the single tested `variable` (enum), `verdict` (`kept`/`reverted`/`undecided`), `evidence_unavailable` flags and the active draft. Never edits, undoes, renders, approves or exports; timeline/revision/history unchanged. The optional plain `note` (≤280) stays on the Mac and is never returned over MCP (`has_note`). Reads: `experiment_log` in every compare result. 12/min. Contract in [UI_MCP_PARITY.md](UI_MCP_PARITY.md#compare-ui-and-experiment-log-sp-06).
 
-The full server advertises 50 tools (D2 added `pausio_validate_montage_edits`, D3 `pausio_get_montage_readiness`, D4 `pausio_compare_montage_drafts`, SP-06 `pausio_record_montage_experiment`, native `pausio_generate_hyperframes_asset`); actual client discovery remains required. Full Director's initial grant also includes bounded asset import and stays active until revoke, final confirmation, replacement or Studio shutdown. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
+The full server advertises 51 tools (D2 added `pausio_validate_montage_edits`, D3 `pausio_get_montage_readiness`, D4 `pausio_compare_montage_drafts`, SP-06 `pausio_record_montage_experiment`, native `pausio_generate_hyperframes_asset`); actual client discovery remains required. Full Director's initial grant also includes bounded asset import and stays active until revoke, final confirmation, replacement or Studio shutdown. Existing preview observation uses the initial Director grant across draft revisions, with exact-current-artifact validation. [AI Director contract](AI_DIRECTOR.md).
 
 Per pausio_analyze_montage_pauses il parametro opzionale preset accetta
 natural, balanced e dynamic. Confronta le proposte sulla stessa revisione
@@ -319,3 +319,9 @@ provisioned verified Mac runtime; it fails closed. See [setup](HYPERFRAMES_TEMPL
 ## Piano editoriale
 
 Vedi [processo e collaudo](EDITORIAL_WORKFLOW.md). In Studio salva il brief dal piano della variante. Rileggilo con `pausio_get_editorial_plan`, aggiorna la scheda con `pausio_save_editorial_step` e ricarica in Studio. Verifica che la revisione video resti invariata e che versioni obsolete e accessi parziali siano respinti.
+
+### Confronto di ritmo
+
+Salva la sequenza paper dopo la scelta narrativa. Con AI Director completo usa `pausio_generate_editorial_trials` con scope, variant, revision e version o il pulsante «Confronta tre ritmi» del piano. Attendi `pausio_get_montage_job`, poi rileggi trials da `pausio_get_editorial_plan`. La generazione aggiorna le tre schede di prova senza cambiare la timeline. Controlla prima eventuali annotazioni manuali.
+
+Natural riproduce lo storyboard. Balanced e tight accorciano silenzi interni confermati da audio QC e parole complete mantenendo 240 o 140 ms per lato. Prepara prima trascrizioni e analisi audio. Le lacune di allineamento conservano le frasi. Limiti di 180 secondi e 24 clip per prova. Le selezioni identiche condividono il render a 360 × 640. Confronta durata misurata, raccordi e bordi incerti. Usa render natural, balanced o tight nei tool frame/audio della variante con i consensi esistenti. Ascolta i raccordi prima della scelta. Per applicare la selezione verifica la proposta clip.replace senza reason e conferma la scelta creativa. Export manuale.

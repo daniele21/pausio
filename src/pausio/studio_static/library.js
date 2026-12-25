@@ -130,9 +130,40 @@
       $('ed-step').value=result.resume;$('ed-fields').disabled=false;
       $('ed-status').textContent='Piano v'+result.version+' · Montaggio r'+result.revision;
       editorialDraw();
+      const panel=$('ed-trials');
+      panel.replaceChildren();
+      $('ed-render').disabled=!result.latest.paper||result.latest.paper.stale;
+      for(const [name,item] of Object.entries(result.trials)){
+        const label={natural:'Naturale',balanced:'Bilanciato',tight:'Sintetico'}[name];
+        const player=document.createElement('video');
+        player.controls=true;player.preload='metadata';player.style.width='100%';
+        player.src=apiURL('media',{...scope(),revision:result.revision,kind:name,token:item.sha256});
+        player.onplay=()=>panel.querySelectorAll('video').forEach(v=>{if(v!==player)v.pause();});
+        const title=document.createElement('strong');
+        title.textContent=label+' · '+seconds(item.duration_ms)+' s · risparmio '+seconds(item.saved_ms)+' s · '+item.joins+' raccordi';
+        const info=document.createElement('p');
+        info.textContent=(item.source_profile===name?'':'Identico a '+item.source_profile+'. ')+Object.entries(item.speech_edges).map(([k,v])=>k+' '+v).join(' · ');
+        const choose=document.createElement('button');
+        choose.type='button';choose.textContent='Verifica '+label;
+        choose.onclick=()=>{$('ed-step').value=name;editorialDraw();editorialRequest('proposal-validate');};
+        panel.append(title,player,info,choose);
+      }
     }catch(e){$('ed-status').textContent=e.message;}
   }
   $('editorial').ontoggle=()=>{if($('editorial').open&&!notebook)editorialRequest('editorial-plan');};
+  $('ed-render').onclick=async()=>{
+    if(!notebook||locked())return;
+    const key=notebookKey;
+    $('ed-render').disabled=true;
+    try{
+      await post('job',{...scope(),kind:'editorial-trials',version:notebook.version,revision:notebook.revision});
+      do {await refresh();if(key!==JSON.stringify(scope()))return;
+        if(data.job.status==='running')await new Promise(resolve=>setTimeout(resolve,900));
+      }while(data.job.status==='running');
+      if(data.job.status==='error')throw Error(data.job.error);
+      await editorialRequest('editorial-plan');
+    }catch(e){$('ed-status').textContent=e.message;$('ed-render').disabled=false;}
+  };
   $('ed-step').onchange=editorialDraw;
   $('ed-load').onclick=()=>editorialRequest('editorial-plan');
   $('ed-add').onclick=()=>editorialRow();
@@ -509,8 +540,8 @@
     drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant,data.job); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     readinessUI.draw(p,busy,session+':'+variant);
     rangeUI.draw(p,data.job,busy,session+':'+variant);
-    if(notebook && notebookKey!==JSON.stringify(scope())){
-      notebook=null;$('editorial').open=false;$('ed-fields').disabled=true;
+    if(notebook && (notebookKey!==JSON.stringify(scope())||notebook.revision!==p?.revision)){
+      notebook=null;$('ed-trials').replaceChildren();$('editorial').open=false;$('ed-fields').disabled=true;
       $('ed-note').value='';$('ed-clips').replaceChildren();$('ed-status').textContent='';
     }
     compareUI.draw(p,busy,session+':'+variant);

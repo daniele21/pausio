@@ -63,4 +63,10 @@ P0. Le schede brief, analysis, direction e paper documentano il ragionamento. na
 
 P0. L’agente esegue analisi semantica, confronto e revisione con gli strumenti disponibili. Il salvataggio non genera render né applica modifiche. Per validare rimuovere reason dai clip e usare il validatore di proposta esistente sulla revisione corrente. Registrare le prove nel registro esperimenti. Il via libera creativo va verificato nella conversazione. Le schede non concedono autorizzazioni.
 
-P1. Automatizzare il confronto affiancato delle selezioni, il collegamento ai render e l’invalidazione delle fasi dipendenti dal brief. Verificare sul Mac con una sessione multisorgente e una singola. Prima del merge richiedere local-ci/mac sul commit esatto.
+P1. Estendere l’invalidazione delle fasi dipendenti dal brief. Verificare sul Mac con una sessione multisorgente e una singola. Prima del merge richiedere local-ci/mac sul commit esatto.
+
+### Confronto di ritmo
+
+Salva la sequenza paper dopo la scelta narrativa. Con AI Director completo usa `pausio_generate_editorial_trials` con scope, variant, revision e version o il pulsante «Confronta tre ritmi» del piano. Attendi `pausio_get_montage_job`, poi rileggi trials da `pausio_get_editorial_plan`. La generazione aggiorna le tre schede di prova senza cambiare la timeline. Controlla prima eventuali annotazioni manuali.
+
+Natural riproduce lo storyboard. Balanced e tight accorciano silenzi interni confermati da audio QC e parole complete mantenendo 240 o 140 ms per lato. Prepara prima trascrizioni e analisi audio. Le lacune di allineamento conservano le frasi. Limiti di 180 secondi e 24 clip per prova. Le selezioni identiche condividono il render a 360 × 640. Confronta durata misurata, raccordi e bordi incerti. Usa render natural, balanced o tight nei tool frame/audio della variante con i consensi esistenti. Ascolta i raccordi prima della scelta. Per applicare la selezione verifica la proposta clip.replace senza reason e conferma la scelta creativa. Export manuale.

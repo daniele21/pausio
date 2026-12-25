@@ -97,6 +97,7 @@ def handle(studio, args, access=None, *, save=False):
             latest.setdefault(item["step"], item)
             if len(recent) < 10:
                 recent.append({k:item[k] for k in ("version","step","actor","revision","created_at")})
-        return dict(schema_version=1, revision=tape.revision, version=version, variant=variant,
+        from .editorial_trials import ready
+        return dict(trials=ready(latest, tape), schema_version=1, revision=tape.revision, version=version, variant=variant,
                     latest=latest, recent=recent, guide=GUIDE, timeline_changed=False,
                     resume=recent[0]["step"] if recent else "brief")

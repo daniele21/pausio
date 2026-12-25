@@ -61,6 +61,10 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.locator("#ed-add").click()
                     for i,value in enumerate(["100","3100","Strong start"]):
                         page.locator("#ed-clips input").nth(i).fill(value)
+                    page.locator("#ed-save").click()
+                    page.wait_for_function("document.querySelector('#ed-status').textContent.includes('v2')")
+                    page.locator("#ed-render").click()
+                    page.wait_for_function("document.querySelectorAll('#ed-trials video').length === 3")
                     page.locator("#ed-check").click()
                     page.locator("#cancel-proposal").click()
                     page.locator("#editorial > summary").click()
