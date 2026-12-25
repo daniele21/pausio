@@ -288,7 +288,10 @@ Do not change existing cuts or audio in a graphics-only experiment.
 
 
 ## HyperFrames
-Discover the current montage's `hyperframes` catalog. Use the actual
+Discover the current montage's `hyperframes` catalog, including the pinned
+registry revision, component IDs and design profile. Follow the local official
+HyperFrames skill adaptations in `.agents/skills/`: registry-first selection,
+semantic timing and in-context review. Use the actual
 `pausio_generate_hyperframes_asset` only when available in both client and
 runtime. Poll the scoped job and validate the returned placement command
 before draft apply. Compare preview frames at semantic beats with the

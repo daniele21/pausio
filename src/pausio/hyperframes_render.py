@@ -195,6 +195,8 @@ def render_asset(recipe, *, cancelled=lambda: False):
                 raise LibraryError("Render HyperFrames annullato.")
             yield path, {"renderer": "hyperframes", "renderer_version": manifest["version"],
                          "recipe_sha256": scene["recipe_sha256"], "template": scene["template"],
+                         "profile": scene["profile"], "registry_revision": scene["registry_revision"],
+                         "registry_components": scene["registry_components"],
                          "role": "image" if image else "video",
                          "duration_ms": scene["duration_ms"], "placement": scene["placement"]}
     except (OSError, ValueError, TypeError, MediaError, subprocess.SubprocessError):

@@ -422,7 +422,9 @@ class MultiSourceHTTP(unittest.TestCase):
             scene=templates.compile_scene(r)
             yield path,{"renderer":"hyperframes","renderer_version":"0.0.0",
                         "role":"image","template":scene["template"],"duration_ms":scene["duration_ms"],
-                        "recipe_sha256":scene["recipe_sha256"],"placement":scene["placement"]}
+                        "recipe_sha256":scene["recipe_sha256"],"placement":scene["placement"],
+                        "profile":scene["profile"],"registry_revision":scene["registry_revision"],
+                        "registry_components":scene["registry_components"]}
         client=StudioClient(self.server.server_port)
         def grant(upload):
             status=self.req("POST","/api/library/grant-session",{"session":"shoot","variant":"angle-a",
@@ -446,6 +448,10 @@ class MultiSourceHTTP(unittest.TestCase):
             remote=call_tool("pausio_get_montage_job",{"scope":scope,"variant":"angle-a"},client)["job"]["hyperframes"]
             self.assertEqual(remote["asset"],ui["asset"])
             self.assertEqual(remote["recipe_sha256"],ui["recipe_sha256"])
+            self.assertEqual(projection["hyperframes"]["registry_revision"],templates.registry.REVISION)
+            for field in ("profile","registry_revision","registry_components"):
+                self.assertEqual(remote[field],ui[field])
+            self.assertEqual(remote["registry_components"],["titlecard-calm"])
             self.assertFalse(remote["placed"])
             self.assertEqual(self.state()["project"]["revision"],p["revision"])
             self.assertEqual(self.state()["project"]["image_overlays"],[])

@@ -12,9 +12,10 @@ import re
 from copy import deepcopy
 
 from .media_library import LibraryError
+from . import hyperframes_registry as registry
 
 VERSION = 1
-PROFILE = "modern-tech-editorial-v2"
+PROFILE = "modern-tech-editorial-v3-registry"
 PALETTE = {
     "dark": dict(canvas="#07101F", ink="#F4F7FB", body="#DCE5F2", secondary="#AEBBD0",
                  accent="#6F9CFF", line="#20314A"),
@@ -51,9 +52,10 @@ TEMPLATES = {
 
 def catalog():
     """No filesystem paths or arbitrary source fields are exposed."""
-    return {"recipe_version": VERSION, "profile": PROFILE, "themes": list(PALETTE),
+    return {"recipe_version": VERSION, "profile": PROFILE, "registry_revision": registry.REVISION, "themes": list(PALETTE),
             "templates": [{"id": key, "label": spec[0], "min_duration_ms": spec[1],
                            "max_duration_ms": spec[2], "role": spec[3],
+                           "registry_components": list(registry.COMPONENTS[key]),
                            "fields": [{"name": n, "label": title, "max_length": limit, "placeholder": demo}
                                       for n, title, limit, demo in spec[4]], "beats": list(spec[5])}
                           for key, spec in TEMPLATES.items()]}
@@ -122,8 +124,11 @@ def compile_scene(raw):
         # Pausio x/y are percentages of remaining free space, not centers.
         placement = {"x_pct": 16, "y_pct": 14, "width_pct": 56}
         shape("surface", 0, 0, width, height, radius=12)
-        text("heading", v["line1"], 32, 14, 540, 76, 64 if key == "editorial-hook" else 54, display=True, weight=800)
-        text("emphasis", v["line2"], 32, 88, 540, 80, 68 if key == "editorial-hook" else 58, "accent", 800, True)
+        # Calm title card: two levels, not a second full headline.
+        text("heading", v["line1"], 32, 16, 540, 66, 48, display=True, weight=800)
+        if key == "key-takeaway":
+            shape("rule", 32, 84, 80, 2, "line")
+        text("emphasis", v["line2"], 32, 91, 540, 74, 58, "accent", 800, True)
     elif key == "worked-example":
         shape("surface", 0, 0, width, height)
         text("label", v["context"], 96, 490, 816, 48, 34, "secondary")
@@ -135,7 +140,7 @@ def compile_scene(raw):
     elif key == "evidence-metric":
         shape("surface", 0, 0, width, height)
         text("label", v["context"], 96, 420, 816, 52, 34, "secondary")
-        text("number", v["value"], 96, 500, 816, 170, 144, "accent", enter=280)
+        text("number", v["value"], 96, 500, 816, 170, min(144, int(816 / (max(1, len(v["value"])) * .68))), "accent", enter=280)
         text("unit", v["unit"], 96, 670, 816, 65, 48, "body")
         shape("rule", 96, 780, 816, 2, "line")
         text("heading", v["insight"], 96, 830, 816, 120, 54, weight=800, display=True)
@@ -163,6 +168,7 @@ def compile_scene(raw):
         raise _invalid()
     return dict(version=VERSION, profile=PROFILE, template=key, theme=theme, duration_ms=duration,
                 width=width, height=height, placement=placement, nodes=nodes,
+                registry_revision=registry.REVISION, registry_components=list(registry.COMPONENTS[key]),
                 recipe_sha256=hashlib.sha256(json.dumps(recipe, ensure_ascii=False, sort_keys=True,
                                                        separators=(",", ":")).encode()).hexdigest())
 
@@ -170,30 +176,28 @@ def compile_scene(raw):
 def composition_html(scene):
     """Only call with the result of compile_scene, never a request object."""
     duration = f'{scene["duration_ms"]/1000:.3f}'
-    nodes, animations = [], []
+    nodes = []
     for i, n in enumerate(scene["nodes"]):
         style = f'position:absolute;left:{n["x"]}px;top:{n["y"]}px;width:{n["w"]}px;height:{n["h"]}px;'
         if n["kind"] == "shape":
             style += f'background:{n["color"]};border-radius:{n["radius"]}px'
-            value = ""
         else:
             style += (f'display:flex;align-items:center;color:{n["color"]};font:{n["weight"]} '
                       f'{n["size"]}px "{n["family"]}";line-height:1;white-space:nowrap;overflow:visible')
-            value = html.escape(n["value"], quote=True)
-            if n["enter"]:
-                animations.append(f'tl.fromTo("#a{i}",{{opacity:0,y:24}},'
-                                  f'{{opacity:1,y:0,duration:0.28,ease:"power2.out"}},{n["enter"]/1000:.3f});')
-        nodes.append(f'<div id="a{i}" data-atom="{n["atom"]}" style="{html.escape(style, quote=True)}">{value}</div>')
+        attrs, value = registry.fragment(scene["template"], n)
+        nodes.append(f'<div id="a{i}" data-atom="{n["atom"]}"{attrs} style="{html.escape(style, quote=True)}">{value}</div>')
+    animations = registry.timeline(scene["template"], scene["nodes"])
     static = " data-no-timeline" if not animations else ""
     return f"""<!doctype html><html lang="it"><head><meta charset="utf-8">
 <style>html,body{{margin:0;padding:0;background:transparent}}*{{box-sizing:border-box}}
 @font-face{{font-family:"Plus Jakarta Sans";src:url("./display-800.ttf");font-weight:800}}
 @font-face{{font-family:Inter;src:url("./inter-700.ttf");font-weight:700}}
-@font-face{{font-family:Inter;src:url("./inter-400.ttf");font-weight:400}}</style></head>
+@font-face{{font-family:Inter;src:url("./inter-400.ttf");font-weight:400}}
+{registry.CSS}</style></head>
 <body><div id="root" data-composition-id="main" data-start="0" data-duration="{duration}" data-width="{scene["width"]}" data-height="{scene["height"]}"{static} style="position:relative;width:{scene["width"]}px;height:{scene["height"]}px;overflow:hidden">
 <div id="scene-clip" class="clip" data-start="0" data-duration="{duration}" data-track-index="1" style="position:absolute;inset:0">
-{''.join(nodes)}</div></div><script src="./gsap.min.js"></script><script>
+{registry.lockup(scene['template'], ''.join(nodes))}</div></div><script src="./gsap.min.js"></script><script>
 window.__timelines=window.__timelines||{{}};const tl=gsap.timeline({{paused:true}});
-{''.join(animations)}
+{animations}
 window.__timelines.main=tl;
 </script></body></html>"""

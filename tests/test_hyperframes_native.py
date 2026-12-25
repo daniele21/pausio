@@ -15,3 +15,6 @@ class NativeHyperFrames(unittest.TestCase):
                     self.assertTrue(path.is_file())
                     self.assertEqual(result["renderer"],"hyperframes")
                     self.assertEqual(result["role"],spec["role"])
+                    self.assertEqual(result["profile"],t.catalog()["profile"])
+                    self.assertEqual(result["registry_revision"],t.catalog()["registry_revision"])
+                    self.assertEqual(result["registry_components"],spec["registry_components"])

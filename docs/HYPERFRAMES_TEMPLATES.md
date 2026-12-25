@@ -1,6 +1,6 @@
 # HyperFrames: atomic social graphics
 
-One native generation service. Six templates in `modern-tech-editorial-v2`:
+One native generation service. Six templates in `modern-tech-editorial-v3-registry`:
 editorial hook and takeaway (compact PNG), worked example, sourced metric,
 comparison and three-step process (silent animated 9:16 MP4). Design tokens,
 spacing, actual typography and simple semantic emphasis are fixed in the
@@ -8,6 +8,30 @@ compiler. Only content, light/dark theme, duration (100 ms increments for video)
 are editable. Use a metric only with an actual supported value and source.
 Use one strong idea at a time; talking head and original voice remain the
 default. Draw attention to concepts rather than repeat every caption.
+
+## Registry-first design
+
+The active four skills are documented in [AGENT_SKILLS.md](AGENT_SKILLS.md).
+Official registry source and technical references are vendored unchanged at
+`7c09b18988346d5a7d28bf47c5b6b4b5bfd6149a` (Apache-2.0, see
+`third_party/hyperframes/UPSTREAM.json`). The compiler uses adapted fragments
+and seekable motion in `hyperframes_registry.py`, not archived demo pages.
+
+| Recipe | Official component(s) | Pausio adaptation |
+| --- | --- | --- |
+| editorial-hook | titlecard-calm | Compact static two-level title; lower visual density |
+| key-takeaway | titlecard-lockup | Accent wordmark, subtle hairline, static hold |
+| worked-example | text-stagger, beat-timeline | Word reveal then result on the semantic cue |
+| evidence-metric | number-pop-in | Contiguous digits, restrained entry, real source |
+| comparison | beat-timeline | Two semantic rows, second row revealed together |
+| process-flow | beat-timeline | Three grouped steps, no fabricated progress |
+
+The existing recipe version and IDs are unchanged. The catalog and actual
+native job result report the design profile, pinned registry revision and
+component IDs. Colors, spacing, Inter/Plus Jakarta Sans, local GSAP, and the
+bounds stay Pausio-owned. No upstream CDN, SFX, automatic installs or remote
+services. Use the title as a compact overlay, not a duplicate caption;
+native browser validation and in-context phone-scale preview are required.
 
 ## Operator provisioning on Apple Silicon
 
@@ -59,7 +83,7 @@ start/duration/beat timings, generate, and add the returned asset. MCP:
  "beats":{"second_ms":2420}}
 ```
 
-Poll the scoped job. The result contains renderer/version, recipe digest,
+Poll the scoped job. The result contains renderer/version, design profile, registry revision and component IDs, recipe digest,
 asset hash, and a typed overlay command for the exact revision. Validate
 before stage/apply; do not generate blindly, observe the preview at entry,
 motion and exit. Native renderer outputs are silent, so the existing voice

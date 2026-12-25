@@ -210,6 +210,15 @@ and human-reviewed capabilities. Keep private benchmark inputs out of public fix
 
 
 ### Native HyperFrames
+- Load the [official HyperFrames skill adapted for Pausio](.agents/skills/hyperframes/SKILL.md)
+  first, plus [registry](.agents/skills/hyperframes-registry/SKILL.md),
+  [CLI](.agents/skills/hyperframes-cli/SKILL.md) and
+  [media-use](.agents/skills/media-use/SKILL.md) as relevant. Use the registry
+  before implementing new motion or title components. Original pinned Apache-2.0
+  sources are archived in `third_party/hyperframes/`; only the local adapted
+  skills/code are active. Never execute upstream telemetry, cloud, SFX,
+  automatic installs or external network calls. Maintain the existing Pausio
+  design system, local runtime, typed recipes, and UI/MCP parity.
 - One canonical typed recipe catalog/compiler and one Studio job for both UI and MCP.
   Only bounded text, durations, theme and beat timings enter the compiler; never
   accept caller HTML/CSS/JS, URLs, paths, fonts or executable source.

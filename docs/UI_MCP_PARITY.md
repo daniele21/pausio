@@ -1050,8 +1050,8 @@ is unknown; contrast/colour/physical-pixel review, phone-size viewing and
 listening stay human.
 
 ### Native HyperFrames atomic composition
-The [runtime contract](HYPERFRAMES_TEMPLATES.md) defines six typed recipes. Studio
-composition controls and MCP discovery read the same catalog; Studio
+The [runtime contract](HYPERFRAMES_TEMPLATES.md) defines six typed recipes built from pinned official registry components. Studio
+composition controls and MCP discovery read the same catalog (including the design profile, registry revision and component IDs); Studio
 `kind:hyperframes` job and `pausio_generate_hyperframes_asset` share validation,
 bounded render, immutable private asset ingestion and the suggested normal
 overlay command. Neither surface automatically places the generated asset.
