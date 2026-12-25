@@ -389,7 +389,21 @@ class MontageAccess:
             if job.get("missing_vad"):
                 result["missing_vad"] = True
             if report and report["revision"] == tape.revision and report["variant"] == access.variant:
-                result["benchmark"] = {"revision":tape.revision,"takes":report["takes"]}
+                takes_out = report["takes"]
+                if not access.text:
+                    takes_out = []
+                    for item in report["takes"]:
+                        ev = item.get("evidence")
+                        if isinstance(ev, dict):
+                            sanitized_cands = [
+                                {k: v for k, v in c.items() if k not in ("left_word", "right_word")}
+                                for c in ev.get("candidates", ())
+                            ]
+                            ev = {**ev, "candidates": sanitized_cands}
+                            takes_out.append({**item, "evidence": ev})
+                        else:
+                            takes_out.append(item)
+                result["benchmark"] = {"revision":tape.revision,"takes":takes_out}
             proposal = job.get("pause_proposal")
             if proposal and proposal["revision"] == tape.revision and proposal["variant"] == access.variant:
                 result["pause_proposal"] = {k: proposal[k] for k in (

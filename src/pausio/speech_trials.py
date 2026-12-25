@@ -104,6 +104,55 @@ def benchmark(path, duration, protection=None):
     return rows
 
 
+def evidence_report(path, duration, *, transcript=None, cues=(), protection=None, min_asr_gap_ms=150):
+    """Run one offline decode + Silero pass and return benchmark plus unified pause evidence."""
+    from pausio.pause_evidence import analyze_pause_evidence
+
+    pcm = decode(path, 0, duration)
+    protection = protection or speech_protection(duration, transcript, cues)
+    scores = silero_scores(pcm)
+    vad_map = {
+        "webrtc": next(detections(pcm, "webrtc", [1]))[1],
+        "silero": next(detections(pcm, "silero", [50], scores=scores))[1],
+    }
+    rows = []
+    for engine, levels in MODES.items():
+        eng_scores = scores if engine == "silero" else None
+        for level, gaps in detections(pcm, engine, levels, scores=eng_scores):
+            saved, protected = {}, {}
+            safe, count = protection.safe_gaps(gaps, end=duration) if protection else ([], 0)
+            for preset in CUT_PRESETS:
+                kept = propose_segments(duration, gaps, trial_policy(preset))
+                saved[preset] = duration - sum(x.duration_ms for x in kept)
+                if protection and protection.intervals:
+                    guarded = propose_segments(duration, safe, trial_policy(preset))
+                    protected[preset] = duration - sum(x.duration_ms for x in guarded)
+            row = dict(
+                engine=engine,
+                level=level,
+                gaps=len(gaps),
+                longest_ms=max((g.duration_ms for g in gaps), default=0),
+                potential_ms=saved,
+                protected_potential_ms=protected or None,
+                protected_count=count,
+            )
+            if engine == "silero":
+                row["reconciliation"] = reconcile(
+                    gaps, scores, protection, start=0, end=duration, source_duration=duration
+                )
+            rows.append(row)
+    evidence = analyze_pause_evidence(
+        pcm,
+        duration_ms=duration,
+        transcript=transcript,
+        cues=cues,
+        vad_gaps_by_engine=vad_map,
+        silero_scores=scores,
+        min_asr_gap_ms=min_asr_gap_ms,
+    )
+    return {"benchmark": rows, "evidence": evidence}
+
+
 def trial_policy(preset):
     policy = policy_from_cut_settings(dict(preset=preset, **CUT_PRESETS[preset]))
     return replace(policy, speech_padding_before_ms=max(200,policy.speech_padding_before_ms),

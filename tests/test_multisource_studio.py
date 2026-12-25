@@ -289,9 +289,15 @@ class MultiSourceHTTP(unittest.TestCase):
             call_tool("pausio_analyze_montage_pauses",dict(scope=scope,variant="angle-a",
                       revision=project["revision"],assets=[asset]),client)
             self.wait_job()
-            rows=call_tool("pausio_get_montage_job",dict(scope=scope,variant="angle-a"),client)["job"]["benchmark"]["takes"][0]["results"]
+            take_report=call_tool("pausio_get_montage_job",dict(scope=scope,variant="angle-a"),client)["job"]["benchmark"]["takes"][0]
+            rows=take_report["results"]
             self.assertEqual(len(rows),7)
             self.assertEqual(rows[5]["reconciliation"],remote["reconciliation"])
+            ev=take_report["evidence"]
+            self.assertTrue(ev["review_only"])
+            self.assertIn("dynamic_range_db",ev["energy"])
+            self.assertIn("anomalies",ev)
+            self.assertIn("candidates",ev)
 
     def test_native_pause_review_and_caption_render(self):
         from pausio.media import ffmpeg_has_filter

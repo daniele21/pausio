@@ -864,14 +864,17 @@ class SessionStudio:
                             proposal["command"]={"type":"video.transform.add","payload":{"effect":effect}}
                     self.job = {**self.job,"done":1,"face_proposal":proposal}
                 elif kind == "vad-benchmark":
-                    from pausio.speech_trials import benchmark
+                    from pausio.speech_trials import evidence_report
                     rows = []
                     for asset in body["assets"]:
                         source = self._source(lib,session,asset)
                         _, transcript = self._cached_transcript(lib, session, asset)
                         protection = speech_protection(source["duration_ms"], transcript)
-                        rows.append(dict(asset_id=asset, alignment=protection.summary, results=benchmark(
-                            lib.original(session,asset),source["duration_ms"],protection)))
+                        report = evidence_report(
+                            lib.original(session,asset), source["duration_ms"],
+                            transcript=transcript, protection=protection)
+                        rows.append(dict(asset_id=asset, alignment=protection.summary,
+                                         results=report["benchmark"], evidence=report["evidence"]))
                         self.job = {**self.job,"done":len(rows)}
                     self.job = {**self.job,"benchmark":dict(session=session,variant=body["variant"],
                                                              revision=body["revision"],takes=rows)}
