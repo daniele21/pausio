@@ -49,7 +49,13 @@ export function AudioWorkspace({
   onGoToContent,
 }: AudioWorkspaceProps) {
   const contentPhase = workflow.phases.content;
-  const contentSel = contentPhase.selection;
+  const phase = workflow.phases.audio;
+  const sources = contentPhase.selection?.audio_sources ?? [];
+  const [tab, setTab] = useState('');
+  const current = sources.find(x => x.alternative_id === tab)
+    ?? sources.find(x => x.alternative_id === phase.selection?.content_alternative_id)
+    ?? sources[0];
+  const contentSel = current ? {...current, clip_count: undefined} : contentPhase.selection;
   const lockedContentAlt = contentPhase.analysis?.alternatives.find(
     (a) => a.alternative_id === contentSel?.alternative_id,
   );
@@ -63,9 +69,9 @@ export function AudioWorkspace({
     lockedContentAlt?.duration_ms ??
     sumClipDurationMs(lockedContentAlt?.clips);
 
-  const phase = workflow.phases.audio;
-  const analysis = phase.analysis;
-  const selection = phase.selection;
+  const analysis = current ? phase.by_source?.[current.alternative_id] ?? null : phase.analysis;
+  const selection = !current || phase.selection?.content_alternative_id === current.alternative_id
+    ? phase.selection : null;
   const alternatives = [...(analysis?.alternatives ?? [])].sort(
     (a, b) => a.rank - b.rank,
   );
@@ -165,6 +171,17 @@ export function AudioWorkspace({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {sources.length > 1 && <div role="group" aria-label="Montaggi in confronto"
+        style={{display:'flex', flexWrap:'wrap', gap:8}}>
+        {sources.map(({alternative_id: id, title}) => (
+          <button key={id} type="button" aria-pressed={current?.alternative_id === id}
+            className={current?.alternative_id === id ? 'btn btn-primary btn-wrap' : 'btn btn-ghost btn-wrap'}
+            onClick={() => setTab(id)}>
+            {title} · {phase.selection?.content_alternative_id === id ? 'Scelta' :
+              phase.by_source?.[id] ? 'Pronta' : 'Da analizzare'}
+          </button>
+        ))}
+      </div>}
       <div className="wf-locked-strip">
         <span>
           <strong>Contenuto bloccato ✓</strong> ·{' '}
@@ -206,8 +223,8 @@ export function AudioWorkspace({
           <h2>In attesa delle alternative di ritmo audio</h2>
           <p>
             Chiedi a ChatGPT o Claude di valutare le pause e la protezione
-            delle parole sulla selezione narrativa bloccata, e di salvare fino a
-            3 profili audio tramite{' '}
+            delle parole per ciascun montaggio selezionato e di salvare fino a
+            4 profili audio per montaggio tramite{' '}
             <span className="wf-code-inline">
               pausio_save_editorial_analysis
             </span>

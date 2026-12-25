@@ -941,6 +941,20 @@ def compute_workflow_state(
     a_sel = latest_selection.get("audio")
     c_lock_id = phases["content"]["locked_selection_id"]
 
+    # Each source keeps its own latest audio proposal under the same content lock.
+    by_source = {}
+    if c_lock_id and c_sel and c_sel.get("audio_sources"):
+        for row in analyses:
+            if row.get("phase") == "audio" and row.get("parent_selection_id") == c_lock_id:
+                by_source.setdefault(row.get("content_alternative_id"), row)
+        a_ana = next(iter(by_source.values()), None)
+        if a_sel and a_sel.get("parent_selection_id") != c_lock_id:
+            a_sel = None
+        if a_sel:
+            a_ana = by_source.get(a_sel.get("content_alternative_id"), a_ana)
+        latest_analysis["audio"] = a_ana
+        latest_selection["audio"] = a_sel
+
     def _audio_reasons(entry: dict[str, Any]) -> list[str]:
         reasons = _entry_input_stale_reasons(entry, brief_fp, takes_fp)
         if c_lock_id is None:
@@ -969,6 +983,7 @@ def compute_workflow_state(
 
     phases["audio"] = {
         "phase": "audio",
+        "by_source": by_source,
         "status": a_status,
         "stale": a_status == "stale",
         "stale_reasons": a_reasons,
@@ -1057,6 +1072,8 @@ def compute_workflow_state(
     for entry in analyses:
         phase = entry.get("phase")
         if phase not in PHASES:
+            continue
+        if phase == "audio" and any(entry is a for a in by_source.values()):
             continue
         is_latest = latest_analysis.get(phase) is entry
         is_stale = phase_stale_flags[phase]["ana"] if is_latest else True

@@ -367,6 +367,10 @@ class DirectorProductionContract(unittest.TestCase):
         from pausio.montage_access import MONTAGE_OPERATIONS, MONTAGE_EDIT_TYPES, MAX_BATCH_EDITS
         schemas = {t["name"]: t["inputSchema"] for t in TOOLS}
         self.assertEqual(len(schemas), len(TOOLS))
+        choices = schemas["pausio_select_editorial_alternative"]["properties"]["alternative_ids"]
+        self.assertEqual(choices["maxItems"], 4)
+        self.assertTrue(choices["uniqueItems"])
+        self.assertIn("content_alternative_id", schemas["pausio_save_editorial_analysis"]["properties"])
         # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness,
         # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history),
         # +1 SP-06 experiment log write (its reads ride on compare's experiment_log),

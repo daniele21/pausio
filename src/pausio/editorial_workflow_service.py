@@ -162,7 +162,7 @@ def save_brief(studio: Any, args: dict[str, Any], access: Any | None = None) -> 
 def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
     key = "scope" if access is not None else "session"
     required = {key, "variant", "workflow_version", "revision", "phase", "summary", "alternatives"}
-    optional = {"take_coverage", "parent_selection_id", "restore_cut"}
+    optional = {"take_coverage", "parent_selection_id", "restore_cut", "content_alternative_id"}
     if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
         raise LibraryError("Parametri non validi.")
     with studio.lock, studio.library() as lib, lib._write():
@@ -180,6 +180,8 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
         parent_clips: list[dict[str, Any]] | None = None
         parent_selection_id: str | None = None
 
+        if phase != "audio" and "content_alternative_id" in args:
+            raise LibraryError("Origine montaggio ammessa solo per Audio.")
         if phase == "audio":
             parent_selection = state["locks"].get("content")
             if not parent_selection:
@@ -188,7 +190,13 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
             if args.get("parent_selection_id") not in (None, parent_selection_id):
                 raise store.ConflictError("Versione del blocco Contenuti superata. Rileggi lo stato.")
             content_ana = store.get_analysis(lib.db, session, variant, parent_selection["analysis_id"])
-            parent_alt = _find_alternative(content_ana, parent_selection["alternative_id"])
+            choices = parent_selection.get("audio_sources", [parent_selection])
+            origin = args.get("content_alternative_id")
+            if len(choices) == 1 and origin is None:
+                origin = parent_selection["alternative_id"]
+            if origin not in [item["alternative_id"] for item in choices]:
+                raise LibraryError("Specifica content_alternative_id tra i montaggi selezionati.")
+            parent_alt = _find_alternative(content_ana, origin)
             parent_clips = parent_alt.get("clips")
         elif phase == "video":
             parent_selection = state["locks"].get("audio")
@@ -251,6 +259,8 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
         except wf.WorkflowValidationError as exc:
             raise LibraryError(str(exc)) from exc
 
+        if phase == "audio":
+            normalized["content_alternative_id"] = origin
         analysis_id = f"ana-{phase}-{uuid.uuid4().hex[:16]}"
         store.save_analysis(
             lib.db,
@@ -322,7 +332,7 @@ def select_alternative(studio: Any, args: dict[str, Any], access: Any | None = N
         "alternative_id",
         "reason",
     }
-    optional = {"decision_mode"}
+    optional = {"decision_mode", "alternative_ids"}
     if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
         raise LibraryError("Parametri non validi.")
     with studio.lock, studio.library() as lib, lib._write():
@@ -363,6 +373,13 @@ def select_alternative(studio: Any, args: dict[str, Any], access: Any | None = N
             if analysis.get("parent_selection_id") != parent_selection_id:
                 raise store.ConflictError("Analisi Video basata su un blocco Audio superato.")
 
+        if "alternative_ids" in args:
+            ids = args["alternative_ids"]
+            if (phase != "content" or not isinstance(ids, list) or not 1 <= len(ids) <= 4
+                    or not all(isinstance(x, str) for x in ids) or len(set(ids)) != len(ids)
+                    or ids[0] != args["alternative_id"]
+                    or (state["phases"]["content"]["analysis"] or {}).get("analysis_id") != args["analysis_id"]):
+                raise LibraryError("Selezione non valida. Scegli da uno a quattro montaggi correnti.")
         # Server always assigns actor; MCP callers cannot claim human click.
         decision_mode = "delegated" if access is not None else args.get("decision_mode", "human")
         try:
@@ -376,6 +393,13 @@ def select_alternative(studio: Any, args: dict[str, Any], access: Any | None = N
         except wf.WorkflowValidationError as exc:
             raise LibraryError(str(exc)) from exc
 
+        if phase == "content" and "alternative_ids" in args:
+            selection_payload["audio_sources"] = [
+                {k: item[k] for k in ("alternative_id", "title", "duration_ms")}
+                for item in (_find_alternative(analysis, aid) for aid in args["alternative_ids"])
+            ]
+        if phase == "audio" and "content_alternative_id" in analysis:
+            selection_payload["content_alternative_id"] = analysis["content_alternative_id"]
         selection_id = f"sel-{phase}-{uuid.uuid4().hex[:16]}"
         store.save_selection(
             lib.db,
@@ -426,6 +450,8 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
         if not lock:
             raise LibraryError(f"La fase {phase} non ha una selezione valida e aggiornata.")
 
+        if phase == "content" and len(lock.get("audio_sources", [])) > 1:
+            raise LibraryError("Più montaggi in confronto. Scegli un risultato Audio prima di applicare.")
         applied_commands = 0
         proposed = tape
 
