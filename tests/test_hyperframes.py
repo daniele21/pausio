@@ -21,6 +21,7 @@ class HyperFramesRecipes(unittest.TestCase):
                     self.assertEqual(len(a["recipe_sha256"]),64)
                     self.assertTrue(all(n["x"]+n["w"]<=a["width"] and n["y"]+n["h"]<=a["height"] for n in a["nodes"]))
                     self.assertIn("gsap.min.js",t.composition_html(a))
+                    self.assertIn("font-src 'self' data:;", t.composition_html(a))
     def test_injection_and_invalid_recipes(self):
         r=demo(t.catalog()["templates"][0])
         r["values"]["line1"]="<script>alert(1)</script>"
