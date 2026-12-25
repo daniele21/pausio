@@ -2,6 +2,8 @@
 
 ## Current priority
 
+**Proposed next P0:** [Sequential editorial Studio and React migration](SEQUENTIAL_EDITORIAL_STUDIO_PLAN.md) (SEQ-00–09). Approve the architecture and implement incremental slices before expanding graphical templates. This is a proposed plan, not shipped functionality; preserve the current Studio/MCP paths and private exact-head Mac CI gate.
+
 Follow the [social post-production plan](SOCIAL_PRODUCTION_PLAN.md) for cross-format releases, MCP discovery, acceptance criteria and native validation. Start with Reference Lab and the Director contract.
 
 ## Phase 0 — Foundation (this commit)
