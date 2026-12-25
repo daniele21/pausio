@@ -19,3 +19,6 @@ Worked example (real fields):
 5. Keep → `pausio_record_montage_experiment({…,baseline,candidate,variable:"cut_timing",verdict:"kept"})`. Revert → `pausio_apply_montage_edits` with `history.undo` steps, then record `verdict:"reverted"` before any new edit (a new edit truncates the candidate). Unsure → `undecided`, ask the creator.
 6. Final: full preview → `pausio_get_montage_readiness` → creator listens, confirms and exports in Studio.
 See docs/AI_DIRECTOR.md "Experimental loop".
+
+
+Follow docs/EDITORIAL_WORKFLOW.md. Read pausio_get_editorial_plan on resume. Reconcile stale evidence. Use the phase skills listed in docs/AGENT_SKILLS.md. Save cumulative summaries and ordered source intervals with pausio_save_editorial_step. Confirm narrative direction, picture lock and graphic choice with the author. Final export remains manual.

@@ -63,7 +63,7 @@ class SceneRecipeUI(unittest.TestCase):
                     self.assertTrue(page.locator("#recipe-apply").is_disabled())
                     # An overflowing title is reported by the dry run and cannot be applied.
                     page.get_by_label("Titolo d'apertura *").fill("W" * 42)
-                    page.get_by_label("Inizio nel montaggio (s)").fill("0.5")
+                    page.locator("#scene-recipes").get_by_label("Inizio nel montaggio (s)").fill("0.5")
                     page.locator("#recipe-preview").click()
                     wait_until(page, "() => document.querySelector('#recipe-issues')")
                     self.assertIn("troppo lungo", page.locator("#recipe-issues").inner_text())
@@ -87,7 +87,7 @@ class SceneRecipeUI(unittest.TestCase):
                     page.set_viewport_size({"width": 1440, "height": 900})
                     layout.select_option("speaker_only")
                     page.get_by_label("Titolo d'apertura *").fill("Il rischio è nei permessi")
-                    page.get_by_label("Inizio nel montaggio (s)").fill("0.5")
+                    page.locator("#scene-recipes").get_by_label("Inizio nel montaggio (s)").fill("0.5")
                     page.locator("#recipe-preview").click()
                     wait_until(page, "() => !document.querySelector('#recipe-apply').disabled")
                     page.locator("#recipe-apply").click()

@@ -739,6 +739,10 @@ class SessionStudio:
                                 "session": body["session"], "range": ready}
                     return dict(self.job)
                 total = 1
+            elif kind == "editorial-trials":
+                from .editorial_trials import baseline
+                baseline(self, lib, body)
+                total = 3
             elif kind in {"preview", "review", "export"}:
                 self._keys(body, ("kind", "session", "variant", "revision"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -942,6 +946,10 @@ class SessionStudio:
                             "alignment": alignment,
                             "source_start_ms": a, "source_end_ms": b,
                         }}
+                elif kind == "editorial-trials":
+                    from .editorial_trials import run
+                    with lib._write():
+                        run(self, lib, body)
                 elif kind == "range":
                     result = montage_range.run(self, lib, body)
                     self.job = {**self.job, "done": 1, "range": result}
@@ -1050,8 +1058,14 @@ class SessionStudio:
             graphic_style=style_profiles.graphic_style(tape.view.style_profile))
 
     def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None,
-                   start_ms=None, duration_ms=None):
+                   start_ms=None, duration_ms=None, token=None):
         with self.library() as lib:
+            if kind in ("natural","balanced","tight"):
+                from .editorial_trials import media
+                tape = self._tape(lib,session,variant)
+                if revision != str(tape.revision) or not token:
+                    raise LibraryError("Prova superata.")
+                return media(self,lib,session,variant,tape,kind,token)[0]
             if kind == "range":
                 tape = self._tape(lib, session, variant)
                 if revision != str(tape.revision):
