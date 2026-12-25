@@ -11,7 +11,7 @@
   let session = query.get('session') || '', variant = query.get('variant') || '';
   let data = {sessions: [], takes: [], variants: [], project: null, job: {status:'idle'}};
   let observation = null, observationSequence = 0, proposal = null, selectedEvidence = new Set(), evidenceSession = null;
-  let mode = variant ? 'edit' : 'videos';
+  let mode = variant ? 'edit' : 'videos', monitorView = 'source', lastPreviewUrl = '';
   let chosen = null, playerProxy = null, pending = false, sequence = 0, lastJob = 'idle', pollTimer;
   const player = $('take-player'), assembly = $('assembly-player');
   const locked = () => pending || data.job.status === 'running';
@@ -33,7 +33,7 @@
     history.replaceState(null,'','/library'+(params.size?'?'+params:''));
   }
   function resetPlayer() { chosen = null; playerProxy = null; player.pause(); player.removeAttribute('src'); player.load(); player.hidden = true; $('player-empty').hidden = false; $('selected-take').textContent = ''; $('player-mode').textContent = 'Nessun take'; }
-  function resetAssembly() { if(assembly.hasAttribute('src')){assembly.pause();assembly.removeAttribute('src');assembly.load();} $('rendered-preview').hidden = true; }
+  function resetAssembly() { lastPreviewUrl = ''; if(assembly.hasAttribute('src')){assembly.pause();assembly.removeAttribute('src');assembly.load();} $('rendered-preview').hidden = true; $('monitor-montage-empty').hidden = false; }
   function setOptions(select, items, current, placeholder) {
     select.replaceChildren(new Option(placeholder,''),...items.map(([id,label])=>new Option(label,id)));
     select.value=current; if (!select.value) select.value='';
@@ -79,25 +79,77 @@
   }
   // The notebook is metadata. Only the existing proposal validator builds a candidate.
   let notebook, notebookKey;
+  const editorialGroups = [
+    ['1. Piano', [['brief','Brief'],['analysis','Analisi'],['direction','Direzione'],['paper','Storyboard']]],
+    ['2. Ritmo', [['natural','Naturale'],['balanced','Bilanciato'],['tight','Sintetico'],['review','Raccordi']]],
+    ['3. Rifinitura', [['design','Grafica'],['quality','Qualità'],['delivery','Consegna']]],
+  ];
+  function updateEditorialTimeHint(startInput, endInput, hint) {
+    const a = startInput.valueAsNumber, b = endInput.valueAsNumber;
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b <= a) {
+      hint.textContent = 'Intervallo';
+      return;
+    }
+    hint.textContent = `${time(Math.round(a))} – ${time(Math.round(b))} · ${seconds(b - a)} s`;
+  }
   function editorialRow(row={}) {
-    const box=document.createElement('fieldset'), take=document.createElement('select');
+    const box=document.createElement('fieldset');
+    box.className='library-ed-clip-row';
+    const takeField=document.createElement('label');
+    takeField.className='library-field';
+    takeField.append(element('span','','Take'));
+    const take=document.createElement('select');
     take.setAttribute('aria-label','Take');
     for(const t of data.takes) take.add(new Option(t.label||t.asset_id.slice(0,10),t.asset_id));
     if(row.asset_id)take.value=row.asset_id;
-    box.append(take);
-    for(const [key,title] of [['start_ms','Inizio sorgente (ms)'],['end_ms','Fine sorgente (ms)'],['reason','Motivazione']]){
+    takeField.append(take);
+    box.append(takeField);
+    const numInputs=[];
+    for(const [key,shortLabel,title] of [['start_ms','Inizio (ms)','Inizio sorgente (ms)'],['end_ms','Fine (ms)','Fine sorgente (ms)'],['reason','Motivazione','Motivazione']]){
+      const field=document.createElement('label');
+      field.className='library-field';
+      field.append(element('span','',shortLabel));
       const input=document.createElement('input'); input.type=key==='reason'?'text':'number';
       input.placeholder=title; input.setAttribute('aria-label',title); input.value=row[key]??'';
-      box.append(input);
+      field.append(input);
+      box.append(field);
+      if(key!=='reason') numInputs.push(input);
     }
-    const remove=document.createElement('button');remove.type='button';remove.textContent='Rimuovi intervallo';
-    remove.onclick=()=>box.remove();box.append(remove);$('ed-clips').append(box);
+    const hint=element('span','library-chip library-ed-time-hint','Intervallo');
+    const syncHint=()=>updateEditorialTimeHint(numInputs[0],numInputs[1],hint);
+    numInputs.forEach(inp=>inp.addEventListener('input',syncHint));
+    syncHint();
+    const remove=document.createElement('button');remove.type='button';remove.className='button button-outline library-ed-remove';remove.textContent='Rimuovi intervallo';
+    remove.onclick=()=>box.remove();
+    box.append(remove,hint);
+    $('ed-clips').append(box);
+  }
+  function drawEditorialStepper() {
+    const host=$('ed-stepper'); host.replaceChildren();
+    if(!notebook) return;
+    const active=$('ed-step').value;
+    for(const [groupTitle,items] of editorialGroups){
+      const group=element('div','library-ed-step-group');
+      group.append(element('span','library-ed-step-group-label',groupTitle));
+      const row=element('div','library-ed-step-pills');
+      for(const [key,label] of items){
+        const done=!!notebook.latest[key];
+        const pill=document.createElement('button');
+        pill.type='button'; pill.className='library-ed-step-pill'+(done?' is-done':'');
+        pill.textContent=label+(done?' ✓':'');
+        pill.setAttribute('aria-pressed',String(key===active));
+        pill.onclick=()=>{$('ed-step').value=key;editorialDraw();};
+        row.append(pill);
+      }
+      group.append(row); host.append(group);
+    }
   }
   function editorialDraw(){
     const step=$('ed-step').value, item=notebook.latest[step];
     $('ed-guide').textContent=notebook.guide[step]+(item?.stale?' Montaggio cambiato. Ricontrolla i tagli.':'');
     $('ed-note').value=item?.note||'';$('ed-clips').replaceChildren();
     for(const row of item?.clips||[])editorialRow(row);
+    drawEditorialStepper();
   }
   async function editorialRequest(action){
     const key=JSON.stringify(scope());
@@ -133,37 +185,50 @@
       const panel=$('ed-trials');
       panel.replaceChildren();
       $('ed-render').disabled=!result.latest.paper||result.latest.paper.stale;
-      panel.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px';
       const names={natural:'Naturale',balanced:'Bilanciato',tight:'Sintetico'};
       for(const [name,item] of Object.entries(result.trials)){
         const label=names[name];
+        const head=element('div','library-ed-trial-head');
+        const title=document.createElement('strong');
+        title.textContent=label;
+        const stats=element('span','library-chip',seconds(item.duration_ms)+' s · −'+seconds(item.saved_ms)+' s · '+item.joins+' raccordi');
+        head.append(title,stats);
+        const videoWrap=element('div','library-ed-trial-video');
         const player=document.createElement('video');
-        player.controls=true;player.preload='metadata';player.style.width='100%';
+        player.controls=true;player.preload='metadata';
         player.src=apiURL('media',{...scope(),revision:result.revision,kind:name,token:item.sha256});
         player.onplay=()=>panel.querySelectorAll('video').forEach(v=>{if(v!==player)v.pause();});
-        const title=document.createElement('strong');
-        title.textContent=label+' · '+seconds(item.duration_ms)+' s · risparmio '+seconds(item.saved_ms)+' s · '+item.joins+' raccordi';
-        const info=document.createElement('p');
+        videoWrap.append(player);
+        const info=element('p','library-ed-trial-meta muted');
         const edges=item.speech_edges;
         info.textContent=(item.source_profile===name?'':'Identico a '+names[item.source_profile]+'. ')+
           'Bordi a rischio '+(edges.clipped+edges.tight)+' · da verificare '+edges.unknown;
         const choose=document.createElement('button');
-        choose.type='button';choose.textContent='Verifica '+label;
+        choose.type='button';choose.className='button button-outline library-ed-trial-choose';choose.textContent='Verifica '+label;
         choose.onclick=()=>{$('ed-step').value=name;editorialDraw();editorialRequest('proposal-validate');};
-        const note=document.createElement('p');
-        note.textContent=item.mode==='semantic'?result.latest[name].note:'';
-        const pace=document.createElement('p');
-        pace.textContent=item.pause_removed_ms!=null?'Pause rimosse '+seconds(item.pause_removed_ms)+' s': '';
-        const card=document.createElement('section');card.append(title,player,note,pace,info);
+        const card=element('section','library-ed-trial-card');
+        card.append(head,videoWrap);
+        if(item.mode==='semantic'&&result.latest[name]?.note){
+          const note=element('p','library-ed-trial-meta muted',result.latest[name].note);
+          card.append(note);
+        }
+        if(item.pause_removed_ms!=null){
+          const pace=element('p','library-ed-trial-meta muted','Pause rimosse '+seconds(item.pause_removed_ms)+' s');
+          card.append(pace);
+        }
+        card.append(info);
         if(item.edges?.some(e=>e.status!=='ok')){
-          const details=document.createElement('details'), summary=document.createElement('summary');
-          summary.textContent='Raccordi da ascoltare';details.append(summary);
+          const details=element('details','library-options');
+          const summary=element('summary','','Raccordi da ascoltare');
+          details.append(summary);
+          const list=element('div','library-inline');
           for(const edge of item.edges.filter(e=>e.status!=='ok')){
-            const jump=document.createElement('button');jump.type='button';
+            const jump=document.createElement('button');jump.type='button';jump.className='button button-outline';
             jump.textContent=seconds(edge.output_ms)+' s · '+({clipped:'possibile parola troncata',tight:'margine stretto',unknown:'non verificato'}[edge.status]||edge.status);
             jump.onclick=()=>{player.currentTime=Math.max(0,edge.output_ms/1000-1);player.play().catch(()=>{});};
-            details.append(jump);
+            list.append(jump);
           }
+          details.append(list);
           card.append(details);
         }
         card.append(choose);panel.append(card);
@@ -204,16 +269,47 @@
   const recipeUI = createLibraryRecipeUI({element,button,post,scope,perform,report,seconds});
   const commandEditorUI = createLibraryCommandEditorUI({element,button,report,perform,post,scope,seconds});
   const evidenceUI = createLibraryEvidenceUI({element,button,report,perform,post,apiURL,time,seconds,locked,monitor:()=>chosen?{asset_id:chosen.asset_id,start_ms:Math.round(Number($('clip-start').value)*1000),end_ms:Math.round(Number($('clip-end').value)*1000)}:null});
+  function setMonitorView(next) {
+    monitorView = next === 'montage' ? 'montage' : 'source';
+    $('monitor-source-pane').classList.toggle('is-monitor-hidden', monitorView !== 'source');
+    $('monitor-montage-pane').classList.toggle('is-monitor-hidden', monitorView !== 'montage');
+    $('monitor-tab-source').setAttribute('aria-pressed', String(monitorView === 'source'));
+    $('monitor-tab-montage').setAttribute('aria-pressed', String(monitorView === 'montage'));
+    $('monitor-montage-empty').hidden = !!data.project?.preview_ready;
+    if (monitorView === 'montage') {
+      $('player-mode').textContent = data.project?.preview_ready ? 'Montaggio' : 'Nessuna anteprima';
+      if (!player.paused) player.pause();
+    } else {
+      const record = chosen?.derived.find(x => x.cache_key === playerProxy);
+      $('player-mode').textContent = chosen ? (playerProxy ? `Proxy ${record?.metadata.profile || ''}` : 'Originale') : 'Nessun take';
+      if (!assembly.paused) assembly.pause();
+    }
+  }
+  $('monitor-tab-source').addEventListener('click', () => setMonitorView('source'));
+  $('monitor-tab-montage').addEventListener('click', () => setMonitorView('montage'));
+  $('monitor-generate-preview').addEventListener('click', () => { if (data.project?.clips?.length) render('preview'); });
+  assembly.addEventListener('play', () => setMonitorView('montage'));
+  assembly.addEventListener('seeking', () => setMonitorView('montage'));
+  for (const btn of document.querySelectorAll('#workspace-nav [data-workspace]')) {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.workspace;
+      $('montage-details').dataset.activeWorkspace = target;
+      for (const item of document.querySelectorAll('#workspace-nav [data-workspace]')) {
+        item.setAttribute('aria-pressed', String(item === btn));
+      }
+    });
+  }
   function chooseTake(take, proxy=null, seek=null) {
     const changed = chosen?.asset_id!==take.asset_id || playerProxy!==proxy;
     chosen=take; playerProxy=proxy;
+    setMonitorView('source');
     if (changed) {
       const params={session,asset:take.asset_id}; if(proxy) params.proxy=proxy;
       player.src=apiURL('media',params); player.hidden=false; $('player-empty').hidden=true;
       $('selected-take').textContent=take.label;
       const record=take.derived.find(x=>x.cache_key===proxy);
       $('player-mode').textContent=proxy?`Proxy ${record?.metadata.profile || ''}`:'Originale';
-      $('proxy-note').textContent=proxy?'Visione leggera. Verifica i tagli nell’anteprima del montaggio.':'Riproduzione dall’originale. Se non funziona, usa una copia leggera.';
+      $('proxy-note').textContent=proxy?'Visione leggera. Verifica i tagli nel Montaggio.':'Riproduzione dall’originale. Se non funziona, genera un proxy.';
       $('clip-start').value='0.000'; $('clip-end').value=seconds(take.metadata.duration_ms);
       $('clip-start').max=$('clip-end').max=seconds(take.metadata.duration_ms);
     }
@@ -226,10 +322,15 @@
   function setMode(next) {
     mode = next;
     $('library-workbench').dataset.mode = mode;
-    for (const id of ['clip-controls','montage-controls','montage-details']) $(id).hidden = mode !== 'edit';
+    for (const id of ['clip-controls','montage-controls','montage-details','monitor-switch']) $(id).hidden = mode !== 'edit';
     $('mode-videos').setAttribute('aria-pressed',String(mode==='videos'));
     $('mode-edit').setAttribute('aria-pressed',String(mode==='edit'));
-    if (mode === 'videos' && !assembly.paused) assembly.pause();
+    if (mode === 'videos') {
+      if (!assembly.paused) assembly.pause();
+      setMonitorView('source');
+    } else {
+      setMonitorView(monitorView);
+    }
   }
   $('mode-videos').addEventListener('click',()=>setMode('videos'));
   $('mode-edit').addEventListener('click',()=>setMode('edit'));
@@ -295,6 +396,7 @@
     else status=variant?'Pronto per AI Director.':'Verrà creato un nuovo montaggio.';
     $('assistant-status').textContent=status;
     $('assistant-status').classList.toggle('is-active',!!activeHere&&directorReady());
+    document.querySelector('.library-assistant').classList.toggle('is-compact',!!activeHere&&directorReady());
     $('assistant-next').hidden=!activeHere;
     $('assistant-next-copy').textContent=a?.director?'Chiedi di analizzare e montare i video. Le modifiche compaiono qui; non devi approvarle una per una.':'Chiedi di analizzare i video o proporre modifiche.';
     const eligibleGrant=!!assets.length&&assets.length<=32;
@@ -561,7 +663,7 @@
     readinessUI.draw(p,busy,session+':'+variant);
     rangeUI.draw(p,data.job,busy,session+':'+variant);
     if(notebook && (notebookKey!==JSON.stringify(scope())||notebook.revision!==p?.revision)){
-      notebook=null;$('ed-trials').replaceChildren();$('editorial').open=false;$('ed-fields').disabled=true;
+      notebook=null;$('ed-trials').replaceChildren();$('ed-stepper').replaceChildren();$('editorial').open=false;$('ed-fields').disabled=true;
       $('ed-note').value='';$('ed-clips').replaceChildren();$('ed-status').textContent='';
     }
     compareUI.draw(p,busy,session+':'+variant);
@@ -578,10 +680,16 @@
     $('review').disabled=busy||!p.clips.length;
     $('review-download').hidden=!p.review_ready;
     $('review-download').href=apiURL('media',{...scope(),kind:'review',revision:p.revision});
-    $('preview').disabled=busy||!p.clips.length; $('approve').disabled=busy||!p.clips.length||p.approved; $('export').disabled=busy||!p.approved;
+    $('preview').disabled=busy||!p.clips.length; $('monitor-generate-preview').disabled=busy||!p.clips.length; $('approve').disabled=busy||!p.clips.length||p.approved; $('export').disabled=busy||!p.approved;
     $('project-download').href=apiURL('project',scope()); $('project-upload').disabled=busy;
     $('download').hidden=!p.export_ready; $('download').href=apiURL('media',{...scope(),kind:'export',revision:p.revision});
-    if(p.preview_ready) {const url=apiURL('media',{...scope(),kind:'preview',revision:p.revision});if(assembly.getAttribute('src')!==url)assembly.src=url;$('rendered-preview').hidden=false;} else resetAssembly();
+    if(p.preview_ready) {
+      const url=apiURL('media',{...scope(),kind:'preview',revision:p.revision});
+      if(assembly.getAttribute('src')!==url) assembly.src=url;
+      $('rendered-preview').hidden=false;
+      $('monitor-montage-empty').hidden=true;
+      if(lastPreviewUrl!==url) { lastPreviewUrl=url; if(mode==='edit') setMonitorView('montage'); }
+    } else resetAssembly();
   }
   function prepare(assets,profile){return perform(()=>post('job',{kind:'proxy',session,assets,profile}));}
   function render(kind){return perform(()=>post('job',{kind,...scope(),revision:data.project.revision}));}

@@ -93,28 +93,27 @@
       </div>
     </section>
     <div class="library-workbench" id="library-workbench" data-mode="videos">
-      <section class="library-panel library-takes" aria-labelledby="takes-title">
-        <div class="library-section-head"><h2 id="takes-title">Registrazioni</h2><label class="button button-primary library-upload-label" for="take-upload">+ Importa video</label><input id="take-upload" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm" multiple class="library-file-input"></div>
-        <p id="take-summary" class="muted"></p>
-        <details id="proxy-settings" class="library-options"><summary>Qualità e spazio</summary><div class="library-proxy-controls"><label for="proxy-profile">Qualità di visione</label><select id="proxy-profile"><option value="360p">360p · leggero</option><option value="720p">720p · dettaglio</option></select><button id="prepare-all" class="button button-outline">Prepara mancanti</button></div><button id="clear-cache" class="button button-outline">Gestisci cache proxy</button></details>
-        <div id="take-list" class="library-take-list"></div>
-      </section>
-      <section class="library-panel library-monitor" aria-labelledby="monitor-title">
-        <div class="library-section-head"><h2 id="monitor-title">Anteprima</h2><span id="player-mode" class="library-chip">Nessun take</span></div>
-        <div class="library-video-well"><video id="take-player" controls playsinline preload="metadata" hidden></video><p id="player-empty" class="muted">Seleziona un take dalla libreria.</p></div>
-        <p id="selected-take" class="library-filename"></p>
-        <p id="proxy-note" class="muted">Le copie leggere evitano di caricare gli originali durante la visione.</p>
-        <details class="library-options"><summary>Problemi di riproduzione?</summary><button id="repair-proxy" class="button button-outline" disabled>Verifica / rigenera proxy del take</button></details>
-        <div class="library-source-range" id="clip-controls" hidden>
-          <div class="library-time-field"><label for="clip-start">Inizio sorgente (s)</label><input id="clip-start" type="number" min="0" step="0.001" value="0"><button id="mark-in" class="button button-outline" type="button">Usa cursore</button></div>
-          <div class="library-time-field"><label for="clip-end">Fine sorgente (s)</label><input id="clip-end" type="number" min="0" step="0.001" value="0"><button id="mark-out" class="button button-outline" type="button">Usa cursore</button></div>
-          <button id="add-clip" class="button button-primary">+ Aggiungi alla timeline</button>
-        </div>
-      </section>
       <section class="library-panel library-project" id="montage-controls" aria-labelledby="variant-title" hidden>
-        <h2 id="variant-title">Montaggio</h2>
+        <div class="library-montage-head">
+          <h2 id="variant-title">Montaggio</h2>
+          <p id="manual-montage-empty" class="muted">Avvia AI Director o crea un montaggio dalle opzioni.</p>
+        </div>
         <div id="project-actions" hidden>
-          <p id="project-summary" class="library-project-summary"></p>
+          <div class="library-montage-bar">
+            <div class="library-montage-meta">
+              <p id="project-summary" class="library-project-summary"></p>
+              <div class="library-inline library-history-actions">
+                <button id="undo" class="button button-outline">↶ Annulla</button>
+                <button id="redo" class="button button-outline">↷ Ripeti</button>
+              </div>
+            </div>
+            <div class="library-inline library-montage-primary">
+              <button id="preview" class="button button-outline">Genera anteprima</button>
+              <button id="approve" class="button button-outline">Conferma montaggio</button>
+              <button id="export" class="button button-primary">Esporta MP4</button>
+              <a id="download" class="button button-primary" hidden download>Scarica MP4</a>
+            </div>
+          </div>
           <section class="library-tool-panel" id="legacy-review-panel" hidden aria-label="Revisione proposte AI">
             <div id="montage-share-preview" hidden>
               <p class="muted">Solo per l'anteprima attuale: scegli se inviare brevi campioni al client MCP collegato. Un nuovo montaggio richiede un nuovo consenso.</p>
@@ -129,46 +128,290 @@
               <div class="library-inline"><button id="agent-proposal-apply" class="button button-primary">Applica proposta</button><button id="agent-proposal-discard" class="button button-outline">Scarta</button></div>
             </div>
           </section>
-          <div class="library-inline"><button id="undo" class="button button-outline">↶ Annulla</button><button id="redo" class="button button-outline">↷ Ripeti</button></div>
-          <details id="style-options" class="library-options"><summary>Stile</summary><div id="style-panel"></div></details>
-          <button id="preview" class="button button-outline">Genera anteprima</button>
-          <details id="range-options" class="library-options"><summary>Anteprima intervallo</summary><div id="range-panel"></div></details>
-          <details id="readiness-options" class="library-options"><summary>Pronto per pubblicare?</summary><div id="readiness-panel"></div></details>
-          <details id="editorial" class="library-options">
-            <summary>Piano editoriale</summary>
-            <p>Condiviso con AI Director completo per tutti i take. Salvare non modifica il video.</p>
-            <button type="button" id="ed-load">Rileggi piano</button>
-            <p id="ed-status" role="status"></p>
-            <fieldset id="ed-fields" disabled>
-              <label>Fase <select id="ed-step"></select></label>
-              <p id="ed-guide"></p>
-              <label>Brief, analisi o decisione <textarea id="ed-note" rows="5" maxlength="2000" style="width:100%"></textarea></label>
-              <label>Confronto <select id="ed-mode"><option value="auto">Usa le selezioni salvate, se disponibili</option><option value="semantic">Tre selezioni editoriali</option><option value="rhythm">Tre ritmi dello stesso storyboard</option></select></label>
-              <label>Analisi pause <select id="ed-vad"><option value="energy">Livello audio</option><option value="silero">Silero VAD</option><option value="none">Mantieni pause</option></select></label>
-              <button type="button" id="ed-render">Genera confronto</button>
-              <p>Salva prima le selezioni. Il montaggio resta invariato.</p>
-              <div id="ed-trials"></div>
-              <div id="ed-clips"></div>
-              <button type="button" id="ed-add">Aggiungi intervallo</button>
-              <button type="button" id="ed-save">Salva fase</button>
-              <button type="button" id="ed-check">Verifica sequenza</button>
-            </fieldset>
+        </div>
+      </section>
+      <section class="library-panel library-takes" aria-labelledby="takes-title">
+        <div class="library-section-head"><h2 id="takes-title">Registrazioni</h2><label class="button button-primary library-upload-label" for="take-upload">+ Importa video</label><input id="take-upload" type="file" accept=".mp4,.mov,.m4v,.mkv,.webm" multiple class="library-file-input"></div>
+        <p id="take-summary" class="muted"></p>
+        <details id="proxy-settings" class="library-options"><summary>Qualità e spazio</summary><div class="library-proxy-controls"><label for="proxy-profile">Qualità di visione</label><select id="proxy-profile"><option value="360p">360p · leggero</option><option value="720p">720p · dettaglio</option></select><button id="prepare-all" class="button button-outline">Prepara mancanti</button></div><button id="clear-cache" class="button button-outline">Gestisci cache proxy</button></details>
+        <div id="take-list" class="library-take-list"></div>
+      </section>
+      <section class="library-panel library-monitor" aria-labelledby="monitor-title">
+        <div class="library-section-head">
+          <div class="library-inline library-monitor-heading">
+            <h2 id="monitor-title">Anteprima</h2>
+            <div id="monitor-switch" class="library-segmented" hidden role="group" aria-label="Sorgente monitor">
+              <button type="button" id="monitor-tab-source" class="button button-outline" aria-pressed="true">Take sorgente</button>
+              <button type="button" id="monitor-tab-montage" class="button button-outline" aria-pressed="false">Montaggio</button>
+            </div>
+          </div>
+          <span id="player-mode" class="library-chip">Nessun take</span>
+        </div>
+        <div id="monitor-source-pane">
+          <div class="library-video-well"><video id="take-player" controls playsinline preload="metadata" hidden></video><p id="player-empty" class="muted">Seleziona un take dalla libreria.</p></div>
+          <div class="library-monitor-meta">
+            <p id="selected-take" class="library-filename"></p>
+            <p id="proxy-note" class="muted">Le copie leggere velocizzano la visione.</p>
+          </div>
+          <details class="library-options"><summary>Problemi di riproduzione?</summary><button id="repair-proxy" class="button button-outline" disabled>Verifica / rigenera proxy del take</button></details>
+          <div class="library-source-range" id="clip-controls" hidden>
+            <div class="library-time-field"><label for="clip-start">Inizio sorgente (s)</label><input id="clip-start" type="number" min="0" step="0.001" value="0"><button id="mark-in" class="button button-outline" type="button">Usa cursore</button></div>
+            <div class="library-time-field"><label for="clip-end">Fine sorgente (s)</label><input id="clip-end" type="number" min="0" step="0.001" value="0"><button id="mark-out" class="button button-outline" type="button">Usa cursore</button></div>
+            <button id="add-clip" class="button button-primary">+ Aggiungi alla timeline</button>
+          </div>
+        </div>
+        <div id="monitor-montage-pane" class="is-monitor-hidden">
+          <section id="rendered-preview" class="library-rendered-preview" hidden>
+            <div class="library-video-well library-montage-well"><video id="assembly-player" controls playsinline preload="metadata"></video></div>
+            <h3 class="muted library-preview-caption">Anteprima renderizzata dagli originali</h3>
+          </section>
+          <div id="monitor-montage-empty" class="library-video-well library-montage-empty">
+            <p class="muted">Nessuna anteprima del montaggio ancora generata.</p>
+            <button type="button" id="monitor-generate-preview" class="button button-primary">Genera anteprima</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div id="proposal-review" hidden class="library-panel library-observation-detail library-proposal-banner">
+      <h3>Verifica la proposta</h3><div id="proposal-summary"></div>
+      <p class="muted">Sostituisce le clip della variante attiva in un unico passaggio annullabile. Non conferma né esporta il video.</p>
+      <div class="library-inline"><button id="apply-proposal" class="button button-primary">Applica alla timeline</button><button id="cancel-proposal" class="button button-outline">Scarta</button></div>
+    </div>
+    <div id="montage-details" data-active-workspace="all" hidden>
+      <nav id="workspace-nav" class="library-segmented library-workspace-nav" aria-label="Area del montaggio">
+        <button type="button" class="button button-outline" data-workspace="all" aria-pressed="true">Tutto</button>
+        <button type="button" class="button button-outline" data-workspace="story" aria-pressed="false">1 · Storia e Ritmo</button>
+        <button type="button" class="button button-outline" data-workspace="visual" aria-pressed="false">2 · Testo e Grafiche</button>
+        <button type="button" class="button button-outline" data-workspace="audio" aria-pressed="false">3 · Audio</button>
+        <button type="button" class="button button-outline" data-workspace="review" aria-pressed="false">4 · Verifica ed Export</button>
+      </nav>
+      <div class="library-workspace-stack" data-workspace-group="story">
+        <section class="library-panel library-timeline" aria-labelledby="timeline-title">
+          <div class="library-section-head">
+            <div class="library-inline"><span class="library-step-badge">1</span><h2 id="timeline-title">Timeline del montaggio</h2></div>
+            <span id="timeline-duration" class="library-chip">0:00</span>
+          </div>
+          <div id="timeline-track" class="library-track" aria-label="Durata e ordine delle clip"></div>
+          <div class="library-timeline-controls">
+            <label class="library-inline library-preset-label">Ritmo dei tagli <select id="pause-preset"><option value="compare">Confronta con VAD</option><option value="natural">Naturale</option><option value="balanced">Bilanciato</option><option value="dynamic">Dinamico</option></select></label>
+            <details id="vad-options" class="library-options">
+              <summary>Opzioni VAD e benchmark</summary>
+              <label>Motore e soglia per le clip <select id="vad-level">
+                <option value="webrtc:1">WebRTC 1 (standard)</option>
+                <option value="webrtc:0">WebRTC 0</option><option value="webrtc:2">WebRTC 2</option><option value="webrtc:3">WebRTC 3</option>
+                <option value="silero:35">Silero 35%</option><option value="silero:50">Silero 50%</option><option value="silero:65">Silero 65%</option>
+              </select></label>
+              <p class="muted">Usa Confronta con VAD per le clip. Valori più alti possono tagliare parole deboli. Silero è opzionale.</p>
+              <button id="vad-benchmark" class="button button-outline">Confronta i 7 profili sugli originali</button>
+              <div id="vad-results" aria-live="polite"></div>
+            </details>
+          </div>
+          <div id="timeline-clips" class="library-clip-list"></div>
+          <section id="pause-review" class="library-edit-panel" aria-live="polite" hidden>
+            <h3>Proposta di taglio</h3>
+            <div id="pause-trials" class="library-inline"></div><p id="pause-summary"></p>
+            <p class="muted">Riascolta le zone segnalate prima di applicare.</p>
+            <div id="pause-ranges"></div><div id="pause-reconciliation" hidden></div>
+            <div class="library-inline"><button id="pause-apply" class="button button-primary">Applica tagli</button>
+            <button id="pause-dismiss" class="button button-outline">Mantieni originale</button></div>
+          </section>
+        </section>
+        <details id="editorial" class="library-panel library-options library-drawer library-drawer-panel">
+          <summary>Piano editoriale e confronto 3 ritmi</summary>
+          <div class="library-ed-header">
+            <p class="muted">Condiviso con AI Director per tutti i take. Salvare non modifica il video.</p>
+            <div class="library-inline">
+              <span id="ed-status" role="status" class="library-chip"></span>
+              <button type="button" id="ed-load" class="button button-outline">Rileggi piano</button>
+            </div>
+          </div>
+          <fieldset id="ed-fields" class="library-ed-fieldset" disabled>
+            <div id="ed-stepper" class="library-ed-stepper" role="group" aria-label="Fasi del piano editoriale"></div>
+            <div class="library-ed-top">
+              <label class="library-field"><span>Fase</span><select id="ed-step"></select></label>
+              <p id="ed-guide" class="library-ed-guide muted"></p>
+            </div>
+            <label class="library-field"><span>Brief, analisi o decisione</span><textarea id="ed-note" rows="4" maxlength="2000"></textarea></label>
+            <div class="library-ed-trials-block">
+              <div class="library-ed-trials-head">
+                <label class="library-field"><span>Confronto</span><select id="ed-mode"><option value="auto">Usa le selezioni salvate, se disponibili</option><option value="semantic">Tre selezioni editoriali</option><option value="rhythm">Tre ritmi dello stesso storyboard</option></select></label>
+                <label class="library-field"><span>Analisi pause</span><select id="ed-vad"><option value="energy">Livello audio</option><option value="silero">Silero VAD</option><option value="none">Mantieni pause</option></select></label>
+                <button type="button" id="ed-render" class="button button-outline">Genera confronto</button>
+                <p class="muted">Salva prima le selezioni. Il montaggio resta invariato.</p>
+              </div>
+              <div id="ed-trials" class="library-ed-trials"></div>
+            </div>
+            <div class="library-ed-clips-block">
+              <div id="ed-clips" class="library-ed-clips"></div>
+              <div class="library-inline library-ed-actions">
+                <button type="button" id="ed-add" class="button button-outline">Aggiungi intervallo</button>
+                <button type="button" id="ed-save" class="button button-primary">Salva fase</button>
+                <button type="button" id="ed-check" class="button button-outline">Verifica sequenza</button>
+              </div>
+            </div>
+          </fieldset>
+        </details>
+      </div>
+      <section class="library-panel library-workspace-group" data-workspace-group="visual">
+        <div class="library-section-head">
+          <div class="library-inline"><span class="library-step-badge">2</span><h2>Testo, grafiche e movimento</h2></div>
+          <span class="muted">Stile visivo, sottotitoli, scene e inserti</span>
+        </div>
+        <div class="library-tool-shelf">
+          <details id="style-options" class="library-options library-drawer"><summary>Stile</summary><div id="style-panel"></div></details>
+          <details id="montage-captions" class="library-options library-drawer">
+            <summary>Sottotitoli <span class="library-chip" id="montage-caption-count">0 frasi</span></summary>
+            <p class="muted">Seguono i tagli e l’ordine delle clip dalle trascrizioni locali.</p>
+            <div class="library-inline">
+              <label>Lingua ASR <select id="montage-asr-language"><option value="it">Italiano</option><option value="en">Inglese</option><option value="auto">Automatica</option></select></label>
+              <button id="montage-transcribe" class="button button-outline">Trascrivi take mancanti</button>
+            </div>
+            <div id="montage-transcripts" class="library-caption-list"></div>
+            <div class="library-inline">
+              <label>Stile <select id="montage-caption-style"><option value="social">Social</option><option value="minimal">Minimal</option><option value="boxed">Riquadro</option><option value="kinetic">Kinetic</option><option value="word_focus">Parole evidenziate</option></select></label>
+              <button id="montage-caption-generate" class="button button-primary">Genera sottotitoli</button>
+              <button id="montage-caption-preset" class="button button-outline">Applica stile</button>
+              <button id="montage-caption-clear" class="button button-outline">Rimuovi sottotitoli</button>
+            </div>
+            <p id="montage-caption-status" class="muted" role="status"></p>
+            <form id="montage-caption-config" class="library-master-form" hidden>
+              <label>Font <select id="montage-caption-font"><option>Arial</option><option>Helvetica Neue</option><option>Avenir Next</option><option>Verdana</option><option>Georgia</option><option>Courier New</option><option>Impact</option><option>Times New Roman</option></select></label>
+              <label>Dimensione <input type="number" id="montage-caption-size" min="32" max="100" step="1" required></label>
+              <label>Posizione X (%) <input id="montage-caption-x" min="15" max="85" step="1" required></label>
+              <label>Posizione Y (%) <input id="montage-caption-y" min="15" max="85" step="1" required></label>
+              <button class="button button-outline" type="submit">Salva aspetto</button>
+            </form>
+            <details id="montage-caption-grouping" class="library-caption-grouping" hidden>
+              <summary>Raggruppamento automatico</summary>
+              <div class="library-inline">
+                <button id="montage-caption-grouping-propose" type="button" class="button button-outline">Proponi raggruppamento</button>
+                <button id="montage-caption-grouping-verify" type="button" class="button button-outline">Verifica</button>
+                <button id="montage-caption-grouping-apply" type="button" class="button button-primary">Applica proposta</button>
+              </div>
+              <div id="montage-caption-grouping-result"></div>
+            </details>
+            <div id="montage-caption-list" class="library-caption-list"></div>
           </details>
-          <details id="compare-options" class="library-options"><summary>Confronta bozze</summary><div id="compare-panel"></div></details>
-          <details id="contact-options" class="library-options"><summary>Foglio provini</summary><div id="contact-panel"></div></details>
-          <button id="approve" class="button button-outline">Conferma montaggio</button>
-          <button id="export" class="button button-primary">Esporta MP4</button>
-          <a id="download" class="button button-primary" hidden download>Scarica MP4</a>
-          <details id="project-file-options" class="library-options">
-            <summary>Progetto e revisione</summary>
-            <button id="review" class="button button-outline">Genera copia leggera con audio</button>
-            <a id="review-download" class="button button-outline" hidden download="pausio-review.mp4">Scarica revisione 360×640</a>
-            <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta da ChatGPT</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
-            <a id="project-download" class="button button-outline" download>Esporta progetto v11</a>
-            <label for="project-upload" class="button button-outline library-upload-label">Importa progetto v11</label><input id="project-upload" class="library-file-input" type="file" accept=".json">
+          <details id="montage-scenes" class="library-options library-drawer" hidden>
+            <summary>Scene grafiche · <span id="montage-scene-count">0 scene</span></summary>
+            <p class="muted">La voce resta intatta; controlla la grafica nell'anteprima Montaggio.</p>
+            <details id="scene-recipes" class="library-options"><summary>Ricette scena</summary><div id="recipe-panel"></div></details>
+            <form id="montage-scene-form" class="library-scene-form">
+              <label>Template<select id="montage-scene-type"></select></label>
+              <div id="montage-scene-fields" class="library-scene-form"></div>
+              <label>Inizio output (s)<input id="montage-scene-start" type="number" min="0" step="0.001" required value="0"></label>
+              <label>Durata (s)<input id="montage-scene-duration" type="number" min=".9" max="12" step=".001" required></label>
+              <label>Accento<select id="montage-scene-accent"><option value="mint">Verde acqua</option><option value="orange">Arancione</option><option value="profile">Accento dello stile</option></select></label>
+              <div class="library-inline"><button id="montage-scene-save" class="button button-outline" type="submit">Aggiungi scena</button><button id="montage-scene-cancel" class="button button-outline" type="button" hidden>Annulla modifica</button></div>
+            </form>
+            <div id="montage-scene-list"></div>
+          </details>
+          <details id="montage-fx" class="library-options library-drawer">
+            <summary>Video FX <span id="montage-fx-count" class="library-chip">0 effetti</span></summary>
+            <p class="muted">Zoom e transizioni ai tagli. I sottotitoli non si ingrandiscono.</p>
+            <div class="library-inline">
+              <label>Ritmo <select id="montage-auto-preset"><option value="naturale">Naturale</option><option value="educativo">Educativo</option><option value="dinamico">Dinamico</option></select></label>
+              <button type="button" class="button button-outline" id="montage-auto-suggest">Suggerisci movimenti</button>
+            </div>
+            <div id="montage-auto-review" hidden>
+              <p id="montage-auto-summary" role="status"></p><div id="montage-auto-list"></div>
+              <button id="montage-auto-apply" type="button" class="button button-outline">Applica selezionati</button>
+            </div>
+            <form id="montage-motion-form" class="library-master-form">
+              <label>Clip <select id="montage-motion-clip" required></select></label>
+              <label>Movimento <select id="montage-motion-kind"><option value="punch">Punch-in</option><option value="slow_push">Zoom progressivo</option><option value="ease_push">Zoom morbido</option><option value="ratchet">Ratchet</option><option value="pulse">Pulse</option><option value="sweep">Sweep</option></select></label>
+              <label>Inizio sorgente (s) <input id="montage-motion-start" type="number" step="0.001" min="0" required></label>
+              <label>Fine sorgente (s) <input id="montage-motion-end" type="number" step="0.001" min="0" required></label>
+              <label>Zoom iniziale (%) <input id="montage-motion-from" type="number" min="100" max="130" step="1" value="110" required></label>
+              <label>Zoom finale (%) <input id="montage-motion-to" type="number" min="100" max="130" step="1" value="110" required></label>
+              <label>Centro X (%) <input id="montage-motion-x" type="number" min="0" max="100" step="1" value="50" required></label>
+              <label>Centro Y (%) <input id="montage-motion-y" type="number" min="0" max="100" step="1" value="50" required></label>
+              <button type="submit" class="button button-outline" id="montage-motion-save">Aggiungi movimento</button>
+              <button type="button" class="button button-outline" id="montage-motion-cancel" hidden>Annulla modifica</button>
+            </form>
+            <button type="button" class="button button-outline" id="montage-face-suggest">Suggerisci inquadratura volto</button>
+            <div id="montage-face-review" hidden aria-live="polite">
+              <p id="montage-face-status"></p><button type="button" class="button button-outline" id="montage-face-apply">Applica inquadratura proposta</button>
+            </div>
+            <div id="montage-motion-list" class="library-caption-list"></div>
+            <form id="montage-dip-form" class="library-master-form">
+              <label>Taglio fra clip <select id="montage-dip-boundary" required></select></label>
+              <label>Dip to black (ms) <input type="number" id="montage-dip-duration" min="200" max="600" step="1" value="300" required></label>
+              <button type="submit" class="button button-outline" id="montage-dip-save">Aggiungi transizione</button>
+              <button type="button" class="button button-outline" id="montage-dip-cancel" hidden>Annulla modifica</button>
+            </form>
+            <div id="montage-dip-list" class="library-caption-list"></div>
+          </details>
+          <details class="library-options library-drawer" id="composition-options">
+            <summary>Musica, effetti sonori, immagini e grafiche</summary>
+            <form id="composition-upload" class="library-master-form">
+              <label>Tipo asset<select id="composition-role"><option value="music">Musica di sottofondo</option><option value="riser">Riser</option><option value="sfx">Effetto sonoro</option><option value="image">Immagine PIP</option><option value="video">Video B-roll</option></select></label>
+              <label>File locale<input id="composition-file" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.ogg,.png,.jpg,.jpeg,.webp,.mp4,.mov" required></label>
+              <button class="button button-outline" type="submit">Importa asset</button>
+            </form>
+            <p class="muted">Solo file locali che puoi utilizzare.</p>
+            <details class="library-options" id="hyperframes-options">
+              <summary>Template grafici HyperFrames</summary>
+              <p id="hyperframes-status" class="muted" aria-live="polite"></p>
+              <form id="hyperframes-form" class="library-master-form">
+                <label>Template<select id="hyperframes-template" required></select></label>
+                <label>Palette<select id="hyperframes-theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+                <label>Inizio nel montaggio (s)<input id="hyperframes-start" type="number" min="0" step=".001" value="0" required></label>
+                <label>Durata (s)<input id="hyperframes-duration" type="number" step=".001" required></label>
+                <div id="hyperframes-fields" class="library-master-form"></div>
+                <button id="hyperframes-generate" class="button button-outline" type="submit">Genera asset locale</button>
+              </form>
+              <div id="hyperframes-result" aria-live="polite"></div>
+            </details>
+            <div id="composition-controls" class="library-observation-grid"></div>
           </details>
         </div>
-        <p id="manual-montage-empty" class="muted">Avvia AI Director o crea un montaggio dalle opzioni.</p>
+      </section>
+      <section class="library-panel library-workspace-group" data-workspace-group="audio">
+        <div class="library-section-head">
+          <div class="library-inline"><span class="library-step-badge">3</span><h2>Audio</h2></div>
+          <span class="muted">Mastering e uniformità della voce</span>
+        </div>
+        <details class="library-options library-drawer library-drawer-panel" id="master-options"><summary>Audio del montaggio</summary><section id="library-master" class="library-panel library-master" aria-labelledby="master-title" hidden>
+          <div class="library-section-head"><h2 id="master-title">Mastering audio della variante</h2><span id="master-state" class="library-chip"></span></div>
+          <form id="master-config" class="library-master-form">
+            <label class="library-check"><input id="master-enabled" type="checkbox"> Attiva mastering</label>
+            <label class="library-check"><input id="master-level" type="checkbox"> Uniforma il volume delle clip</label>
+            <label for="master-lufs">Loudness target (LUFS)<input id="master-lufs" type="number" min="-24" max="-12" step="1" required></label>
+            <label for="master-peak">Picco massimo (dBTP)<select id="master-peak"><option value="-30">−3,0</option><option value="-25">−2,5</option><option value="-20">−2,0</option><option value="-15">−1,5</option><option value="-10">−1,0</option></select></label>
+            <label for="master-denoise">Riduzione rumore<select id="master-denoise"><option value="off">Disattivata</option><option value="light">Leggera</option></select></label>
+            <button id="master-save" class="button button-outline" type="submit">Salva impostazioni audio</button>
+          </form>
+          <p class="muted">Preset social: −16 LUFS e −1,5 dBTP. Il gain manuale si somma alla correzione automatica.</p>
+          <div id="master-reports" class="library-observation-grid" aria-live="polite"></div>
+          <p id="master-empty" class="muted">Genera un’anteprima per misurare il risultato reale.</p>
+        </section></details>
+      </section>
+      <section class="library-panel library-workspace-group" data-workspace-group="review">
+        <div class="library-section-head">
+          <div class="library-inline"><span class="library-step-badge">4</span><h2>Verifica prima dell’export</h2></div>
+          <span class="muted">Qualità, storico bozze e file di progetto</span>
+        </div>
+        <div class="library-tool-shelf">
+          <details id="readiness-options" class="library-options library-drawer"><summary>Pronto per pubblicare?</summary><div id="readiness-panel"></div></details>
+          <details id="range-options" class="library-options library-drawer"><summary>Anteprima intervallo</summary><div id="range-panel"></div></details>
+          <details id="contact-options" class="library-options library-drawer"><summary>Foglio provini</summary><div id="contact-panel"></div></details>
+          <details id="compare-options" class="library-options library-drawer"><summary>Confronta bozze</summary><div id="compare-panel"></div></details>
+          <details id="project-file-options" class="library-options library-drawer">
+            <summary>Progetto e revisione</summary>
+            <div class="library-inline library-project-files">
+              <button id="review" class="button button-outline">Genera copia leggera con audio</button>
+              <a id="review-download" class="button button-outline" hidden download="pausio-review.mp4">Scarica revisione 360×640</a>
+              <label class="button button-outline library-upload-label" for="proposal-upload">Importa proposta da ChatGPT</label><input id="proposal-upload" class="library-file-input" type="file" accept=".json">
+              <a id="project-download" class="button button-outline" download>Esporta progetto v11</a>
+              <label for="project-upload" class="button button-outline library-upload-label">Importa progetto v11</label><input id="project-upload" class="library-file-input" type="file" accept=".json">
+            </div>
+          </details>
+        </div>
+        <details id="montage-command-editor" class="library-options library-drawer library-drawer-panel" hidden>
+          <summary>Comandi avanzati <span id="command-editor-count" class="library-chip">0 comandi</span></summary>
+          <div id="command-editor-body"></div>
+        </details>
       </section>
     </div>
     <details id="library-advanced" class="library-panel library-observations"><summary>Strumenti avanzati di analisi</summary><section aria-labelledby="observations-title">
@@ -232,165 +475,6 @@
       </section>
       <div class="library-divider"></div>
     </section></details>
-    <div id="proposal-review" hidden class="library-observation-detail">
-        <h3>Verifica la proposta</h3><div id="proposal-summary"></div>
-        <p class="muted">Sostituisce le clip della variante attiva in un unico passaggio annullabile. Non conferma né esporta il video.</p>
-        <div class="library-inline"><button id="apply-proposal" class="button button-primary">Applica alla timeline</button><button id="cancel-proposal" class="button button-outline">Scarta</button></div>
-      </div>
-    <div id="montage-details" hidden>
-    <details class="library-options library-panel" id="master-options"><summary>Audio del montaggio</summary><section id="library-master" class="library-panel library-master" aria-labelledby="master-title" hidden>
-      <div class="library-section-head"><h2 id="master-title">Mastering audio della variante</h2><span id="master-state" class="library-chip"></span></div>
-      <form id="master-config" class="library-master-form">
-        <label class="library-check"><input id="master-enabled" type="checkbox"> Attiva mastering</label>
-        <label class="library-check"><input id="master-level" type="checkbox"> Uniforma il volume delle clip</label>
-        <label for="master-lufs">Loudness target (LUFS)<input id="master-lufs" type="number" min="-24" max="-12" step="1" required></label>
-        <label for="master-peak">Picco massimo (dBTP)<select id="master-peak"><option value="-30">−3,0</option><option value="-25">−2,5</option><option value="-20">−2,0</option><option value="-15">−1,5</option><option value="-10">−1,0</option></select></label>
-        <label for="master-denoise">Riduzione rumore<select id="master-denoise"><option value="off">Disattivata</option><option value="light">Leggera</option></select></label>
-        <button id="master-save" class="button button-outline" type="submit">Salva impostazioni audio</button>
-      </form>
-      <p class="muted">Preset social: −16 LUFS e −1,5 dBTP, non un requisito delle piattaforme. Applica la riduzione del rumore solo dopo aver ascoltato: non separa le voci e non recupera una registrazione distorta. Il gain manuale nella timeline si somma alla correzione automatica.</p>
-      <div id="master-reports" class="library-observation-grid" aria-live="polite"></div>
-      <p id="master-empty" class="muted">Genera un’anteprima dagli originali per ascoltare e misurare il risultato reale.</p>
-    </section></details>
-    <details class="library-options library-panel" id="composition-options">
-      <summary>Musica, effetti sonori, immagini e grafiche</summary>
-      <form id="composition-upload" class="library-master-form">
-        <label>Tipo asset<select id="composition-role"><option value="music">Musica di sottofondo</option><option value="riser">Riser</option><option value="sfx">Effetto sonoro</option><option value="image">Immagine PIP</option><option value="video">Video B-roll</option></select></label>
-        <label>File locale<input id="composition-file" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.ogg,.png,.jpg,.jpeg,.webp,.mp4,.mov" required></label>
-        <button class="button button-outline" type="submit">Importa asset</button>
-      </form>
-      <p class="muted">Solo file locali che puoi utilizzare. L’anteprima renderizzata riproduce il risultato reale.</p>
-      <details class="library-options" id="hyperframes-options">
-        <summary>Template grafici HyperFrames</summary>
-        <p id="hyperframes-status" class="muted" aria-live="polite"></p>
-        <form id="hyperframes-form" class="library-master-form">
-          <label>Template<select id="hyperframes-template" required></select></label>
-          <label>Palette<select id="hyperframes-theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
-          <label>Inizio nel montaggio (s)<input id="hyperframes-start" type="number" min="0" step=".001" value="0" required></label>
-          <label>Durata (s)<input id="hyperframes-duration" type="number" step=".001" required></label>
-          <div id="hyperframes-fields" class="library-master-form"></div>
-          <button id="hyperframes-generate" class="button button-outline" type="submit">Genera asset locale</button>
-        </form>
-        <div id="hyperframes-result" aria-live="polite"></div>
-      </details>
-      <div id="composition-controls" class="library-observation-grid"></div>
-    </details>
-    <section class="library-panel library-timeline" aria-labelledby="timeline-title">
-      <div class="library-section-head"><h2 id="timeline-title">Timeline del montaggio</h2><span id="timeline-duration" class="library-chip">0:00</span></div>
-      <p class="muted">L'ordine delle clip definisce il video finale. Ogni intervallo è riferito al suo take originale.</p>
-      <div id="timeline-track" class="library-track" aria-label="Durata e ordine delle clip"></div>
-      <label>Ritmo dei tagli <select id="pause-preset"><option value="compare">Confronta con VAD</option><option value="natural">Naturale</option><option value="balanced">Bilanciato</option><option value="dynamic">Dinamico</option></select></label>
-      <details id="vad-options">
-        <summary>Rilevamento voce e confronto</summary>
-        <label>Motore e soglia per le clip <select id="vad-level">
-          <option value="webrtc:1">WebRTC 1 (standard)</option>
-          <option value="webrtc:0">WebRTC 0</option><option value="webrtc:2">WebRTC 2</option><option value="webrtc:3">WebRTC 3</option>
-          <option value="silero:35">Silero 35%</option><option value="silero:50">Silero 50%</option><option value="silero:65">Silero 65%</option>
-        </select></label>
-        <p class="muted">Usa Confronta con VAD per le clip. Valori più alti escludono più suoni e possono perdere parole deboli. Silero richiede il pacchetto opzionale.</p>
-        <button id="vad-benchmark" class="button button-outline">Confronta i 7 profili sugli originali</button>
-        <div id="vad-results" aria-live="polite"></div>
-      </details>
-      <div id="timeline-clips" class="library-clip-list"></div>
-      <section id="pause-review" class="library-edit-panel" aria-live="polite" hidden>
-        <h3>Proposta di taglio</h3>
-        <div id="pause-trials" class="library-inline"></div><p id="pause-summary"></p>
-        <p class="muted">Le zone a basso livello non sono necessariamente pause del parlato. Riascolta prima di applicare.</p>
-        <div id="pause-ranges"></div><div id="pause-reconciliation" hidden></div>
-        <div class="library-inline"><button id="pause-apply" class="button button-primary">Applica tagli</button>
-        <button id="pause-dismiss" class="button button-outline">Mantieni originale</button></div>
-      </section>
-      <details id="montage-captions" class="library-edit-panel">
-        <summary>Sottotitoli <span class="library-chip" id="montage-caption-count">0 frasi</span></summary>
-        <p class="muted">Riusa le trascrizioni locali dei take. I sottotitoli seguono i tagli e l’ordine delle clip. La stessa frase sorgente è condivisa dalle ripetizioni del take.</p>
-        <div class="library-inline">
-          <label>Lingua ASR <select id="montage-asr-language"><option value="it">Italiano</option><option value="en">Inglese</option><option value="auto">Automatica</option></select></label>
-          <button id="montage-transcribe" class="button button-outline">Trascrivi take mancanti</button>
-        </div>
-        <div id="montage-transcripts" class="library-caption-list"></div>
-        <div class="library-inline">
-          <label>Stile <select id="montage-caption-style"><option value="social">Social</option><option value="minimal">Minimal</option><option value="boxed">Riquadro</option><option value="kinetic">Kinetic</option><option value="word_focus">Parole evidenziate</option></select></label>
-          <button id="montage-caption-generate" class="button button-primary">Genera sottotitoli</button>
-          <button id="montage-caption-preset" class="button button-outline">Applica stile</button>
-          <button id="montage-caption-clear" class="button button-outline">Rimuovi sottotitoli</button>
-        </div>
-        <p id="montage-caption-status" class="muted" role="status"></p>
-        <form id="montage-caption-config" class="library-master-form" hidden>
-          <label>Font <select id="montage-caption-font"><option>Arial</option><option>Helvetica Neue</option><option>Avenir Next</option><option>Verdana</option><option>Georgia</option><option>Courier New</option><option>Impact</option><option>Times New Roman</option></select></label>
-          <label>Dimensione <input type="number" id="montage-caption-size" min="32" max="100" step="1" required></label>
-          <label>Posizione X (%) <input type="number" id="montage-caption-x" min="15" max="85" step="1" required></label>
-          <label>Posizione Y (%) <input type="number" id="montage-caption-y" min="15" max="85" step="1" required></label>
-          <button class="button button-outline" type="submit">Salva aspetto</button>
-        </form>
-        <details id="montage-caption-grouping" class="library-caption-grouping" hidden>
-          <summary>Raggruppamento automatico</summary>
-          <div class="library-inline">
-            <button id="montage-caption-grouping-propose" type="button" class="button button-outline">Proponi raggruppamento</button>
-            <button id="montage-caption-grouping-verify" type="button" class="button button-outline">Verifica</button>
-            <button id="montage-caption-grouping-apply" type="button" class="button button-primary">Applica proposta</button>
-          </div>
-          <div id="montage-caption-grouping-result"></div>
-        </details>
-        <div id="montage-caption-list" class="library-caption-list"></div>
-        <p class="muted">Genera un’anteprima FFmpeg per verificare font, posizione e sincronizzazione prima dell’export.</p>
-      </details>
-      <details id="montage-fx" class="library-edit-panel">
-        <summary>Video FX <span id="montage-fx-count" class="library-chip">0 effetti</span></summary>
-        <p class="muted">Zoom sulla clip originale e transizioni ai tagli. I sottotitoli non si ingrandiscono. Controlla il render FFmpeg.</p>
-        <div class="library-inline">
-          <label>Ritmo <select id="montage-auto-preset"><option value="naturale">Naturale</option><option value="educativo">Educativo</option><option value="dinamico">Dinamico</option></select></label>
-          <button type="button" class="button button-outline" id="montage-auto-suggest">Suggerisci movimenti</button>
-        </div>
-        <div id="montage-auto-review" hidden>
-          <p id="montage-auto-summary" role="status"></p><div id="montage-auto-list"></div>
-          <button id="montage-auto-apply" type="button" class="button button-outline">Applica selezionati</button>
-        </div>
-        <form id="montage-motion-form" class="library-master-form">
-          <label>Clip <select id="montage-motion-clip" required></select></label>
-          <label>Movimento <select id="montage-motion-kind"><option value="punch">Punch-in</option><option value="slow_push">Zoom progressivo</option><option value="ease_push">Zoom morbido</option><option value="ratchet">Ratchet</option><option value="pulse">Pulse</option><option value="sweep">Sweep</option></select></label>
-          <label>Inizio sorgente (s) <input id="montage-motion-start" type="number" step="0.001" min="0" required></label>
-          <label>Fine sorgente (s) <input id="montage-motion-end" type="number" step="0.001" min="0" required></label>
-          <label>Zoom iniziale (%) <input id="montage-motion-from" type="number" min="100" max="130" step="1" value="110" required></label>
-          <label>Zoom finale (%) <input id="montage-motion-to" type="number" min="100" max="130" step="1" value="110" required></label>
-          <label>Centro X (%) <input id="montage-motion-x" type="number" min="0" max="100" step="1" value="50" required></label>
-          <label>Centro Y (%) <input id="montage-motion-y" type="number" min="0" max="100" step="1" value="50" required></label>
-          <button type="submit" class="button button-outline" id="montage-motion-save">Aggiungi movimento</button>
-          <button type="button" class="button button-outline" id="montage-motion-cancel" hidden>Annulla modifica</button>
-        </form>
-        <button type="button" class="button button-outline" id="montage-face-suggest">Suggerisci inquadratura volto</button>
-        <div id="montage-face-review" hidden aria-live="polite">
-          <p id="montage-face-status"></p><button type="button" class="button button-outline" id="montage-face-apply">Applica inquadratura proposta</button>
-        </div>
-        <div id="montage-motion-list" class="library-caption-list"></div>
-        <form id="montage-dip-form" class="library-master-form">
-          <label>Taglio fra clip <select id="montage-dip-boundary" required></select></label>
-          <label>Dip to black (ms) <input type="number" id="montage-dip-duration" min="200" max="600" step="1" value="300" required></label>
-          <button type="submit" class="button button-outline" id="montage-dip-save">Aggiungi transizione</button>
-          <button type="button" class="button button-outline" id="montage-dip-cancel" hidden>Annulla modifica</button>
-        </form>
-        <div id="montage-dip-list" class="library-caption-list"></div>
-      </details>
-          <details id="montage-scenes" class="library-edit-panel" hidden>
-            <summary>Scene grafiche · <span id="montage-scene-count">0 scene</span></summary>
-            <p class="muted">Scena nel tempo del video montato. La voce resta intatta; controlla la grafica nell'anteprima FFmpeg.</p>
-            <details id="scene-recipes" class="library-options"><summary>Ricette scena</summary><div id="recipe-panel"></div></details>
-            <form id="montage-scene-form" class="library-scene-form">
-              <label>Template<select id="montage-scene-type"></select></label>
-              <div id="montage-scene-fields" class="library-scene-form"></div>
-              <label>Inizio output (s)<input id="montage-scene-start" type="number" min="0" step="0.001" required value="0"></label>
-              <label>Durata (s)<input id="montage-scene-duration" type="number" min=".9" max="12" step=".001" required></label>
-              <label>Accento<select id="montage-scene-accent"><option value="mint">Verde acqua</option><option value="orange">Arancione</option><option value="profile">Accento dello stile</option></select></label>
-              <div class="library-inline"><button id="montage-scene-save" class="button button-outline" type="submit">Aggiungi scena</button><button id="montage-scene-cancel" class="button button-outline" type="button" hidden>Annulla modifica</button></div>
-            </form>
-            <div id="montage-scene-list"></div>
-          </details>
-      <details id="montage-command-editor" class="library-edit-panel" hidden>
-        <summary>Comandi avanzati <span id="command-editor-count" class="library-chip">0 comandi</span></summary>
-        <div id="command-editor-body"></div>
-      </details>
-      <div id="rendered-preview" hidden><h3>Anteprima renderizzata dagli originali</h3><video id="assembly-player" controls playsinline preload="metadata"></video></div>
-    </section>
-    </div>
   </div>
 </main>
 </body>
