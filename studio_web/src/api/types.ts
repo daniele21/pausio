@@ -75,10 +75,28 @@ export interface BaseAlternative {
   clip_count?: number;
 }
 
+export interface CutItem {
+  cut_id: string;
+  kind: 'editorial' | 'acoustic';
+  asset_id: string;
+  start_ms: number;
+  end_ms: number;
+  reason: string;
+  text?: string;
+  restorable?: boolean;
+}
+
 export interface ContentAlternative extends BaseAlternative {
   clips: ClipRange[];
   assembled_text: string;
   exclusions: ClipRange[];
+  is_reference?: boolean;
+  editorial_removed_ms?: number;
+  acoustic_removed_ms?: number;
+  joins_count?: number;
+  protected_words_ok?: boolean;
+  cut_items?: CutItem[];
+  uncertain_edges?: UncertainEdge[];
 }
 
 export interface AudioAlternative extends BaseAlternative {

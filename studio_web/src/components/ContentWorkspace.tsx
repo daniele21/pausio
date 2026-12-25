@@ -234,7 +234,9 @@ export function ContentWorkspace({
                 <div className="wf-alt-top">
                   <div className="wf-alt-badges">
                     <span className="pill tabular">#{alt.rank}</span>
-                    {alt.rank === 1 ? (
+                    {alt.is_reference ? (
+                      <span className="pill pill-muted">Originale</span>
+                    ) : alt.rank === 1 ? (
                       <span className="pill pill-accent">Consigliata</span>
                     ) : null}
                     {isLocked ? (
@@ -255,8 +257,19 @@ export function ContentWorkspace({
 
                 <div className="wf-alt-meta tabular">
                   <span>{clipCount} clip</span>
+                  {alt.editorial_removed_ms ? (
+                    <span>Edit -{((alt.editorial_removed_ms || 0) / 1000).toFixed(1)}s</span>
+                  ) : null}
+                  {alt.acoustic_removed_ms ? (
+                    <span>Pause -{((alt.acoustic_removed_ms || 0) / 1000).toFixed(1)}s</span>
+                  ) : null}
                   {alt.exclusions?.length ? (
                     <span>{alt.exclusions.length} esclusioni</span>
+                  ) : null}
+                  {alt.protected_words_ok === true ? (
+                    <span style={{ color: 'var(--keep)' }}>Parole OK</span>
+                  ) : alt.protected_words_ok === false ? (
+                    <span style={{ color: 'var(--danger)' }}>Da verificare</span>
                   ) : null}
                 </div>
 
@@ -317,6 +330,30 @@ export function ContentWorkspace({
                   {detail.exclusions?.length ?? 0}
                 </div>
               </div>
+              {detail.editorial_removed_ms !== undefined ? (
+                <div className="wf-metric-box">
+                  <div className="wf-metric-label">Tagli editoriali</div>
+                  <div className="wf-metric-value mono">
+                    -{(detail.editorial_removed_ms / 1000).toFixed(3)} s
+                  </div>
+                </div>
+              ) : null}
+              {detail.acoustic_removed_ms !== undefined ? (
+                <div className="wf-metric-box">
+                  <div className="wf-metric-label">Pause rimosse</div>
+                  <div className="wf-metric-value mono">
+                    -{(detail.acoustic_removed_ms / 1000).toFixed(3)} s
+                  </div>
+                </div>
+              ) : null}
+              {detail.joins_count !== undefined ? (
+                <div className="wf-metric-box">
+                  <div className="wf-metric-label">Giunzioni</div>
+                  <div className="wf-metric-value tabular">
+                    {detail.joins_count}
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             {detail.rationale ? (
@@ -330,6 +367,58 @@ export function ContentWorkspace({
               <div className="wf-detail-section">
                 <h3 className="wf-section-label">Compromessi</h3>
                 <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
+              </div>
+            ) : null}
+
+            {detail.cut_items?.length ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">
+                  Tagli effettuati ({detail.cut_items.length})
+                </h3>
+                <div className="wf-item-list">
+                  {detail.cut_items.map((cut) => (
+                    <div key={cut.cut_id} className="wf-list-row">
+                      <div className="wf-list-row-main">
+                        <div className="wf-list-row-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span className={cut.kind === 'editorial' ? 'pill pill-accent' : 'pill pill-review'}>
+                            {cut.kind === 'editorial' ? 'Editoriale' : 'Acustico'}
+                          </span>
+                          <span>{resolveTakeLabel(cut.asset_id, takes)}</span>
+                          <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}>
+                            {formatMs(cut.start_ms)} – {formatMs(cut.end_ms)}
+                          </span>
+                        </div>
+                        {cut.text ? (
+                          <div className="wf-list-row-reason" style={{ textDecoration: 'line-through', opacity: 0.8 }}>
+                            {cut.text}
+                          </div>
+                        ) : null}
+                        <div className="wf-list-row-reason">{cut.reason}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {detail.uncertain_edges?.length ? (
+              <div className="wf-detail-section">
+                <h3 className="wf-section-label">
+                  Giunzioni da verificare ({detail.uncertain_edges.length})
+                </h3>
+                <div className="wf-item-list">
+                  {detail.uncertain_edges.map((edge, idx) => (
+                    <div key={`${edge.output_ms}-${idx}`} className="wf-list-row">
+                      <div className="wf-list-row-main">
+                        <div className="wf-list-row-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span className="mono">{formatMs(edge.output_ms)}</span>
+                          <span className="pill pill-stale">{edge.status}</span>
+                        </div>
+                        <div className="wf-list-row-reason">{edge.reason}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             ) : null}
 

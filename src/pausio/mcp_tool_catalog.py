@@ -204,18 +204,28 @@ MONTAGE_TOOLS = [
                          status={"type": "string", "enum": ["included", "excluded", "missing_transcript", "unusable"]},
                          reason={"type": "string", "maxLength": 240})},
                      parent_selection_id={"type": ["string", "null"], "maxLength": 80},
-                     alternatives={"type": "array", "minItems": 1, "maxItems": 3, "items": {
+                     alternatives={"type": "array", "minItems": 1, "maxItems": 4, "items": {
                          "type": "object",
                          "additionalProperties": False,
                          "properties": {
                              "alternative_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"},
-                             "rank": {"type": "integer", "minimum": 1, "maximum": 3},
+                             "rank": {"type": "integer", "minimum": 1, "maximum": 4},
                              "title": {"type": "string", "maxLength": 120},
                              "rationale": {"type": "string", "maxLength": 1000},
                              "tradeoffs": {"type": "string", "maxLength": 600},
                              "limitations": {"type": "string", "maxLength": 600},
                              "evidence_refs": {"type": "array", "maxItems": 24, "items": {"type": "string", "maxLength": 160}},
                              "identical_to": {"type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$"},
+                             "is_reference": {"type": "boolean"},
+                             "editorial_removed_ms": _TIME,
+                             "acoustic_removed_ms": _TIME,
+                             "cut_items": {"type": "array", "maxItems": 48, "items": _object(
+                                 cut_id={"type": "string", "maxLength": 48},
+                                 kind={"type": "string", "enum": ["editorial", "acoustic"]},
+                                 asset_id=_ASSET, start_ms=_TIME, end_ms=_TIME,
+                                 reason={"type": "string", "maxLength": 240},
+                                 text={"type": "string", "maxLength": 500},
+                                 restorable={"type": "boolean"})},
                              "clips": {"type": "array", "minItems": 1, "maxItems": 48, "items": _object(
                                  asset_id=_ASSET, start_ms=_TIME, end_ms=_TIME,
                                  reason={"type": "string", "maxLength": 240})},

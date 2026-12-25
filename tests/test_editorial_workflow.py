@@ -771,5 +771,69 @@ class StorePersistenceTests(unittest.TestCase):
         self.assertEqual(loaded["selections"], [])
 
 
+class UnifiedMontaggioTests(unittest.TestCase):
+    def test_supports_four_alternatives_with_cut_items_and_rejects_five(self):
+        durations = {"t1": 100_000}
+        base_alt = lambda aid, rank, ref=False: {
+            "alternative_id": aid,
+            "rank": rank,
+            "title": aid,
+            "rationale": "r",
+            "tradeoffs": "t",
+            "is_reference": ref,
+            "clips": [{"asset_id": "t1", "start_ms": 0, "end_ms": 50_000, "reason": "clip"}],
+        }
+        payload = {
+            "summary": "Originale + 3 alternative",
+            "take_coverage": [{"asset_id": "t1", "status": "included", "reason": "ok"}],
+            "alternatives": [
+                base_alt("originale", 1, True),
+                {
+                    **base_alt("naturale", 2),
+                    "editorial_removed_ms": 0,
+                    "acoustic_removed_ms": 6000,
+                    "joins_count": 2,
+                    "protected_words_ok": True,
+                    "cut_items": [
+                        {
+                            "cut_id": "c1",
+                            "kind": "acoustic",
+                            "asset_id": "t1",
+                            "start_ms": 5000,
+                            "end_ms": 6200,
+                            "reason": "Pausa lunga",
+                            "text": "",
+                            "restorable": True,
+                        }
+                    ],
+                    "uncertain_edges": [
+                        {"output_ms": 5000, "status": "tight", "reason": "Margine stretto"}
+                    ],
+                },
+                {
+                    **base_alt("editoriale", 3),
+                    "editorial_removed_ms": 20000,
+                    "acoustic_removed_ms": 4000,
+                },
+                base_alt("social", 4),
+            ],
+        }
+        out = ew.validate_analysis("content", payload, durations=durations, take_ids={"t1"})
+        self.assertEqual(len(out["alternatives"]), 4)
+        self.assertTrue(out["alternatives"][0]["is_reference"])
+        self.assertEqual(out["alternatives"][1]["cut_items"][0]["kind"], "acoustic")
+
+        # 5 alternatives must fail
+        payload["alternatives"].append(base_alt("extra", 5))
+        with self.assertRaises(ew.WorkflowValidationError):
+            ew.validate_analysis("content", payload, durations=durations, take_ids={"t1"})
+
+        # Bad cut kind must fail
+        payload["alternatives"].pop()
+        payload["alternatives"][1]["cut_items"][0]["kind"] = "unknown"
+        with self.assertRaises(ew.WorkflowValidationError):
+            ew.validate_analysis("content", payload, durations=durations, take_ids={"t1"})
+
+
 if __name__ == "__main__":
     unittest.main()

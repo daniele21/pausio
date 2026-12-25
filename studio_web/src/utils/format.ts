@@ -55,7 +55,7 @@ export function slugifyId(raw: string): string {
 }
 
 export const PHASE_LABELS: Record<PhaseKey, { number: string; title: string }> = {
-  content: { number: '1', title: 'Contenuto' },
+  content: { number: '1', title: 'Montaggio' },
   audio: { number: '2', title: 'Audio' },
   video: { number: '3', title: 'Video' },
   review: { number: '4', title: 'Revisione' },

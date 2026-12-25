@@ -53,7 +53,22 @@ _COMMON_ALT_KEYS = frozenset(
         "identical_to",
     }
 )
-_CONTENT_ALT_KEYS = _COMMON_ALT_KEYS | frozenset({"clips", "assembled_text", "exclusions"})
+_CUT_KEYS = frozenset({"cut_id", "kind", "asset_id", "start_ms", "end_ms", "reason", "text", "restorable"})
+_CUT_KINDS = ("editorial", "acoustic")
+_CONTENT_ALT_KEYS = _COMMON_ALT_KEYS | frozenset(
+    {
+        "clips",
+        "assembled_text",
+        "exclusions",
+        "is_reference",
+        "editorial_removed_ms",
+        "acoustic_removed_ms",
+        "joins_count",
+        "protected_words_ok",
+        "cut_items",
+        "uncertain_edges",
+    }
+)
 _AUDIO_ALT_KEYS = _COMMON_ALT_KEYS | frozenset(
     {
         "clips",
@@ -428,8 +443,8 @@ def validate_analysis(
             )
 
     raw_alts = payload.get("alternatives")
-    if not isinstance(raw_alts, list) or not (1 <= len(raw_alts) <= 3):
-        raise WorkflowValidationError("L'analisi deve proporre da 1 a 3 alternative.")
+    if not isinstance(raw_alts, list) or not (1 <= len(raw_alts) <= 4):
+        raise WorkflowValidationError("L'analisi deve proporre da 1 a 4 alternative.")
 
     alt_allowed = (
         _CONTENT_ALT_KEYS
@@ -479,6 +494,73 @@ def validate_analysis(
             alt["exclusions"] = [
                 _validate_clip(e, durations, label=f"{alt_id}.exclusions") for e in raw_excl
             ]
+            is_ref = raw_alt.get("is_reference")
+            if is_ref is not None:
+                if not isinstance(is_ref, bool):
+                    raise WorkflowValidationError(f"is_reference deve essere booleano per '{alt_id}'.")
+                alt["is_reference"] = is_ref
+            for ms_key in ("editorial_removed_ms", "acoustic_removed_ms", "joins_count"):
+                if ms_key in raw_alt and raw_alt[ms_key] is not None:
+                    val = raw_alt[ms_key]
+                    if type(val) is not int or val < 0:
+                        raise WorkflowValidationError(f"{ms_key} deve essere un intero >= 0 per '{alt_id}'.")
+                    alt[ms_key] = val
+            if "protected_words_ok" in raw_alt and raw_alt["protected_words_ok"] is not None:
+                pw = raw_alt["protected_words_ok"]
+                if not isinstance(pw, bool):
+                    raise WorkflowValidationError(f"protected_words_ok deve essere booleano per '{alt_id}'.")
+                alt["protected_words_ok"] = pw
+            if "cut_items" in raw_alt and raw_alt["cut_items"] is not None:
+                raw_cuts = raw_alt["cut_items"]
+                if not isinstance(raw_cuts, list) or len(raw_cuts) > 48:
+                    raise WorkflowValidationError(f"cut_items non valido in '{alt_id}' (massimo 48 elementi).")
+                cut_items: list[dict[str, Any]] = []
+                for c_idx, ci in enumerate(raw_cuts):
+                    if not isinstance(ci, dict):
+                        raise WorkflowValidationError(f"cut_items[{c_idx}] non valido in '{alt_id}'.")
+                    _check_keys(ci, _CUT_KEYS, f"{alt_id}.cut_items[{c_idx}]")
+                    cut_id = _prose(ci.get("cut_id"), 48, allow_empty=False, field=f"{alt_id}.cut_items[{c_idx}].cut_id")
+                    kind = ci.get("kind")
+                    if kind not in _CUT_KINDS:
+                        raise WorkflowValidationError(f"kind non valido in {alt_id}.cut_items[{c_idx}]: {kind!r}.")
+                    clip_norm = _validate_clip(
+                        {
+                            "asset_id": ci.get("asset_id"),
+                            "start_ms": ci.get("start_ms"),
+                            "end_ms": ci.get("end_ms"),
+                            "reason": ci.get("reason"),
+                        },
+                        durations,
+                        label=f"{alt_id}.cut_items[{c_idx}]",
+                    )
+                    text = _prose(ci.get("text", ""), 500, allow_empty=True, field=f"{alt_id}.cut_items[{c_idx}].text")
+                    restorable = ci.get("restorable", True)
+                    if not isinstance(restorable, bool):
+                        raise WorkflowValidationError(f"restorable deve essere booleano in {alt_id}.cut_items[{c_idx}].")
+                    cut_items.append(
+                        {"cut_id": cut_id, "kind": kind, **clip_norm, "text": text, "restorable": restorable}
+                    )
+                alt["cut_items"] = cut_items
+            if "uncertain_edges" in raw_alt and raw_alt["uncertain_edges"] is not None:
+                raw_edges = raw_alt["uncertain_edges"]
+                if not isinstance(raw_edges, list) or len(raw_edges) > 48:
+                    raise WorkflowValidationError(f"uncertain_edges non valido in '{alt_id}' (massimo 48 elementi).")
+                c_edges: list[dict[str, Any]] = []
+                for e_idx, edge in enumerate(raw_edges):
+                    if not isinstance(edge, dict):
+                        raise WorkflowValidationError(f"uncertain_edges[{e_idx}] non valido in '{alt_id}'.")
+                    _check_keys(edge, _EDGE_KEYS, f"{alt_id}.uncertain_edges[{e_idx}]")
+                    if set(edge) != _EDGE_KEYS:
+                        raise WorkflowValidationError(f"uncertain_edges[{e_idx}] richiede output_ms, status e reason.")
+                    output_ms = edge["output_ms"]
+                    if type(output_ms) is not int or output_ms < 0:
+                        raise WorkflowValidationError(f"output_ms non valido in {alt_id}.uncertain_edges[{e_idx}].")
+                    e_status = edge["status"]
+                    if e_status not in EDGE_STATUSES:
+                        raise WorkflowValidationError(f"status non valido in {alt_id}.uncertain_edges[{e_idx}]: {e_status!r}.")
+                    e_reason = _prose(edge["reason"], 240, allow_empty=False, field=f"{alt_id}.uncertain_edges[{e_idx}].reason")
+                    c_edges.append({"output_ms": output_ms, "status": e_status, "reason": e_reason})
+                alt["uncertain_edges"] = c_edges
 
         elif phase == "audio":
             raw_clips = raw_alt.get("clips")
