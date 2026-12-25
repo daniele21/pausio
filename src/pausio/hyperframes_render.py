@@ -93,10 +93,11 @@ def availability():
         return {"available": False, "reason": NOT_READY}
 
 
-def _process(args, cwd, env, cancelled):
+def _process(args, cwd, env, cancelled, *, diagnostic=None):
     """Timed process group; bound scratch usage and both diagnostic streams.
 
-    Do not log stdout/stderr (may include private text or local file paths).
+    Do not log stdout/stderr in Studio/MCP (may include private text or paths).
+    An internal synthetic CI test may supply a diagnostic callback.
     """
     with tempfile.TemporaryFile(dir=cwd) as output, tempfile.TemporaryFile(dir=cwd) as error:
         process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
@@ -119,7 +120,14 @@ def _process(args, cwd, env, cancelled):
                     raise LibraryError("Render HyperFrames oltre il budget disco.")
                 time.sleep(0.25)
             if process.returncode != 0:
-                raise LibraryError("Verifica o render HyperFrames non riuscito; controlla la ricetta e il runtime locale.")
+                # The CLI streams may contain private content. Only the synthetic
+                # CI caller can ask for a bounded diagnostic, not Studio/MCP.
+                if diagnostic is not None:
+                    for label, stream in (("stdout", output), ("stderr", error)):
+                        stream.seek(max(0, os.fstat(stream.fileno()).st_size - 8192))
+                        diagnostic(args[5], process.returncode, label, stream.read(8192))
+                stage = "check" if args[5] == "check" else "render"
+                raise LibraryError(f"HyperFrames {stage} non riuscito (exit {process.returncode}); controlla runtime e ricetta.")
             if os.fstat(output.fileno()).st_size > 2*1024**2:
                 raise LibraryError("Rapporto HyperFrames oltre il limite.")
             output.seek(0)
@@ -134,7 +142,7 @@ def _process(args, cwd, env, cancelled):
 
 
 @contextmanager
-def render_asset(recipe, *, cancelled=lambda: False):
+def render_asset(recipe, *, cancelled=lambda: False, _synthetic_diagnostic=None):
     """Yield a validated PNG/MP4 plus metadata. Temp files always removed."""
     scene = templates.compile_scene(recipe)
     home, cli, node, browser, manifest = _runtime()
@@ -159,9 +167,17 @@ def render_asset(recipe, *, cancelled=lambda: False):
                    "PRODUCER_RESTRICT_PAGE_NETWORK": "1"}
             prefix = [SANDBOX, "-p", PROFILE, str(node), str(cli)]
             # Browser must really run, no cached/skip/fallback success.
-            result = json.loads(_process(prefix + ["check", "--json", "--strict", "--no-cache",
-                                                    "--safe-zone", "off"], folder, env, cancelled))
-            if result.get("ok") is not True or result.get("browserSkipped") is not False:
+            report = _process(prefix + ["check", "--json", "--strict", "--no-cache", "--safe-zone", "off"],
+                              folder, env, cancelled, diagnostic=_synthetic_diagnostic)
+            try:
+                result = json.loads(report)
+            except (ValueError, TypeError):
+                if _synthetic_diagnostic is not None:
+                    _synthetic_diagnostic("check", 0, "invalid JSON", report[-8192:])
+                raise LibraryError("Rapporto JSON HyperFrames non valido.") from None
+            if not isinstance(result, dict) or result.get("ok") is not True or result.get("browserSkipped") is not False:
+                if _synthetic_diagnostic is not None:
+                    _synthetic_diagnostic("check", 0, "strict report", report[-8192:])
                 raise LibraryError("Verifica browser HyperFrames non superata.")
             if not all(name in result for name in ("runtime", "layout", "contrast")):
                 raise LibraryError("Rapporto HyperFrames incompatibile.")
@@ -169,7 +185,7 @@ def render_asset(recipe, *, cancelled=lambda: False):
             if image:
                 # Renderer emits a bounded sequence from a still composition.
                 _process(prefix + ["render", "--format", "png-sequence", "--output", "frames",
-                                  "--fps", "15", "--workers", "1"], folder, env, cancelled)
+                                  "--fps", "15", "--workers", "1"], folder, env, cancelled, diagnostic=_synthetic_diagnostic)
                 directory = folder / "frames"
                 if directory.is_symlink() or not directory.is_dir():
                     raise LibraryError("Sequenza HyperFrames non disponibile.")
@@ -184,7 +200,7 @@ def render_asset(recipe, *, cancelled=lambda: False):
             else:
                 path = folder / "output.mp4"
                 _process(prefix + ["render", "--format", "mp4", "--output", path.name,
-                                  "--fps", "30", "--workers", "1"], folder, env, cancelled)
+                                  "--fps", "30", "--workers", "1"], folder, env, cancelled, diagnostic=_synthetic_diagnostic)
                 if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_OUTPUT:
                     raise LibraryError("Asset HyperFrames oltre il limite.")
                 info = probe_broll(path)
@@ -199,5 +215,11 @@ def render_asset(recipe, *, cancelled=lambda: False):
                          "registry_components": scene["registry_components"],
                          "role": "image" if image else "video",
                          "duration_ms": scene["duration_ms"], "placement": scene["placement"]}
-    except (OSError, ValueError, TypeError, MediaError, subprocess.SubprocessError):
+    except LibraryError:
+        # LibraryError subclasses ValueError; never obscure an intentional,
+        # bounded user-facing validation or subprocess failure.
+        raise
+    except (OSError, ValueError, TypeError, MediaError, subprocess.SubprocessError) as exc:
+        if _synthetic_diagnostic is not None:
+            _synthetic_diagnostic("adapter", None, type(exc).__name__, b"")
         raise LibraryError("Render HyperFrames non riuscito; controlla il runtime locale.") from None

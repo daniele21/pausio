@@ -32,3 +32,38 @@ class HyperFramesRecipes(unittest.TestCase):
                 t.compile_scene({**r,**patch})
         r=demo(t.catalog()["templates"][4]); r["beats"]={"step2_ms":1700,"step3_ms":1300}
         with self.assertRaises(LibraryError): t.validate(r)
+
+
+class HyperFramesDiagnostics(unittest.TestCase):
+    def test_adapter_preserves_bounded_validation_error(self):
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+        from pausio import hyperframes_render as renderer
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary)
+            (home / "assets").mkdir()
+            for name in renderer.FILES:
+                (home / "assets" / name).write_bytes(b"synthetic")
+            manifest = {"version":"0.10.70", "files":{
+                n: renderer._digest(home / "assets" / n) for n in renderer.FILES}}
+            with patch.object(renderer, "_runtime", return_value=(home, home / "cli", home / "node", home / "browser", manifest)), \
+                    patch.object(renderer, "_process", side_effect=LibraryError("Synthetic check failure")):
+                with self.assertRaisesRegex(LibraryError, "Synthetic check failure"):
+                    with renderer.render_asset(demo(t.catalog()["templates"][0])):
+                        pass
+
+    def test_internal_synthetic_diagnostic_only(self):
+        from pathlib import Path
+        import sys
+        import tempfile
+        from pausio import hyperframes_render as renderer
+        with tempfile.TemporaryDirectory() as temporary:
+            args = [sys.executable, "-c", "import sys; print('synthetic', file=sys.stderr); sys.exit(7)", "a", "b", "check"]
+            seen = []
+            for diagnostic in (None, lambda *args: seen.append(args)):
+                with self.assertRaisesRegex(LibraryError, r"check.*exit 7") as caught:
+                    renderer._process(args, Path(temporary), {}, lambda: False, diagnostic=diagnostic)
+                self.assertNotIn("synthetic", str(caught.exception))
+            self.assertEqual(seen[-1][:3], ("check", 7, "stderr"))
+            self.assertIn(b"synthetic", seen[-1][3])
