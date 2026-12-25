@@ -1164,7 +1164,8 @@ class StudioHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         # Do not print full video paths, transcript text or other private content.
-        if self.path.startswith("/api/"):
+        # `path` is absent when a socket times out before the request line is parsed.
+        if getattr(self, "path", "").startswith("/api/"):
             return
         super().log_message(format, *args)
 

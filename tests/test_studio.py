@@ -128,6 +128,17 @@ class StudioHttpTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "application failure"):
                 handler.handle_one_request()
 
+    def test_log_message_handles_missing_path_on_early_timeout(self):
+        handler = object.__new__(StudioHandler)
+        with patch.object(BaseHTTPRequestHandler, "log_message") as parent_log:
+            handler.log_message("Request timed out: %r", TimeoutError("timed out"))
+        parent_log.assert_called_once()
+
+        handler.path = "/api/state"
+        with patch.object(BaseHTTPRequestHandler, "log_message") as parent_log:
+            handler.log_message('"%s" %s %s', "GET /api/state HTTP/1.1", "200", "-")
+        parent_log.assert_not_called()
+
     def test_dns_rebinding_host_is_rejected_for_read_head_and_write(self):
         """Host must be checked for GET too: Origin-only checks cannot protect reads."""
         cases = [
