@@ -1049,3 +1049,14 @@ extents are estimates; the safe-area profile is an assumption; face clearance
 is unknown; contrast/colour/physical-pixel review, phone-size viewing and
 listening stay human.
 
+### Native HyperFrames atomic composition
+The [runtime contract](HYPERFRAMES_TEMPLATES.md) defines six typed recipes built from pinned official registry components. Studio
+composition controls and MCP discovery read the same catalog (including the design profile, registry revision and component IDs); Studio
+`kind:hyperframes` job and `pausio_generate_hyperframes_asset` share validation,
+bounded render, immutable private asset ingestion and the suggested normal
+overlay command. Neither surface automatically places the generated asset.
+MCP job output is restricted to the same current scope/revision/catalog.
+Studio can add it via the ordinary composition command. MCP uses validation
+and stage/apply. Final confirmation/export remain human-only.
+The native engine is available only on a provisioned Mac; unavailable runtime
+is explicit, not a reference-render fallback. The exact-head native gate is required.

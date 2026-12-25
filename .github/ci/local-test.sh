@@ -59,6 +59,13 @@ python scripts/check_security_workflows.py
 python scripts/validate_skills.py
 python scripts/validate_visual_fx_presets.py
 python -m compileall -q src scripts
+# Explicit owner-reviewed exact-head provisioning into this job's disposable directory.
+# No persistent runner/user changes, no npm lifecycle scripts, and no UI/MCP downloads.
+python scripts/provision_hyperframes_runtime.py --destination "$tmp/hyperframes"
+source "$tmp/hyperframes/environment.sh"
+# Native HyperFrames has no permissive fallback in the exact-head private Mac gate.
+PAUSIO_REQUIRE_HYPERFRAMES=1 python -m unittest discover -s tests -p test_hyperframes_native.py -v
+
 python -m unittest discover -s tests -v
 python -m unittest discover -s tests/browser -v
 pausio doctor

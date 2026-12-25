@@ -1,6 +1,6 @@
 # Agent Skills for Pausio
 
-Pausio uses the portable [Agent Skills specification](https://agentskills.io/specification): a directory containing `SKILL.md` (YAML frontmatter `name` + `description`) and optional `references/`. The **canonical source** is `.agents/skills/`. These instructions were written for Pausio; no upstream skill implementation was copied or installed.
+Pausio uses the portable [Agent Skills specification](https://agentskills.io/specification): a directory containing `SKILL.md` (YAML frontmatter `name` + `description`) and optional `references/`. The **canonical source** is `.agents/skills/`. Most instructions were written for Pausio. The four HyperFrames skills are scoped adaptations of the official upstream skills; their exact original source and selected references are archived under `third_party/hyperframes/` (Apache-2.0).
 
 ## Why skills?
 `AGENTS.md` contains permanent engineering and safety invariants. Individual skills load only on matching tasks, limiting noise and cross-domain conflicts. Skills do not replace CI, code review or human media QA.
@@ -92,3 +92,17 @@ Use `pausio-ui-mcp-parity` for every changed authoring operation, observation,
 asset or tool surface; [UI_MCP_PARITY.md](UI_MCP_PARITY.md) is the normative
 capability matrix. Reject UI-only or MCP-only authoring changes unless a
 documented security boundary requires human action.
+
+## Official HyperFrames workflow, adapted for local Pausio
+
+| Skill | When to use |
+| --- | --- |
+| [hyperframes](../.agents/skills/hyperframes/SKILL.md) | Composition contract, editorial planning and visual review |
+| [hyperframes-registry](../.agents/skills/hyperframes-registry/SKILL.md) | Registry-first component selection, source adaptation and design tokens |
+| [hyperframes-cli](../.agents/skills/hyperframes-cli/SKILL.md) | Native offline check, preview and render |
+| [media-use](../.agents/skills/media-use/SKILL.md) | Local media, asset admission and graphics over footage |
+
+The upstream revision is pinned and the original source is archival only.
+No telemetry, account linking, online asset generation, automatic installs or
+remote rendering. Use the existing Pausio UI/MCP parity, motion design and
+trust-boundary skills together with these four. See [component map and gates](HYPERFRAMES_TEMPLATES.md).

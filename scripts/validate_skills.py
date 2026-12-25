@@ -37,6 +37,10 @@ REQUIRED_SKILLS = frozenset(
         "pausio-actions-runner-security",
         "pausio-visual-motion-effects",
         "pausio-ui-mcp-parity",
+        "hyperframes",
+        "hyperframes-cli",
+        "hyperframes-registry",
+        "media-use",
     }
 )
 NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")

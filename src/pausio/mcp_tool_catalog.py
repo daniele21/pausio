@@ -128,6 +128,9 @@ MONTAGE_TOOLS = [
                   filename={"type":"string","maxLength":160,"minLength":1},
                   origin={"type":"string","enum":["created_for_user","user_supplied","licensed_by_user"]},
                   data_base64={"type":"string","maxLength":699052,"minLength":4}), read_only=False),
+    _tool("pausio_generate_hyperframes_asset", "Generate one local silent PNG/MP4 from the six bounded HyperFrames recipes adapted from the pinned official registry, advertised with component IDs and design profile in pausio_get_montage.hyperframes. Requires active preparation, edit and asset-import consent and available preprovisioned native runtime; 4 starts/minute, one Studio worker. Recipe_version=1, template, theme, duration_ms, values, optional beats. start_ms is edited-output clock. Poll pausio_get_montage_job for immutable asset and canonical overlay command; validate then stage/apply. Never places, exports, downloads dependencies or accepts HTML/URLs/file paths.", 
+          _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, start_ms=_TIME,
+                  recipe={"type":"object", "description":"Exact recipe fields from get_montage.hyperframes; no HTML, CSS, JS or arbitrary paths."}), read_only=False),
     _tool("pausio_suggest_montage_visual_fx", "Suggest bounded motion based on actual montage cut and caption boundaries. Read-only and revision-bound; stage selected commands for user review.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, preset={"type":"string","enum":["naturale","educativo","dinamico"]})),
     _tool("pausio_analyze_montage_pauses", "Two mutually exclusive argument branches (see pausio_get_capabilities tool_argument_branches). BENCHMARK: scope, variant, revision and assets only (1-32 authorized take SHA-256s, 10 min total) for the full-source seven-setting VAD benchmark. CLIP: scope, variant, revision and clip_id, optional preset (default natural); engine and level only together and only with preset compare (webrtc 0-3, silero 35/50/65 percent); default compare detector WebRTC 1. Sending both assets and clip_id, or neither, is rejected. Poll montage job for word protection, raw and ASR-guarded potential, and revision-bound proposals. Silero reconciliation reports bounded source-time conflicts, model scores and optional boundary listening candidates; these are read-only evidence, never automatic splits. Never apply blocked splits.",
@@ -414,6 +417,7 @@ FEATURE_FLAGS = {
     "director_until_revoked": {"available": True, "requires": ["human_in_studio"]},
     "caption_edits": {"available": True, "requires": ["studio_grant.edit", "studio_grant.text"]},
     "graphic_scene_text_edits": {"available": True, "requires": ["studio_grant.edit", "studio_grant.text"]},
+    "hyperframes_generation": {"available": True, "requires": ["studio_grant.edit", "studio_grant.prepare", "studio_grant.asset_upload", "preprovisioned_native_runtime"]},
     "composition_asset_edits": {"available": True, "requires": ["studio_grant.edit", "composition_asset_consent"]},
     "asset_upload": {"available": True, "requires": ["studio_grant.asset_upload"]},
     "preparation_jobs": {"available": True, "requires": ["studio_grant.prepare"]},
@@ -508,3 +512,4 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
         "model_inference": "No internal ChatGPT/Claude/API model: client decides edits",
     }
     return report
+

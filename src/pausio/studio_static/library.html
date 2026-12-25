@@ -240,6 +240,19 @@
         <button class="button button-outline" type="submit">Importa asset</button>
       </form>
       <p class="muted">Solo file locali che puoi utilizzare. L’anteprima renderizzata riproduce il risultato reale.</p>
+      <details class="library-options" id="hyperframes-options">
+        <summary>Template grafici HyperFrames</summary>
+        <p id="hyperframes-status" class="muted" aria-live="polite"></p>
+        <form id="hyperframes-form" class="library-master-form">
+          <label>Template<select id="hyperframes-template" required></select></label>
+          <label>Palette<select id="hyperframes-theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+          <label>Posizione inserto HyperFrames (s)<input id="hyperframes-start" type="number" min="0" step=".001" value="0" required></label>
+          <label>Durata inserto HyperFrames (s)<input id="hyperframes-duration" type="number" step=".001" required></label>
+          <div id="hyperframes-fields" class="library-master-form"></div>
+          <button id="hyperframes-generate" class="button button-outline" type="submit">Genera asset locale</button>
+        </form>
+        <div id="hyperframes-result" aria-live="polite"></div>
+      </details>
       <div id="composition-controls" class="library-observation-grid"></div>
     </details>
     <section class="library-panel library-timeline" aria-labelledby="timeline-title">
@@ -362,3 +375,4 @@
 </main>
 </body>
 </html>
+

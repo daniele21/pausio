@@ -20,6 +20,57 @@ def wait_until(page, predicate, timeout=30000):
 
 
 class SessionWorkbenchAudit(unittest.TestCase):
+    def test_hyperframes_recipe_form_and_placement(self):
+        from unittest.mock import patch
+        from contextlib import contextmanager
+        from pausio import hyperframes_templates as templates
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); source=root/"source.mp4"; png=root/"graphic.png"
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=black:s=240x320:r=30:d=5","-c:v","libx264","-threads","1",str(source)],check=True)
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=604x184","-frames:v","1","-threads","1",str(png)],check=True)
+            workspace=StudioWorkspace();server=create_server(port=0,workspace=workspace,library_directory=root/"library")
+            service=server.library_studio
+            service.mutate("create",{"session":"shoot","title":"HyperFrames"})
+            service.mutate("variant",{"session":"shoot","variant":"angle-a"})
+            with source.open("rb") as f: asset=service.import_stream("shoot",source.name,f,source.stat().st_size)["asset_id"]
+            service.mutate("command",{"session":"shoot","variant":"angle-a","revision":0,"type":"clip.add",
+                "payload":{"asset_id":asset,"start_ms":0,"end_ms":5000}})
+            @contextmanager
+            def fake(recipe,*,cancelled):
+                scene=templates.compile_scene(recipe)
+                yield png,{"renderer":"hyperframes","renderer_version":"0.0.0","role":"image",
+                           "template":scene["template"],"duration_ms":scene["duration_ms"],
+                           "recipe_sha256":scene["recipe_sha256"],"placement":scene["placement"]}
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            try:
+                with patch("pausio.hyperframes_render.availability",return_value={"available":True,"version":"0.0.0"}), patch("pausio.hyperframes_render.render_asset",side_effect=fake), sync_playwright() as pw:
+                    opts={"headless":True,"args":["--no-sandbox"]}
+                    if os.environ.get("PAUSIO_CHROMIUM_EXECUTABLE"):opts["executable_path"]=os.environ["PAUSIO_CHROMIUM_EXECUTABLE"]
+                    browser=pw.chromium.launch(**opts);page=browser.new_page(viewport={"width":1440,"height":900})
+                    errors=[];page.on("pageerror",lambda e: errors.append(str(e)))
+                    page.goto(f"http://127.0.0.1:{server.server_port}/library?session=shoot&variant=angle-a")
+                    page.locator("#composition-options > summary").click()
+                    page.locator("#hyperframes-options > summary").click()
+                    self.assertEqual(page.locator("#hyperframes-template option").count(),6)
+                    page.locator("#hyperframes-template").select_option("key-takeaway")
+                    page.locator("#hyperframes-form").get_by_label("Prima riga").fill("Non solo codice")
+                    page.locator("#hyperframes-form").get_by_label("Enfasi").fill("Progettare bene.")
+                    page.locator("#hyperframes-duration").fill("2.5")
+                    page.locator("#hyperframes-start").fill("1")
+                    page.locator("#hyperframes-generate").click()
+                    add=page.locator("#hyperframes-result").get_by_role("button",name="Aggiungi alla timeline")
+                    add.wait_for(state="visible",timeout=20000)
+                    self.assertEqual(service.state("shoot","angle-a")["project"]["image_overlays"],[])
+                    add.click()
+                    wait_until(page,"() => !document.querySelector('#hyperframes-generate').disabled && !document.querySelector('#hyperframes-result button')")
+                    rows=service.state("shoot","angle-a")["project"]["image_overlays"]
+                    self.assertEqual(len(rows),1);self.assertEqual(rows[0]["start_ms"],1000)
+                    self.assertEqual(rows[0]["duration_ms"],2500);self.assertEqual(errors,[])
+                    browser.close()
+            finally:
+                if service.worker:service.worker.join(timeout=30)
+                server.shutdown();server.server_close();thread.join(timeout=2);workspace.close()
+
     def test_pause_captions_and_motion_ui(self):
         from unittest.mock import patch
         from pausio.media import ffmpeg_has_filter
@@ -494,3 +545,4 @@ class SessionWorkbenchAudit(unittest.TestCase):
             finally:
                 if server.library_studio.worker:server.library_studio.worker.join(timeout=30)
                 server.shutdown();server.server_close();thread.join(timeout=2);workspace.close()
+

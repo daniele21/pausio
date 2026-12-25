@@ -14,6 +14,7 @@ import uuid
 
 from .media_library import LibraryError
 from .media import MediaError
+from . import hyperframes_job
 from . import composition_assets
 from .mcp_assets import decode_media, AssetToolError
 from .media_observation import frame_jpeg
@@ -54,6 +55,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
     "pausio_get_montage_readiness", "pausio_compare_montage_drafts", "pausio_record_montage_experiment",
+    "pausio_generate_hyperframes_asset",
 })
 
 
@@ -266,7 +268,8 @@ class MontageAccess:
                         "director": access.director,
                         "preview_audio": studio._audio_report(lib,access.session,access.variant,tape,"preview"),
                         "allowed_commands": sorted(MONTAGE_EDIT_TYPES), "asset_upload": access.asset_upload,
-                        "draft_history": montage_compare.history_points(tape)}
+                        "draft_history": montage_compare.history_points(tape),
+                        "hyperframes": hyperframes_job.discovery()}
         if op == "pausio_import_montage_asset":
             studio._keys(args, ("scope", "variant", "revision", "role", "filename", "origin", "data_base64"))
             if not access.asset_upload:
@@ -318,7 +321,7 @@ class MontageAccess:
             with studio.library() as lib:
                 tape = self.bound(access, studio, lib, args)
             job = studio.job
-            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review", "range"):
+            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review", "range", "hyperframes"):
                 return {"job": None}
             result = {k: job[k] for k in ("kind", "status", "done", "total")}
             if job["kind"] == "range":
@@ -331,6 +334,14 @@ class MontageAccess:
                         current = montage_range.listing(lib, access.session, access.variant, tape)
                     if any((r["start_ms"], r["duration_ms"]) == (rendered["start_ms"], rendered["duration_ms"]) for r in current):
                         result["range"] = rendered
+                if job["status"] == "error":
+                    result["error"] = job.get("error")
+            if job["kind"] == "hyperframes":
+                generated = job.get("hyperframes")
+                if (generated and generated["revision"] == tape.revision
+                        and generated["variant"] == access.variant
+                        and generated["asset"]["sha256"] in access.composition):
+                    result["hyperframes"] = {k:v for k,v in generated.items() if k != "session"}
                 if job["status"] == "error":
                     result["error"] = job.get("error")
             report = job.get("benchmark")
@@ -395,7 +406,13 @@ class MontageAccess:
                         "commands": len(commands), "duration_ms": self.pending["after_ms"], "applied": False}
         if not access.prepare:
             raise LibraryError("Preparazione non autorizzata.")
-        if op == "pausio_analyze_montage_face":
+        if op == "pausio_generate_hyperframes_asset":
+            studio._keys(args, ("scope", "variant", "revision", "start_ms", "recipe"))
+            if not access.asset_upload:
+                raise LibraryError("Autorizza l'importazione asset in Studio.")
+            access.limit(access.uploads, 4)
+            request = {"kind": "hyperframes", "start_ms": args["start_ms"], "recipe": args["recipe"]}
+        elif op == "pausio_analyze_montage_face":
             studio._keys(args, ("scope","variant","revision","clip_id","start_ms","end_ms","zoom_pct"))
             request = {"kind":"face-reframe", **{k:args[k] for k in ("clip_id","start_ms","end_ms","zoom_pct")}}
         elif op == "pausio_analyze_montage_pauses":
@@ -506,3 +523,4 @@ class MontageAccess:
             self.pending = None
             self.sharing = None
             return {"applied": True, "revision": candidate.revision}
+
