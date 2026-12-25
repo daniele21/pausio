@@ -37,10 +37,12 @@ with sync_playwright() as pw:
         }""")
         page.locator("#theme-light").click()
         assert page.locator(".stage[data-theme=light]").count()==17
+        assert page.evaluate("""() => [...document.querySelectorAll('.stage')].every(el=>getComputedStyle(el).getPropertyValue('--accent').trim()==='#145bff')""")
         assert page.locator("#theme-light").get_attribute("aria-pressed")=="true"
         if width==1440: page.screenshot(path=str(ROOT/"light-preview.png"),full_page=True)
         page.locator("#theme-dark").click()
         assert page.locator(".stage[data-theme=dark]").count()==17
+        assert page.evaluate("""() => [...document.querySelectorAll('.stage')].every(el=>getComputedStyle(el).getPropertyValue('--accent').trim()==='#6f9cff')""")
         page.locator("#replay").click()
         page.wait_for_timeout(450)
         assert page.evaluate("""() => [...document.querySelectorAll('.motion-target')].every(el=>getComputedStyle(el).opacity==='1')""")
