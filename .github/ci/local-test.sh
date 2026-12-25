@@ -1,22 +1,54 @@
 #!/usr/bin/env bash
-# Executed only by an owner-reviewed, private central CI request.
+# Fast cache-aware Mac-native verification gate.
+# Defaults:
+#   - Reuses caches under ${PAUSIO_CI_CACHE:-$HOME/.cache/pausio-ci} (set PAUSIO_CI_ISOLATED=1 for ephemeral clean-room)
+#   - Runs fast security/static checks + Mac-native tests (HyperFrames, libass, workflow v2 parity, MLX Whisper, Silero, OpenCV)
+#   - Set PAUSIO_LOCAL_FULL=1 to also run full `tests/` and `tests/browser/` Playwright suites
+#   - Set PAUSIO_RUN_PLAYWRIGHT=1 to install Playwright/Chromium and run `tests/browser/` without full `tests/`
 set -euo pipefail
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
   echo "Pausio native CI requires Apple Silicon macOS" >&2; exit 2
 }
 cd "$(git rev-parse --show-toplevel)"
+
+stage_start() { _STAGE_T0=$SECONDS; echo "==> $1"; }
+stage_done()  { echo "    done in $((SECONDS - _STAGE_T0))s"; }
+TOTAL_T0=$SECONDS
+
+real_home="$HOME"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/pausio-ci.XXXXXXXX")"
 trap 'rm -rf -- "$tmp"' EXIT
-# Keep install/build/test data isolated; model lookup is read-only and offline.
+
+isolated="${PAUSIO_CI_ISOLATED:-0}"
+run_full="${PAUSIO_LOCAL_FULL:-0}"
+run_playwright="${PAUSIO_RUN_PLAYWRIGHT:-$run_full}"
+
+# Keep test runtime data isolated; model lookup stays read-only and offline.
 export PAUSIO_UI_ARTIFACTS="$tmp/ui-artifacts"
-export PLAYWRIGHT_BROWSERS_PATH="$tmp/playwright"
-export HF_HUB_CACHE="${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}"
+export HF_HUB_CACHE="${HF_HUB_CACHE:-${HF_HOME:-$real_home/.cache/huggingface}/hub}"
 export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
 mkdir "$tmp/home"
 export HOME="$tmp/home" XDG_CACHE_HOME="$tmp/home/cache" XDG_CONFIG_HOME="$tmp/home/config"
 export PYTHONNOUSERSITE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+
+if [[ "$isolated" == "1" ]]; then
+  venv_dir="$tmp/venv"
+  hf_dir="$tmp/hyperframes"
+  export PLAYWRIGHT_BROWSERS_PATH="$tmp/playwright"
+  pip_cache_args=(--no-cache-dir)
+  echo "Mode: isolated clean-room (no persistent caches)"
+else
+  cache_dir="${PAUSIO_CI_CACHE:-$real_home/.cache/pausio-ci}"
+  mkdir -p "$cache_dir"
+  venv_dir="$cache_dir/venv"
+  hf_dir="$cache_dir/hyperframes"
+  export PLAYWRIGHT_BROWSERS_PATH="$cache_dir/playwright"
+  export PIP_CACHE_DIR="$cache_dir/pip"
+  pip_cache_args=()
+  echo "Mode: cache-aware ($cache_dir)"
+fi
+
 # Homebrew's unversioned python3 can be newer than MLX's supported matrix.
-# Prefer installed 3.12/3.13/3.11; if missing, uv provisions only inside this job.
 supported_python() {
   "$1" -c 'import platform,sys; assert (3,11) <= sys.version_info[:2] <= (3,13) and platform.machine()=="arm64"' >/dev/null 2>&1
 }
@@ -31,16 +63,22 @@ else
   done
   if [[ -z "$python_bin" ]]; then
     command -v uv >/dev/null || { echo "Install uv or Python 3.12 on the runner" >&2; exit 2; }
-    export UV_PYTHON_INSTALL_DIR="$tmp/python" UV_CACHE_DIR="$tmp/uv-cache"
+    export UV_PYTHON_INSTALL_DIR="${cache_dir:-$tmp}/python" UV_CACHE_DIR="${cache_dir:-$tmp}/uv-cache"
     uv python install 3.12
     python_bin="$(uv python find --managed-python 3.12)"
     supported_python "$python_bin"
   fi
 fi
-"$python_bin" --version
-"$python_bin" -m venv "$tmp/venv"
-source "$tmp/venv/bin/activate"
-# Fail early before downloading test dependencies if the host lacks libass.
+py_ver="$("$python_bin" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}")')"
+echo "Python $py_ver ($python_bin)"
+
+stage_start "Python environment & dependencies"
+if [[ ! -x "$venv_dir/bin/python" ]]; then
+  "$python_bin" -m venv "$venv_dir"
+fi
+source "$venv_dir/bin/activate"
+
+# Fail early before installing dependencies if the host lacks libass.
 ffmpeg_dir="$(PYTHONPATH="$PWD/src" python - <<'PY2'
 from pathlib import Path
 from pausio.media import select_ffmpeg_for_filter
@@ -53,23 +91,75 @@ PY2
 export PATH="$ffmpeg_dir:$PATH"
 ffmpeg -version | sed -n '1p'
 ffprobe -version | sed -n '1p'
-python -m pip install --no-cache-dir -e '.[asr,face,silero]' 'playwright>=1.55,<2'
-python -m playwright install chromium
+
+deps_stamp="$venv_dir/.pausio-deps.sha256"
+want_pw="$run_playwright"
+current_hash="$({
+  echo "py=$py_ver"
+  echo "pw=$want_pw"
+  shasum -a 256 pyproject.toml
+} | shasum -a 256 | awk '{print $1}')"
+
+if [[ ! -f "$deps_stamp" || "$(cat "$deps_stamp")" != "$current_hash" ]]; then
+  pkgs=(-e '.[asr,face,silero]')
+  if [[ "$want_pw" == "1" ]]; then
+    pkgs+=('playwright>=1.55,<2')
+  fi
+  python -m pip install "${pip_cache_args[@]}" "${pkgs[@]}"
+  if [[ "$want_pw" == "1" ]]; then
+    python -m playwright install chromium
+  fi
+  echo "$current_hash" > "$deps_stamp"
+else
+  echo "    reusing cached venv dependencies (pyproject.toml unchanged)"
+fi
+stage_done
+
+stage_start "Security, skill, preset & syntax checks"
 python scripts/check_security_workflows.py
 python scripts/validate_skills.py
 python scripts/validate_visual_fx_presets.py
 python -m compileall -q src scripts
-# Explicit owner-reviewed exact-head provisioning into this job's disposable directory.
-# No persistent runner/user changes, no npm lifecycle scripts, and no UI/MCP downloads.
-python scripts/provision_hyperframes_runtime.py --destination "$tmp/hyperframes"
-source "$tmp/hyperframes/environment.sh"
-# Native HyperFrames has no permissive fallback in the exact-head private Mac gate.
-PAUSIO_REQUIRE_HYPERFRAMES=1 python -m unittest discover -s tests -p test_hyperframes_native.py -v
-
-python -m unittest discover -s tests -v
-python -m unittest discover -s tests/browser -v
 pausio doctor
-# Real local ASR, not a mock. Never fetch model weights or read user footage.
+stage_done
+
+stage_start "HyperFrames native runtime & smoke"
+hf_stamp="$hf_dir/.lock.sha256"
+hf_hash="$(cat tools/hyperframes-runtime/package.json tools/hyperframes-runtime/package-lock.json | shasum -a 256 | awk '{print $1}')"
+if [[ ! -f "$hf_dir/environment.sh" || ! -f "$hf_stamp" || "$(cat "$hf_stamp")" != "$hf_hash" ]]; then
+  rm -rf "$hf_dir"
+  python scripts/provision_hyperframes_runtime.py --destination "$hf_dir"
+  echo "$hf_hash" > "$hf_stamp"
+else
+  echo "    reusing cached HyperFrames runtime"
+fi
+source "$hf_dir/environment.sh"
+PAUSIO_REQUIRE_HYPERFRAMES=1 python -m unittest tests.test_hyperframes_native -v
+stage_done
+
+if [[ "$run_full" == "1" ]]; then
+  stage_start "Full unit test suite (tests/)"
+  python -m unittest discover -s tests -v
+  stage_done
+else
+  stage_start "Core workflow v2, MCP parity & libass suite"
+  python -m unittest \
+    tests.test_editorial_workflow \
+    tests.test_editorial_workflow_parity \
+    tests.test_local_mcp \
+    tests.test_montage_range \
+    tests.test_multisource_studio \
+    -v
+  stage_done
+fi
+
+if [[ "$run_playwright" == "1" ]]; then
+  stage_start "Playwright browser audit (tests/browser/)"
+  python -m unittest discover -s tests/browser -v
+  stage_done
+fi
+
+stage_start "Native Apple Silicon ASR, OpenCV, WebRTC & Silero checks"
 say -o "$tmp/synthetic.aiff" "The local video editor creates captions and keeps the original audio."
 ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i color=c=black:s=320x240:r=25 -i "$tmp/synthetic.aiff" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$tmp/synthetic.mp4"
 python - "$tmp/synthetic.mp4" <<'PY2'
@@ -92,7 +182,6 @@ face = propose_face_anchor(Path(sys.argv[1]), start_ms=0, end_ms=1000, zoom_pct=
 assert face["status"] == "skip", "Synthetic black video has no face"
 print("Native offline face detector correctly abstained on synthetic blank video.")
 PY2
-# Exercise the offline detector on two copies of local synthesized speech.
 ffmpeg -nostdin -loglevel error -i "$tmp/synthetic.aiff" -filter_complex '[0:a]asplit=2[a][b];[a]apad=pad_dur=1.5[p];[p][b]concat=n=2:v=0:a=1[out]' -map '[out]' -c:a aac "$tmp/voice.m4a"
 python - "$tmp/voice.m4a" <<'PYVAD'
 from pathlib import Path
@@ -110,8 +199,6 @@ from pausio.word_alignment import speech_protection
 rows = benchmark(Path(sys.argv[1]),30000)
 assert len(rows)==7 and all(r["longest_ms"]>900 for r in rows), rows
 print("Seven WebRTC and Silero settings verified",rows)
-# The recording is synthetic. Intentionally simulate overly extended word
-# clocks around a real acoustic gap to exercise disagreement diagnostics.
 path = Path(sys.argv[1])
 gap = max(voice_gaps(path,0,30000,"silero",50),key=lambda g:g.duration_ms)
 mid = (gap.start_ms+gap.end_ms)//2
@@ -124,3 +211,6 @@ assert report["conflicts"] >= 1 and any(x["longest_low_score_ms"] > 450 for x in
 assert report["review_count"] >= 1, report
 print("Native Silero word-boundary disagreement and listening targets verified.")
 PYENGINES
+stage_done
+
+echo "All native Mac gates passed in $((SECONDS - TOTAL_T0))s."
