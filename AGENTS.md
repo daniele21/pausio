@@ -239,3 +239,5 @@ directory (no lifecycle scripts, credentials, global packages or service
 changes); Studio/MCP must never provision it or access the network. The owner
 may explicitly run the same installer for a separate persistent Studio runtime.
 Never alter the central runner trust policy to bypass native failures.
+
+For editorial work use pausio-ai-director and docs/EDITORIAL_WORKFLOW.md. Preserve Studio/MCP parity, validate source ranges and resume decisions from the current variant. Keep private media and transcripts outside the repository.

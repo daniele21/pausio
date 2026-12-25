@@ -55,6 +55,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_prepare_montage_preview", "pausio_analyze_montage_pauses", "pausio_suggest_montage_visual_fx",
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
     "pausio_get_montage_readiness", "pausio_compare_montage_drafts", "pausio_record_montage_experiment",
+    "pausio_get_editorial_plan", "pausio_save_editorial_step",
     "pausio_generate_hyperframes_asset",
 })
 
@@ -255,6 +256,9 @@ class MontageAccess:
             raise LibraryError("Versione non aggiornata; rileggi il montaggio.")
 
     def handle(self, access, studio, op, args):
+        if op in ("pausio_get_editorial_plan", "pausio_save_editorial_step"):
+            from . import editorial
+            return editorial.handle(studio, args, access, save=op == "pausio_save_editorial_step")
         if op == "pausio_get_montage":
             studio._keys(args, ("scope", "variant"))
             with studio.library() as lib:

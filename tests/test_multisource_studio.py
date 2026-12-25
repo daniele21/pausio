@@ -944,6 +944,36 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertFalse(studio.access.summary()["active"])
         self.assertFalse(SessionStudio(self.root).access.summary()["active"])
 
+    def test_editorial_resume_and_scope(self):
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        key=dict(session="shoot",variant="angle-a")
+        self.post("variant",key)
+        a,b=self.upload(self.a),self.upload(self.b)
+        client=StudioClient(self.server.server_port)
+        def grant(assets):
+            body=dict(**key,assets=assets,text=True,prepare=True,edit=True,director="full")
+            self.assertEqual(self.req("POST","/api/library/grant-session",body,{"Origin":"http://"+self.host})[0],200)
+            return dict(scope=call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"],variant="angle-a")
+        args=dict(version=0,revision=0,step="brief",note="One idea",clips=[])
+        self.post("editorial-step",{**key,**args})
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_get_editorial_plan",grant([a]),client)
+        auth=grant([a,b])
+        self.assertEqual(call_tool("pausio_get_editorial_plan",auth,client)["latest"]["brief"]["note"],"One idea")
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_save_editorial_step",{**auth,**args},client)
+        row=dict(asset_id=a,start_ms=0,end_ms=500,reason="Clear voice")
+        args.update(version=1,step="balanced",clips=[row])
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_save_editorial_step",{**auth,**args,"clips":[dict(row,end_ms=999999)]},client)
+        call_tool("pausio_save_editorial_step",{**auth,**args},client)
+        result=self.post("editorial-plan",key)
+        self.assertEqual(result["latest"]["balanced"]["clips"],[row])
+        self.assertEqual(result["revision"],0)
+        self.command(self.state()["project"],"clip.add",dict(asset_id=a,start_ms=0,end_ms=500))
+        self.assertTrue(self.post("editorial-plan",key)["latest"]["balanced"]["stale"])
+
     def test_full_director_scope_and_rolling_limits(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
         self.post("create", {"session":"shoot","title":"Shoot"})

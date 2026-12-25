@@ -106,3 +106,13 @@ The upstream revision is pinned and the original source is archival only.
 No telemetry, account linking, online asset generation, automatic installs or
 remote rendering. Use the existing Pausio UI/MCP parity, motion design and
 trust-boundary skills together with these four. See [component map and gates](HYPERFRAMES_TEMPLATES.md).
+- pausio-creative-brief | brief | Translate a video objective into a production brief.
+- pausio-footage-analysis | analysis | Audit every source take before selecting excerpts.
+- pausio-take-selection | analysis | Select takes by meaning and performance.
+- pausio-story-editor | paper | Build a traceable multi-source paper edit.
+- pausio-editorial-tightening | balanced | Compare natural, balanced and tight drafts.
+- pausio-speech-editor | review | Review spoken edits at joins.
+- pausio-art-director | design | Choose a visual strategy after picture lock.
+- pausio-motion-design | design | Test branded HyperFrames motion on real footage.
+- pausio-quality-review | quality | Review a specific rendered revision before delivery.
+- pausio-delivery | delivery | Hand off a reviewed video to its author.

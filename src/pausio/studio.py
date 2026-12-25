@@ -1406,6 +1406,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = montage_readiness.for_studio(service, self._read_json())
             elif action == "montage-compare":
                 result = montage_compare.for_studio(service, self._read_json())
+            elif action in ("editorial-plan", "editorial-step"):
+                from pausio import editorial
+                result = editorial.handle(service, self._read_json(), save=action == "editorial-step")
             elif action == "montage-experiment":
                 result = montage_experiments.for_studio(service, self._read_json())
             elif action == "montage-experiments":
@@ -1905,3 +1908,4 @@ def run_studio(
         finally:
             for sig, handler in previous_handlers.items():
                 signal.signal(sig, handler)
+

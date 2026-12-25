@@ -1060,3 +1060,7 @@ Studio can add it via the ordinary composition command. MCP uses validation
 and stage/apply. Final confirmation/export remain human-only.
 The native engine is available only on a provisioned Mac; unavailable runtime
 is explicit, not a reference-render fallback. The exact-head native gate is required.
+
+## Piano editoriale
+
+Vedi [processo e collaudo](EDITORIAL_WORKFLOW.md). In Studio salva il brief dal piano della variante. Rileggilo con `pausio_get_editorial_plan`, aggiorna la scheda con `pausio_save_editorial_step` e ricarica in Studio. Verifica che la revisione video resti invariata e che versioni obsolete e accessi parziali siano respinti.

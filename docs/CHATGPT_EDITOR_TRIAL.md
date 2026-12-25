@@ -298,3 +298,7 @@ before draft apply. Compare preview frames at semantic beats with the
 minimal variant. Keep the voice intact, avoid redundant captions and excessive
 full-screen inserts; retain human final approval. See
 [the native template contract](HYPERFRAMES_TEMPLATES.md).
+
+## Piano editoriale
+
+Vedi [processo e collaudo](EDITORIAL_WORKFLOW.md). In Studio salva il brief dal piano della variante. Rileggilo con `pausio_get_editorial_plan`, aggiorna la scheda con `pausio_save_editorial_step` e ricarica in Studio. Verifica che la revisione video resti invariata e che versioni obsolete e accessi parziali siano respinti.

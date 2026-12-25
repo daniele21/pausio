@@ -223,3 +223,8 @@ analysis, validated atomic draft edits and iterative source/preview feedback.
 Final approval/export remains human-only. See [AI_DIRECTOR.md](AI_DIRECTOR.md).
 Native Mac runner, hosted CI and real connector smoke tests are distinct gates;
 no claim of deployment or artistic quality is inferred from synthetic tests.
+
+
+## Piano editoriale
+
+Vedi [processo e collaudo](EDITORIAL_WORKFLOW.md). In Studio salva il brief dal piano della variante. Rileggilo con `pausio_get_editorial_plan`, aggiorna la scheda con `pausio_save_editorial_step` e ricarica in Studio. Verifica che la revisione video resti invariata e che versioni obsolete e accessi parziali siano respinti.

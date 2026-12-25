@@ -370,7 +370,7 @@ class DirectorProductionContract(unittest.TestCase):
         # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness,
         # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history),
         # +1 SP-06 experiment log write (its reads ride on compare's experiment_log).
-        self.assertEqual(len(TOOLS), 48)
+        self.assertEqual(len(TOOLS), 50)
         record = schemas["pausio_record_montage_experiment"]
         self.assertSetEqual(set(record["required"]), {"scope", "variant", "revision", "variable", "verdict"})
         self.assertSetEqual(set(record["properties"]), {"scope", "variant", "revision", "baseline", "candidate",

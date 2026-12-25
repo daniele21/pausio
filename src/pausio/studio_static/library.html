@@ -134,6 +134,21 @@
           <button id="preview" class="button button-outline">Genera anteprima</button>
           <details id="range-options" class="library-options"><summary>Anteprima intervallo</summary><div id="range-panel"></div></details>
           <details id="readiness-options" class="library-options"><summary>Pronto per pubblicare?</summary><div id="readiness-panel"></div></details>
+          <details id="editorial" class="library-options">
+            <summary>Piano editoriale</summary>
+            <p>Condiviso con AI Director completo per tutti i take. Salvare non modifica il video.</p>
+            <button type="button" id="ed-load">Rileggi piano</button>
+            <p id="ed-status" role="status"></p>
+            <fieldset id="ed-fields" disabled>
+              <label>Fase <select id="ed-step"></select></label>
+              <p id="ed-guide"></p>
+              <label>Brief, analisi o decisione <textarea id="ed-note" rows="5" maxlength="2000" style="width:100%"></textarea></label>
+              <div id="ed-clips"></div>
+              <button type="button" id="ed-add">Aggiungi intervallo</button>
+              <button type="button" id="ed-save">Salva fase</button>
+              <button type="button" id="ed-check">Verifica sequenza</button>
+            </fieldset>
+          </details>
           <details id="compare-options" class="library-options"><summary>Confronta bozze</summary><div id="compare-panel"></div></details>
           <details id="contact-options" class="library-options"><summary>Foglio provini</summary><div id="contact-panel"></div></details>
           <button id="approve" class="button button-outline">Conferma montaggio</button>
@@ -246,8 +261,8 @@
         <form id="hyperframes-form" class="library-master-form">
           <label>Template<select id="hyperframes-template" required></select></label>
           <label>Palette<select id="hyperframes-theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
-          <label>Posizione inserto HyperFrames (s)<input id="hyperframes-start" type="number" min="0" step=".001" value="0" required></label>
-          <label>Durata inserto HyperFrames (s)<input id="hyperframes-duration" type="number" step=".001" required></label>
+          <label>Inizio nel montaggio (s)<input id="hyperframes-start" type="number" min="0" step=".001" value="0" required></label>
+          <label>Durata (s)<input id="hyperframes-duration" type="number" step=".001" required></label>
           <div id="hyperframes-fields" class="library-master-form"></div>
           <button id="hyperframes-generate" class="button button-outline" type="submit">Genera asset locale</button>
         </form>

@@ -77,6 +77,62 @@
     const revision = data.project.revision;
     return perform(async()=> { await post('command',{...scope(),revision,type,payload}); resetAssembly(); },'Montaggio salvato.');
   }
+  // The notebook is metadata. Only the existing proposal validator builds a candidate.
+  let notebook, notebookKey;
+  function editorialRow(row={}) {
+    const box=document.createElement('fieldset'), take=document.createElement('select');
+    take.setAttribute('aria-label','Take');
+    for(const t of data.takes) take.add(new Option(t.label||t.asset_id.slice(0,10),t.asset_id));
+    if(row.asset_id)take.value=row.asset_id;
+    box.append(take);
+    for(const [key,title] of [['start_ms','Inizio sorgente (ms)'],['end_ms','Fine sorgente (ms)'],['reason','Motivazione']]){
+      const input=document.createElement('input'); input.type=key==='reason'?'text':'number';
+      input.placeholder=title; input.setAttribute('aria-label',title); input.value=row[key]??'';
+      box.append(input);
+    }
+    const remove=document.createElement('button');remove.type='button';remove.textContent='Rimuovi intervallo';
+    remove.onclick=()=>box.remove();box.append(remove);$('ed-clips').append(box);
+  }
+  function editorialDraw(){
+    const step=$('ed-step').value, item=notebook.latest[step];
+    $('ed-guide').textContent=notebook.guide[step]+(item?.stale?' Montaggio cambiato. Ricontrolla i tagli.':'');
+    $('ed-note').value=item?.note||'';$('ed-clips').replaceChildren();
+    for(const row of item?.clips||[])editorialRow(row);
+  }
+  async function editorialRequest(action){
+    const key=JSON.stringify(scope());
+    try {
+      let body=scope();
+      if(action!=='editorial-plan'){
+        if(!notebook||key!==notebookKey)throw Error('Rileggi il piano.');
+        const clips=Array.from($('ed-clips').children,box=>{
+          const [asset,start,end,reason]=box.querySelectorAll('select,input');
+          return {asset_id:asset.value,start_ms:start.valueAsNumber,end_ms:end.valueAsNumber,reason:reason.value};
+        });
+        if(action==='proposal-validate'){
+          const result=await post(action,{...body,format:'pausio.montage-proposal',schema_version:1,
+            expected_revision:notebook.revision,clips:clips.map(({reason,...clip})=>clip)});
+          if(key===JSON.stringify(scope()))$('ed-status').textContent='Sequenza valida: '+result.clips.length+' clip. Montaggio invariato.';
+          return;
+        }
+        Object.assign(body,{revision:notebook.revision,version:notebook.version,step:$('ed-step').value,note:$('ed-note').value,clips});
+      }
+      const result=await post(action,body);
+      if(key!==JSON.stringify(scope()))return;
+      notebook=result;notebookKey=key;
+      const labels=['Brief','Analisi','Direzione','Storyboard','Naturale','Bilanciato','Sintetico','Raccordi','Grafica','Qualità','Consegna'];
+      $('ed-step').replaceChildren(...Object.keys(result.guide).map((s,i)=>new Option(labels[i]+(result.latest[s]?' ✓':''),s)));
+      $('ed-step').value=result.resume;$('ed-fields').disabled=false;
+      $('ed-status').textContent='Piano v'+result.version+' · Montaggio r'+result.revision;
+      editorialDraw();
+    }catch(e){$('ed-status').textContent=e.message;}
+  }
+  $('editorial').ontoggle=()=>{if($('editorial').open&&!notebook)editorialRequest('editorial-plan');};
+  $('ed-step').onchange=editorialDraw;
+  $('ed-load').onclick=()=>editorialRequest('editorial-plan');
+  $('ed-add').onclick=()=>editorialRow();
+  $('ed-save').onclick=()=>editorialRequest('editorial-step');
+  $('ed-check').onclick=()=>editorialRequest('proposal-validate');
   const sceneUI = createLibrarySceneUI({command,element,button,report,seconds,scope});
   const compositionUI = createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL,post});
   const audioUI = createLibraryAudioUI({command,element,button,report});
@@ -448,6 +504,10 @@
     drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant,data.job); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     readinessUI.draw(p,busy,session+':'+variant);
     rangeUI.draw(p,data.job,busy,session+':'+variant);
+    if(notebook && notebookKey!==JSON.stringify(scope())){
+      notebook=null;$('editorial').open=false;$('ed-fields').disabled=true;
+      $('ed-note').value='';$('ed-clips').replaceChildren();$('ed-status').textContent='';
+    }
     compareUI.draw(p,busy,session+':'+variant);
     styleUI.draw(p,busy,session+':'+variant);
     contactUI.draw(p,busy,session+':'+variant);
