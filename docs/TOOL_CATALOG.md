@@ -304,3 +304,7 @@ source-time `listen` windows and optional `candidate` boundary estimates.
 They are review-only. Use existing scoped audio observations to listen to
 a candidate. Do not treat `review_ms` as protected savings or automatically
 apply a cut; the guarded proposal is unchanged.
+
+### Design lab: HyperFrames template recipes
+
+No additional MCP tools or commands are advertised by the [composition lab](../design/atomic-graphics/templates/README.md). For generated PNG/MP4 assets use the existing scoped composition asset import, image/video overlay commands, validation, apply/stage and preview tools. Native catalog, recipe validation and render generation tools are a future shared service, to be added with their Studio equivalents and executable parity tests.
