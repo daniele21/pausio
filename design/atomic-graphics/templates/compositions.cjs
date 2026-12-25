@@ -14,7 +14,7 @@ const catalog = Object.freeze({
 const esc = s => s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 function compile(input) {
   if(!input || typeof input!=='object' || Array.isArray(input) ||
-     Object.keys(input).sort().join(',')!=='duration_ms,template,theme,values') throw Error('Invalid recipe fields');
+     !['duration_ms,template,theme,values','beats,duration_ms,template,theme,values'].includes(Object.keys(input).sort().join(','))) throw Error('Invalid recipe fields');
   const {template,theme,duration_ms,values} = input;
   if(!Object.hasOwn(catalog,template) || !Object.hasOwn(palette,theme)) throw Error('Unknown template/theme');
   const spec=catalog[template];
@@ -24,6 +24,14 @@ function compile(input) {
     const value=values[key]; if(typeof value!=='string'||value.trim()!==value||!value||[...value].length>atoms[atom].max||/[\u0000-\u001f\u007f]/u.test(value))throw Error('Invalid '+key);
     if(atom==='number'&&!/^[+−-]?[0-9]+(?:[.,][0-9]+)?$/u.test(value))throw Error('Invalid number');
   }
+  const beats=input.beats??(template==='worked-example'?{expression_ms:700,result_ms:1800}:{});
+  if(!beats || typeof beats!=='object' || Array.isArray(beats))throw Error('Invalid beats');
+  if(template==='worked-example'){
+    if(Object.keys(beats).sort().join(',')!=='expression_ms,result_ms' ||
+       !Number.isInteger(beats.expression_ms)||!Number.isInteger(beats.result_ms)||
+       beats.expression_ms<280||beats.result_ms-beats.expression_ms<400||beats.result_ms>duration_ms-700)
+      throw Error('Invalid example beats');
+  }else if(Object.keys(beats).length)throw Error('Beats unsupported for this template');
   const p=palette[theme], nodes=[];
   const shape=(atom,x,y,w,h,tone='panel',radius=0)=>nodes.push({atom,kind:'shape',x,y,w,h,color:p[tone],radius});
   const label=(atom,value,x,y,w,h,size,tone='ink',weight=700,display=false,enter=0)=>nodes.push({atom,kind:'text',value,x,y,w,h,size,color:p[tone],weight,family:display?profile.fonts.display:profile.fonts.body,enter});
@@ -40,8 +48,8 @@ function compile(input) {
     label('heading',values.line1,96,555,816,103,76,'ink',800,true);
     label('heading',values.line2,96,654,816,103,76,'ink',800,true);
     shape('rule',96,800,816,2,'line');
-    label('body',values.expression,96,840,816,91,64,'body',700);
-    label('tag',values.result,96,942,816,100,72,'accent',800,true,280);
+    label('body',values.expression,96,840,816,91,64,'body',700,false,beats.expression_ms);
+    label('tag',values.result,96,942,816,100,72,'accent',800,true,beats.result_ms);
   }else{
     shape('surface',0,0,width,height,'canvas');
     label('label',values.context,96,420,816,52,34,'secondary',700);
