@@ -413,10 +413,11 @@ class MultiSourceHTTP(unittest.TestCase):
         self.post("variant",{"session":"shoot","variant":"angle-a"})
         asset=self.upload(self.a)
         p=self.command(self.state()["project"],"clip.add",{"asset_id":asset,"start_ms":0,"end_ms":1800})["project"]
+        p=self.command(p,"clip.add",{"asset_id":asset,"start_ms":0,"end_ms":1800})["project"]
         path=self.root/"graphic.png"
         subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=604x184","-frames:v","1","-threads","1",str(path)],check=True)
         recipe={"recipe_version":1,"template":"editorial-hook","theme":"dark",
-                "duration_ms":1200,"values":{"line1":"Una idea","line2":"Da provare."}}
+                "duration_ms":2500,"values":{"line1":"Una idea","line2":"Da provare."}}
         @contextmanager
         def fake(r,*,cancelled):
             scene=templates.compile_scene(r)

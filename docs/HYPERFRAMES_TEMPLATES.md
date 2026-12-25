@@ -5,7 +5,9 @@ editorial hook and takeaway (compact PNG), worked example, sourced metric,
 comparison and three-step process (silent animated 9:16 MP4). Design tokens,
 spacing, actual typography and simple semantic emphasis are fixed in the
 compiler. Only content, light/dark theme, duration (100 ms increments for video) and semantic entry beats
-are editable. Use a metric only with an actual supported value and source.
+are editable. The static cards hold at least 2.5 seconds; animated semantic
+beats reserve at least 2.3 seconds after the final entry starts. Use a metric
+only with an actual supported value and source.
 Use one strong idea at a time; talking head and original voice remain the
 default. Draw attention to concepts rather than repeat every caption.
 
@@ -35,40 +37,42 @@ native browser validation and in-context phone-scale preview are required.
 
 ## Operator provisioning on Apple Silicon
 
-Choose a reviewed exact HyperFrames version compatible with its documented
-`check --json --strict --no-cache --safe-zone off` and `render --format`
-CLI. Provision it in a private, locked npm workspace, with a reviewed Node
-installation and provisioned Chrome/headless shell. Do not fetch packages or
-browser from the editor, MCP call or untrusted PR. The owner must manage the
-lockfile and review dependencies and browser version. Keep private assets
-outside Git. Within the runtime directory create `assets/` containing:
-`gsap.min.js`, `display-800.ttf` (Plus Jakarta Sans ExtraBold),
-`inter-700.ttf`, `inter-400.ttf`. Use locally licensed font files.
-After reviewing those four files and the locked npm install, create manifest:
+The reviewed runtime is HyperFrames 0.10.70, GSAP 3.14.2, Fontsource Inter
+5.3.2 and Plus Jakarta Sans 5.3.1 (OFL), with Chrome for Testing
+158.0.8127.107. The exact transitive dependency lock with integrity hashes
+is in `tools/hyperframes-runtime/`. Node >=22.19, FFmpeg and macOS seatbelt
+are prerequisites. The installer uses `npm ci --ignore-scripts`, verifies
+package identity, uses the official pinned browser, creates a manifest of
+local WOFF2/GSAP assets and writes a shell environment file. No global
+install, destructive overwrite, auth or service changes.
+
+The private exact-head Mac CI creates a **disposable** runtime inside the
+existing job's temporary directory, using the same installer; it removes it
+with the job cleanup. This is explicitly owner-reviewed CI provisioning,
+not a public PR or runtime network permission. The native test still requires
+real browser check and rendering, and fails closed.
+
+For the owner Studio process, provision a persistent separate directory once:
 
 ```bash
-cd "$PAUSIO_HYPERFRAMES_HOME"
-python3 - <<'PY'
-import hashlib,json,pathlib
-p=pathlib.Path(".")
-version=json.loads((p/"node_modules/hyperframes/package.json").read_text())["version"]
-names=("gsap.min.js","display-800.ttf","inter-700.ttf","inter-400.ttf")
-(p/"manifest.json").write_text(json.dumps({"version":version,"files":{
-    n:hashlib.sha256((p/"assets"/n).read_bytes()).hexdigest() for n in names
-}},indent=2))
-PY
+cd ~/Projects/pausio
+git fetch origin
+git switch feat/native-hyperframes-templates
+git pull --ff-only
+HF="$HOME/Library/Application Support/Pausio/HyperFrames/0.10.70"
+.venv/bin/python scripts/provision_hyperframes_runtime.py --destination "$HF"
+source "$HF/environment.sh"
+.venv/bin/python -c 'from pausio.hyperframes_render import availability; print(availability())'
 ```
 
-Set absolute `PAUSIO_HYPERFRAMES_HOME` and
-`PAUSIO_HYPERFRAMES_BROWSER` in the environment of **both** Studio and the
-private self-hosted runner service; the latter does not inherit interactive
-shell variables. Start Studio and re-discover the MCP connector. The runtime
-checks package version, executable location and local asset hashes. The
-renderer uses a sanitized temporary HOME, local files, a macOS seatbelt
-network restriction (loopback only), bounded job runtime and output/scratch
-size. Local provisioning is an operator trust boundary, not a sandbox for
-arbitrary third-party executable input. Incompatible CLI/check report, missing
-browser or sandbox, bad media, stale revision, or revoked grant fail closed.
+Stop the old Studio normally, then start `.venv/bin/pausio studio` in the
+shell where the environment was sourced. Restart the Pausio MCP profile in
+TunnelPulse from this same exact branch, then re-discover the tools. The
+processes do not inherit later exports automatically. Existing preprovisioned
+TTF asset manifests from earlier draft revisions must be recreated with the
+new WOFF2 assets. Studio/MCP never installs packages, downloads browsers or
+reads arbitrary paths. Private footage stays local. A bad runtime, incompatible
+browser, failing strict check, stale revision, or revoked grant fails closed.
 
 ## Studio / MCP
 

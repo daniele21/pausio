@@ -217,15 +217,25 @@ and human-reviewed capabilities. Keep private benchmark inputs out of public fix
   before implementing new motion or title components. Original pinned Apache-2.0
   sources are archived in `third_party/hyperframes/`; only the local adapted
   skills/code are active. Never execute upstream telemetry, cloud, SFX,
-  automatic installs or external network calls. Maintain the existing Pausio
+  automatic installs or external network calls in the editor/agent workflow. Maintain the existing Pausio
   design system, local runtime, typed recipes, and UI/MCP parity.
 - One canonical typed recipe catalog/compiler and one Studio job for both UI and MCP.
   Only bounded text, durations, theme and beat timings enter the compiler; never
   accept caller HTML/CSS/JS, URLs, paths, fonts or executable source.
-- Provision reviewed locked HyperFrames runtime and browser offline on Mac;
+- Provision the reviewed locked HyperFrames runtime and browser on Mac through
+  the explicit operator or private exact-head CI procedure below; render offline;
   no runtime package installation/download through Studio/MCP. Require real
   browser check and silent verified PNG/MP4 before private asset ingestion.
   No reference-render fallback. Keep generation separate from typed timeline
   placement; final confirmation/export remain human-only.
 - Maintain six-template native smoke, HTTP/MCP parity, and reviewed exact-head
   private Mac CI. See docs/HYPERFRAMES_TEMPLATES.md.
+
+### HyperFrames runtime provisioning
+Only the checked-in integrity lock in `tools/hyperframes-runtime/` and
+`scripts/provision_hyperframes_runtime.py` may provision the native runtime.
+Private exact-head owner-reviewed Mac CI may install it in its temporary job
+directory (no lifecycle scripts, credentials, global packages or service
+changes); Studio/MCP must never provision it or access the network. The owner
+may explicitly run the same installer for a separate persistent Studio runtime.
+Never alter the central runner trust policy to bypass native failures.

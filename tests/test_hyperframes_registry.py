@@ -65,6 +65,7 @@ class RegistryTests(unittest.TestCase):
     def test_beat_timeline_groups_semantic_rows_and_respects_custom_time(self):
         spec = next(t for t in templates.catalog()["templates"] if t["id"] == "comparison")
         recipe = demo(spec)
+        recipe["duration_ms"] = 4300
         recipe["beats"] = {"second_ms": 1900}
         source = templates.composition_html(templates.compile_scene(recipe))
         self.assertIn('tl.addLabel("beat1",1.900)', source)

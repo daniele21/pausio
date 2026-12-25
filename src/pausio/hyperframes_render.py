@@ -24,7 +24,7 @@ from .media import probe_broll, probe_image, MediaError
 
 # The local operator provisions a locked npm install and manifest with exact
 # version + asset hashes, not a mutable "latest" reference. No credentials in env.
-FILES = ("gsap.min.js", "display-800.ttf", "inter-700.ttf", "inter-400.ttf")
+FILES = ("gsap.min.js", "display-800.woff2", "inter-700.woff2", "inter-400.woff2")
 MAX_OUTPUT = 8 * 1024**2
 MAX_WORK = 256 * 1024**2
 TIMEOUT = 120

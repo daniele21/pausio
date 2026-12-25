@@ -87,18 +87,19 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
     hfSpec=hfCatalog?.templates.find(t=>t.id===$('hyperframes-template').value);
     if(!hfSpec)return;
     const duration=$('hyperframes-duration');duration.min=seconds(hfSpec.min_duration_ms);duration.max=seconds(hfSpec.max_duration_ms);duration.step=hfSpec.role==="video"?"0.1":"0.001";
-    duration.value=seconds(Math.max(hfSpec.min_duration_ms, Math.min(4000,hfSpec.max_duration_ms)));
+    duration.value=seconds(Math.max(hfSpec.min_duration_ms, Math.min(4500,hfSpec.max_duration_ms)));
     for(const f of hfSpec.fields){
       const input=element('input');Object.assign(input,{type:'text',required:true,maxLength:f.max_length,placeholder:f.placeholder});
       const label=element('label','',f.label);label.append(input);target.append(label);hfInputs[f.name]=input;
     }
     const names={expression_ms:'Entrata operazione (s)',result_ms:'Entrata esito (s)',second_ms:'Entrata secondo approccio (s)',step2_ms:'Entrata passaggio 2 (s)',step3_ms:'Entrata passaggio 3 (s)'};
     for(const k of hfSpec.beats){
-      const [label,input]=number(names[k],k==='second_ms'?1.4:(k==='expression_ms'||k==='step2_ms')?0.7:1.8,.28,7.3,.001);
+      const [label,input]=number(names[k],k==='second_ms'?1.4:(k==='expression_ms'||k==='step2_ms')?0.7:1.8,.28,Math.max(.28,+duration.value-2.3),.001);
       target.append(label);hfBeats[k]=input;
     }
   }
   $('hyperframes-template').addEventListener('change',hfFields);
+  $('hyperframes-duration').addEventListener('input',()=>{for(const input of Object.values(hfBeats))input.max=Math.max(.28,+$('hyperframes-duration').value-2.3);});
   $('hyperframes-form').addEventListener('submit',e=>{
     e.preventDefault();if(!hfSpec||!hfProject||!hfCatalog.runtime.available)return;
     const recipe={recipe_version:hfCatalog.recipe_version,template:hfSpec.id,theme:$('hyperframes-theme').value,

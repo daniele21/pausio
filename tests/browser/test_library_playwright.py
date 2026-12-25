@@ -55,7 +55,7 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     page.locator("#hyperframes-template").select_option("key-takeaway")
                     page.locator("#hyperframes-form").get_by_label("Prima riga").fill("Non solo codice")
                     page.locator("#hyperframes-form").get_by_label("Enfasi").fill("Progettare bene.")
-                    page.locator("#hyperframes-duration").fill("2")
+                    page.locator("#hyperframes-duration").fill("2.5")
                     page.locator("#hyperframes-start").fill("1")
                     page.locator("#hyperframes-generate").click()
                     add=page.locator("#hyperframes-result").get_by_role("button",name="Aggiungi alla timeline")
@@ -65,7 +65,7 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     wait_until(page,"() => !document.querySelector('#hyperframes-generate').disabled && !document.querySelector('#hyperframes-result button')")
                     rows=service.state("shoot","angle-a")["project"]["image_overlays"]
                     self.assertEqual(len(rows),1);self.assertEqual(rows[0]["start_ms"],1000)
-                    self.assertEqual(rows[0]["duration_ms"],2000);self.assertEqual(errors,[])
+                    self.assertEqual(rows[0]["duration_ms"],2500);self.assertEqual(errors,[])
                     browser.close()
             finally:
                 if service.worker:service.worker.join(timeout=30)

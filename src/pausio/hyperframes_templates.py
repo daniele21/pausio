@@ -26,9 +26,9 @@ PALETTE = {
 # Field name, label, char limit, demo placeholder. Actual glyph fit is checked
 # separately in the native browser before rendering; text is escaped regardless.
 TEMPLATES = {
-    "editorial-hook": ("Titolo editoriale", 1200, 4000, "image", [
+    "editorial-hook": ("Titolo editoriale", 2500, 4000, "image", [
         ("line1", "Prima riga", 32, "Una nuova idea"), ("line2", "Enfasi", 32, "da verificare.")], ()),
-    "worked-example": ("Esempio concreto", 3000, 8000, "video", [
+    "worked-example": ("Esempio concreto", 4300, 8000, "video", [
         ("context", "Contesto", 28, "Esempio"), ("line1", "Prima riga", 44, "Un input valido"),
         ("line2", "Seconda riga", 44, "produce un esito."),
         ("expression", "Operazione", 32, "A + B"), ("result", "Esito", 22, "Verificato")],
@@ -37,15 +37,15 @@ TEMPLATES = {
         ("context", "Contesto", 28, "Valore dimostrativo"), ("value", "Valore", 12, "42"),
         ("unit", "Unità", 24, "ms / richiesta"), ("insight", "Significato", 44, "Tempo di risposta"),
         ("source", "Fonte effettiva", 70, "Fonte: esempio sintetico")], ()),
-    "comparison": ("Confronto", 3000, 8000, "video", [
+    "comparison": ("Confronto", 3900, 8000, "video", [
         ("heading", "Titolo", 38, "Due approcci"), ("first_label", "Etichetta A", 18, "Approccio A"),
         ("first", "Descrizione A", 35, "Orientato al compito"), ("second_label", "Etichetta B", 18, "Approccio B"),
         ("second", "Descrizione B", 35, "Orientato al risultato")], ("second_ms",)),
-    "process-flow": ("Processo in tre passaggi", 3000, 8000, "video", [
+    "process-flow": ("Processo in tre passaggi", 4300, 8000, "video", [
         ("heading", "Titolo", 40, "Dal problema alla soluzione"),
         ("step1", "Passaggio 1", 32, "Definire"), ("step2", "Passaggio 2", 32, "Progettare"),
         ("step3", "Passaggio 3", 32, "Verificare")], ("step2_ms", "step3_ms")),
-    "key-takeaway": ("Messaggio chiave", 1500, 5000, "image", [
+    "key-takeaway": ("Messaggio chiave", 2500, 5000, "image", [
         ("line1", "Prima riga", 32, "Una scelta concreta"), ("line2", "Enfasi", 32, "fa la differenza.")], ()),
 }
 
@@ -98,7 +98,7 @@ def validate(raw):
     previous = -120
     for k in beat_keys:
         t = beats[k]
-        if type(t) is not int or t < max(280, previous + 400) or t > duration - 700:
+        if type(t) is not int or t < max(280, previous + 400) or t > duration - 2300:
             raise _invalid()
         previous = t
     return {**deepcopy(raw), "beats": {k: beats[k] for k in beat_keys}}
@@ -190,12 +190,12 @@ def composition_html(scene):
     static = " data-no-timeline" if not animations else ""
     return f"""<!doctype html><html lang="it"><head><meta charset="utf-8">
 <style>html,body{{margin:0;padding:0;background:transparent}}*{{box-sizing:border-box}}
-@font-face{{font-family:"Plus Jakarta Sans";src:url("./display-800.ttf");font-weight:800}}
-@font-face{{font-family:Inter;src:url("./inter-700.ttf");font-weight:700}}
-@font-face{{font-family:Inter;src:url("./inter-400.ttf");font-weight:400}}
+@font-face{{font-family:"Plus Jakarta Sans";src:url("./display-800.woff2");font-weight:800}}
+@font-face{{font-family:Inter;src:url("./inter-700.woff2");font-weight:700}}
+@font-face{{font-family:Inter;src:url("./inter-400.woff2");font-weight:400}}
 {registry.CSS}</style></head>
 <body><div id="root" data-composition-id="main" data-start="0" data-duration="{duration}" data-width="{scene["width"]}" data-height="{scene["height"]}"{static} style="position:relative;width:{scene["width"]}px;height:{scene["height"]}px;overflow:hidden">
-<div id="scene-clip" class="clip" data-start="0" data-duration="{duration}" data-track-index="1" style="position:absolute;inset:0">
+<div id="scene-content" style="position:absolute;inset:0">
 {registry.lockup(scene['template'], ''.join(nodes))}</div></div><script src="./gsap.min.js"></script><script>
 window.__timelines=window.__timelines||{{}};const tl=gsap.timeline({{paused:true}});
 {animations}

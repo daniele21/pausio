@@ -118,5 +118,9 @@ assert report["review_count"] >= 1, report
 print("Native Silero word-boundary disagreement and listening targets verified.")
 PYENGINES
 
+# Explicit owner-reviewed exact-head provisioning into this job's disposable directory.
+# No persistent runner/user changes, no npm lifecycle scripts, and no UI/MCP downloads.
+python scripts/provision_hyperframes_runtime.py --destination "$tmp/hyperframes"
+source "$tmp/hyperframes/environment.sh"
 # Native HyperFrames has no permissive fallback in the exact-head private Mac gate.
 PAUSIO_REQUIRE_HYPERFRAMES=1 python -m unittest discover -s tests -p test_hyperframes_native.py -v
