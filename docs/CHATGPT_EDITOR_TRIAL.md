@@ -310,3 +310,21 @@ Salva la sequenza paper dopo la scelta narrativa. Con AI Director completo usa `
 Natural riproduce lo storyboard. Balanced e tight accorciano silenzi interni confermati da audio QC e parole complete mantenendo 240 o 140 ms per lato. Prepara prima trascrizioni e analisi audio. Le lacune di allineamento conservano le frasi. Limiti di 180 secondi e 24 clip per prova. Le selezioni identiche condividono il render a 360 × 640. Confronta durata misurata, raccordi e bordi incerti. Usa render natural, balanced o tight nei tool frame/audio della variante con i consensi esistenti. Ascolta i raccordi prima della scelta. Per applicare la selezione verifica la proposta clip.replace senza reason e conferma la scelta creativa. Export manuale.
 
 Per confrontare il contenuto salva tre schede natural/balanced/tight dopo paper e invoca pausio_generate_editorial_trials con mode semantic (o auto) e vad silero/energy/none. Studio espone gli stessi controlli. Verifica tre selezioni e tre durate quando differiscono, motivazioni persistenti, conteggio pause distinto e revisioni invariate. Non sostituire l'ascolto con i punteggi. Vedi docs/EDITORIAL_WORKFLOW.md.
+
+### Review individual cuts in Montaggio
+
+Open a content alternative to play its source ranges in sequence. Browser seeks are
+approximate. Use the rendered preview for final timing and mix. Original includes
+1.2 s of context per side, raccordo plays up to 1.5 s of each adjacent kept clip.
+The transcript uses cached ASR words and leaves missing timing explicit.
+Use editorial or acoustic cut_items with unique IDs. For older proposals, internal
+same-take exclusions are treated as editorial cuts. Unused takes are never inserted.
+An ASR timing check is not proof of silence.
+
+Both clients can restore one unambiguous cut without modifying the project tape.
+Read pausio_get_editorial_alternative and inspect review.cuts (insert_at null
+means ambiguous). Call pausio_save_editorial_analysis with the current scope,
+variant, workflow_version and revision, phase content, a summary, alternatives=[]
+and restore_cut={analysis_id, alternative_id, cut_id}. Omit take_coverage.
+The server rebuilds the alternative and saves a new analysis. Re-select the
+updated proposal to invalidate downstream decisions. No auto-approval or export.

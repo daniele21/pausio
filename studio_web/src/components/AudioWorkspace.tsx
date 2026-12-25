@@ -253,7 +253,7 @@ export function AudioWorkspace({
                         className={`pill ${alt.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
                       >
                         {alt.protected_words_ok
-                          ? 'Parole protette OK'
+                          ? 'Tempi ASR OK'
                           : 'Da verificare'}
                       </span>
                     </div>
@@ -295,7 +295,7 @@ export function AudioWorkspace({
                   className={`pill ${detail.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
                 >
                   {detail.protected_words_ok
-                    ? 'Parole protette OK'
+                    ? 'Tempi ASR OK'
                     : 'Da verificare'}
                 </span>
               </div>

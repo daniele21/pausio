@@ -1257,3 +1257,11 @@ a {
     padding: 13px;
   }
 }
+
+.cut-review { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; overflow-wrap:anywhere; line-height:1.55 }
+.cut-review video { width:100%; height:clamp(170px,32vh,360px); background:#080d12; border-radius:12px }
+.cut-review small { color:var(--ink-secondary) }
+.cut-actions { display:flex; flex-wrap:wrap; gap:8px }
+.cut-row { border-left:3px solid var(--accent); background:rgba(127,127,127,.09); border-radius:6px; padding:12px; margin:8px 0 }
+.cut-row del { opacity:.78 }
+.cut-row .cut-actions { margin-top:10px }

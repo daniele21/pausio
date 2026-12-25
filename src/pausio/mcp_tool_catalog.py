@@ -195,7 +195,7 @@ MONTAGE_TOOLS = [
                              "required_claims": {"type": "array", "maxItems": 12, "items": {"type": "string", "maxLength": 240}},
                          },
                          "required": ["audience", "thesis"]}), read_only=False),
-    _tool("pausio_save_editorial_analysis", "Publish a validated sequential workflow v2 phase analysis (content/audio/video) with 1-3 ranked alternatives (rank 1..N contiguous). Phase content: requires take_coverage (100% of takes) and per-alternative clips (1-24) plus optional assembled_text and exclusions. Phase audio: requires parent_selection_id from locked content and per-alternative clips (1-48 ordered subset of locked content clips), pause_removed_ms, joins_count, protected_words_ok, plus optional vad_profile, uncertain_edges, audio_settings, commands (no timeline.approve/scene.*/caption.*/style.*). Phase video: requires parent_selection_id from locked audio and per-alternative direction_label plus optional style_profile, visual_beats, caption_settings, commands (no timeline.approve/clip.*/audio.*).",
+    _tool("pausio_save_editorial_analysis", "Publish a validated sequential workflow v2 phase analysis (content/audio/video) with 1-4 ranked alternatives (rank 1..N contiguous). Phase content: requires take_coverage (100% of takes) and per-alternative clips (1-24) plus optional assembled_text, exclusions and cut_items. To restore one cut send phase content, restore_cut with current analysis_id, alternative_id and cut_id, summary, alternatives=[] and omit take_coverage. Saves a new analysis without selecting. Phase audio: requires parent_selection_id from locked content and per-alternative clips (1-48 ordered subset of locked content clips), pause_removed_ms, joins_count, protected_words_ok, plus optional vad_profile, uncertain_edges, audio_settings, commands (no timeline.approve/scene.*/caption.*/style.*). Phase video: requires parent_selection_id from locked audio and per-alternative direction_label plus optional style_profile, visual_beats, caption_settings, commands (no timeline.approve/clip.*/audio.*).",
           {**_object(scope=_SCOPE, variant=_VARIANT, workflow_version=_TIME, revision=_TIME,
                      phase={"type": "string", "enum": ["content", "audio", "video"]},
                      summary={"type": "string", "maxLength": 2000},
@@ -204,7 +204,10 @@ MONTAGE_TOOLS = [
                          status={"type": "string", "enum": ["included", "excluded", "missing_transcript", "unusable"]},
                          reason={"type": "string", "maxLength": 240})},
                      parent_selection_id={"type": ["string", "null"], "maxLength": 80},
-                     alternatives={"type": "array", "minItems": 1, "maxItems": 4, "items": {
+                     restore_cut=_object(analysis_id={"type": "string", "maxLength": 80},
+                                         alternative_id={"type": "string", "maxLength": 48},
+                                         cut_id={"type": "string", "maxLength": 48}),
+                     alternatives={"type": "array", "minItems": 0, "maxItems": 4, "items": {
                          "type": "object",
                          "additionalProperties": False,
                          "properties": {

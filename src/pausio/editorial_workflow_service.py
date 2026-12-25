@@ -7,6 +7,10 @@ materialization onto ``ProjectTape`` are identical for human and AI clients.
 from __future__ import annotations
 
 import uuid
+from copy import deepcopy
+
+from . import cut_review
+from .speech_integrity import load_evidence
 from typing import Any
 
 from . import editorial_workflow as wf
@@ -158,7 +162,7 @@ def save_brief(studio: Any, args: dict[str, Any], access: Any | None = None) -> 
 def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
     key = "scope" if access is not None else "session"
     required = {key, "variant", "workflow_version", "revision", "phase", "summary", "alternatives"}
-    optional = {"take_coverage", "parent_selection_id"}
+    optional = {"take_coverage", "parent_selection_id", "restore_cut"}
     if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
         raise LibraryError("Parametri non validi.")
     with studio.lock, studio.library() as lib, lib._write():
@@ -205,6 +209,22 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
             payload["take_coverage"] = args["take_coverage"]
 
         try:
+            request = args.get("restore_cut")
+            if "restore_cut" in args:
+                current = state["phases"]["content"]
+                analysis = current.get("analysis")
+                if (phase != "content" or args["alternatives"] != [] or "take_coverage" in args
+                        or not isinstance(request, dict)
+                        or set(request) != {"analysis_id", "alternative_id", "cut_id"}
+                        or not analysis or current["analysis_stale"]
+                        or analysis["analysis_id"] != request["analysis_id"]):
+                    raise LibraryError("Ripristino non valido o analisi superata.")
+                alternatives = deepcopy(analysis["alternatives"])
+                target = _find_alternative({"alternatives": alternatives}, request["alternative_id"])
+                cut_review.restore(target, request["cut_id"])
+                for item in alternatives:
+                    item.pop("duration_ms", None)
+                payload.update(alternatives=alternatives, take_coverage=analysis["take_coverage"])
             normalized = wf.validate_analysis(
                 phase,
                 payload,
@@ -213,6 +233,21 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                 parent_clips=parent_clips,
                 take_ids=set(durations),
             )
+            if phase in ("content", "audio"):
+                evidence = load_evidence(lib, session, {c["asset_id"] for alt in normalized["alternatives"]
+                                                       for c in alt["clips"]} | {c["asset_id"] for c in parent_clips or []}, text=True)
+                for alt in normalized["alternatives"]:
+                    if phase == "content":
+                        cut_review.metrics(alt)
+                    texts, edges, protected = cut_review.inspect(alt, evidence, durations)
+                    if phase == "audio":
+                        kept = cut_review.audio_metrics(alt, parent_clips, evidence, durations)
+                        protected = protected and kept and alt["protected_words_ok"]
+                    alt["protected_words_ok"] = protected and not alt.get("uncertain_edges")
+                    if request and alt["alternative_id"] == request["alternative_id"]:
+                        alt["assembled_text"] = " ".join(texts)[:8000]
+                        alt["uncertain_edges"] = edges
+                        alt["tradeoffs"] = "Taglio ripristinato. Riascolta i raccordi prima di selezionare."
         except wf.WorkflowValidationError as exc:
             raise LibraryError(str(exc)) from exc
 
@@ -241,7 +276,27 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
         analysis = store.get_analysis(lib.db, session, variant, args["analysis_id"])
         alt = _find_alternative(analysis, args["alternative_id"])
         assert analysis is not None
+        review = {}
+        if analysis["phase"] == "content":
+            evidence = load_evidence(lib, session, {c["asset_id"] for c in alt["clips"]}, text=True)
+            texts, edges, checked = cut_review.inspect(
+                alt, evidence, {t["asset_id"]: t["metadata"]["duration_ms"] for t in takes})
+            items = []
+            for cut in cut_review.cuts_for(alt):
+                try:
+                    index = cut_review.position(alt["clips"], cut)
+                except wf.WorkflowValidationError:
+                    index = None
+                items.append(dict(cut, insert_at=index))
+            budget = 16000
+            for i, t in enumerate(texts):
+                texts[i] = t[:budget]
+                budget -= len(texts[i])
+            review = {"clip_texts": texts, "cuts": items,
+                      "edges": edges, "verified_timing": checked}
         return {
+            "alternative_id": alt["alternative_id"],
+            "review": review,
             "session": session,
             "variant": variant,
             "analysis_id": analysis["analysis_id"],

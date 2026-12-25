@@ -372,6 +372,10 @@ class DirectorProductionContract(unittest.TestCase):
         # +1 SP-06 experiment log write (its reads ride on compare's experiment_log),
         # +6 sequential editorial workflow v2 tools.
         self.assertEqual(len(TOOLS), 57)
+        review = schemas["pausio_save_editorial_analysis"]["properties"]
+        self.assertEqual(review["alternatives"]["maxItems"], 4)
+        self.assertFalse(review["restore_cut"]["additionalProperties"])
+        self.assertEqual(set(review["restore_cut"]["required"]), {"analysis_id", "alternative_id", "cut_id"})
         trial = next(t["inputSchema"] for t in TOOLS if t["name"] == "pausio_generate_editorial_trials")
         self.assertEqual(set(trial["required"]), {"scope","variant","revision","version"})
         self.assertEqual(trial["properties"]["mode"]["enum"], ["auto","semantic","rhythm"])

@@ -215,6 +215,7 @@ export interface WorkflowState {
 }
 
 export interface AlternativeDetail {
+  review?: {clip_texts:string[]; cuts:(CutItem & {insert_at:number | null})[]; edges:UncertainEdge[]; verified_timing:boolean};
   analysis_id: string;
   alternative_id: string;
   phase: EditablePhaseKey;
@@ -236,6 +237,7 @@ export interface WorkflowBriefPayload {
 }
 
 export interface WorkflowAnalysisPayload {
+  restore_cut?: {analysis_id:string; alternative_id:string; cut_id:string};
   session: string;
   variant: string;
   workflow_version: number;

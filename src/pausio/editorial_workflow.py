@@ -831,7 +831,7 @@ def _next_action_text(phases: dict[str, dict[str, Any]], brief: dict[str, Any] |
     if content["status"] == "stale":
         return "Brief o take aggiornati: riesegui l'analisi Contenuti."
     if content["status"] == "ready":
-        return "Avvia l'analisi Contenuti per confrontare da 1 a 3 proposte narrative."
+        return "Avvia l'analisi Contenuti per confrontare da 1 a 4 proposte narrative."
     if content["status"] == "review":
         return "Seleziona l'alternativa Contenuti da bloccare prima dell'analisi Audio."
 

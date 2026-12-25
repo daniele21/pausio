@@ -1,3 +1,4 @@
+import { CutReview } from './CutReview';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative } from '../api/client';
@@ -140,7 +141,7 @@ export function ContentWorkspace({
         <h2>Nessuna proposta narrativa disponibile</h2>
         <p>
           {directorActive
-            ? 'AI Director è attivo. Chiedi a ChatGPT o Claude di analizzare le trascrizioni dei take e salvare fino a 3 proposte narrative con '
+            ? 'AI Director è attivo. Chiedi a ChatGPT o Claude di analizzare le trascrizioni dei take e salvare fino a 4 proposte narrative con '
             : 'Avvia AI Director per collegare ChatGPT o Claude a questa variante, poi chiedi di analizzare le trascrizioni dei take con '}
           <span className="wf-code-inline">pausio_save_editorial_analysis</span>
           .
@@ -267,7 +268,7 @@ export function ContentWorkspace({
                     <span>{alt.exclusions.length} esclusioni</span>
                   ) : null}
                   {alt.protected_words_ok === true ? (
-                    <span style={{ color: 'var(--keep)' }}>Parole OK</span>
+                    <span style={{ color: 'var(--keep)' }}>Tempi ASR OK</span>
                   ) : alt.protected_words_ok === false ? (
                     <span style={{ color: 'var(--danger)' }}>Da verificare</span>
                   ) : null}
@@ -295,7 +296,7 @@ export function ContentWorkspace({
                 <h2 className="wf-card-title">{detail.title}</h2>
               </div>
               <div className="wf-alt-badges">
-                {detail.rank === 1 ? (
+                {!detail.is_reference && detail.rank === 1 ? (
                   <span className="pill pill-accent">Consigliata</span>
                 ) : null}
                 {isLockedSelection ? (
@@ -356,6 +357,11 @@ export function ContentWorkspace({
               ) : null}
             </div>
 
+            {detail.clips?.length && analysis ? (
+              <CutReview key={analysis.analysis_id + ':' + detail.alternative_id}
+                workflow={workflow} detail={detail} review={detailQuery.data?.review}
+                disabled={selecting || phase.status === 'stale'} />
+            ) : null}
             {detail.rationale ? (
               <div className="wf-detail-section">
                 <h3 className="wf-section-label">Motivazione</h3>
@@ -367,37 +373,6 @@ export function ContentWorkspace({
               <div className="wf-detail-section">
                 <h3 className="wf-section-label">Compromessi</h3>
                 <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
-              </div>
-            ) : null}
-
-            {detail.cut_items?.length ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">
-                  Tagli effettuati ({detail.cut_items.length})
-                </h3>
-                <div className="wf-item-list">
-                  {detail.cut_items.map((cut) => (
-                    <div key={cut.cut_id} className="wf-list-row">
-                      <div className="wf-list-row-main">
-                        <div className="wf-list-row-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span className={cut.kind === 'editorial' ? 'pill pill-accent' : 'pill pill-review'}>
-                            {cut.kind === 'editorial' ? 'Editoriale' : 'Acustico'}
-                          </span>
-                          <span>{resolveTakeLabel(cut.asset_id, takes)}</span>
-                          <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}>
-                            {formatMs(cut.start_ms)} – {formatMs(cut.end_ms)}
-                          </span>
-                        </div>
-                        {cut.text ? (
-                          <div className="wf-list-row-reason" style={{ textDecoration: 'line-through', opacity: 0.8 }}>
-                            {cut.text}
-                          </div>
-                        ) : null}
-                        <div className="wf-list-row-reason">{cut.reason}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
               </div>
             ) : null}
 
