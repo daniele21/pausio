@@ -133,8 +133,10 @@
       const panel=$('ed-trials');
       panel.replaceChildren();
       $('ed-render').disabled=!result.latest.paper||result.latest.paper.stale;
+      panel.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px';
+      const names={natural:'Naturale',balanced:'Bilanciato',tight:'Sintetico'};
       for(const [name,item] of Object.entries(result.trials)){
-        const label={natural:'Naturale',balanced:'Bilanciato',tight:'Sintetico'}[name];
+        const label=names[name];
         const player=document.createElement('video');
         player.controls=true;player.preload='metadata';player.style.width='100%';
         player.src=apiURL('media',{...scope(),revision:result.revision,kind:name,token:item.sha256});
@@ -142,11 +144,13 @@
         const title=document.createElement('strong');
         title.textContent=label+' · '+seconds(item.duration_ms)+' s · risparmio '+seconds(item.saved_ms)+' s · '+item.joins+' raccordi';
         const info=document.createElement('p');
-        info.textContent=(item.source_profile===name?'':'Identico a '+item.source_profile+'. ')+Object.entries(item.speech_edges).map(([k,v])=>k+' '+v).join(' · ');
+        const edges=item.speech_edges;
+        info.textContent=(item.source_profile===name?'':'Identico a '+names[item.source_profile]+'. ')+
+          'Bordi a rischio '+(edges.clipped+edges.tight)+' · da verificare '+edges.unknown;
         const choose=document.createElement('button');
         choose.type='button';choose.textContent='Verifica '+label;
         choose.onclick=()=>{$('ed-step').value=name;editorialDraw();editorialRequest('proposal-validate');};
-        panel.append(title,player,info,choose);
+        const card=document.createElement('section');card.append(title,player,info,choose);panel.append(card);
       }
     }catch(e){$('ed-status').textContent=e.message;}
   }

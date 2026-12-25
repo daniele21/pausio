@@ -434,6 +434,7 @@ FEATURE_FLAGS = {
     "source_observation": {"available": True, "requires": ["ai_director_grant", "modality.frames|audio"]},
     "preview_observation": {"available": True, "requires": ["ai_director_grant|revision_consent", "modality.frames|audio"]},
     "range_preview": {"available": True, "requires": ["studio_grant.prepare"]},
+    "editorial_trials": {"available": True, "requires": ["studio_grant.prepare", "studio_grant.text", "full_director", "all_takes"]},
     "command_descriptors": {"available": True, "requires": []},
     "dry_run_validation": {"available": True, "requires": ["studio_grant.edit"]},
     "publication_readiness": {"available": True, "requires": ["studio_grant"]},

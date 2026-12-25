@@ -70,13 +70,13 @@ class RangeCatalog(unittest.TestCase):
     def test_declared_shapes_and_flag_agree(self):
         from pausio.mcp_tool_catalog import TOOLS, capabilities_report
         tools = {t["name"]: t["inputSchema"] for t in TOOLS}
-        self.assertEqual(len(TOOLS), 48)
+        self.assertEqual(len(TOOLS), 51)
         prepare = tools["pausio_prepare_montage_preview"]
         self.assertEqual(prepare["properties"]["kind"]["enum"], ["preview", "review", "range"])
         self.assertEqual(prepare["required"], ["scope", "variant", "revision", "kind"])
         self.assertEqual((prepare["properties"]["duration_ms"]["minimum"], prepare["properties"]["duration_ms"]["maximum"]), (500, 8000))
         for name in ("pausio_get_montage_frame", "pausio_get_montage_audio"):
-            self.assertEqual(tools[name]["properties"]["render"]["enum"], ["preview", "range"])
+            self.assertEqual(tools[name]["properties"]["render"]["enum"], ["preview", "range", "natural", "balanced", "tight"])
             self.assertNotIn("render", tools[name]["required"])
         flag = capabilities_report()["feature_flags"]["range_preview"]
         self.assertEqual(flag, {"available": True, "requires": ["studio_grant.prepare"]})

@@ -263,6 +263,8 @@ class MontageAccess:
 
     def handle(self, access, studio, op, args):
         if op == "pausio_generate_editorial_trials":
+            if not access.prepare:
+                raise LibraryError("Preparazione non autorizzata.")
             from . import editorial
             studio._keys(args, ("scope","variant","revision","version"))
             editorial.handle(studio, {k:args[k] for k in ("scope","variant")}, access)
