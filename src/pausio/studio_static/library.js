@@ -51,7 +51,7 @@
     data = next;
     const job = data.job;
     if (job.status === 'running') {
-      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='vad-benchmark'?'Confronto VAD '+job.done+' / '+job.total:job.kind==='face-reframe'?'Analisi inquadratura locale…':job.kind==='pause-analysis'?'Analisi delle pause…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='range'?(data.project?.audio_master?.enabled?'Analisi audio del montaggio e render dell’intervallo…':'Render dell’intervallo dagli originali…'):job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
+      report(['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)?`${({proxy:'Preparazione proxy','audio-qc':'Analisi audio',transcript:'Trascrizione locale','evidence-pack':'Preparazione estratti'})[job.kind]}: ${job.done} / ${job.total}`:job.kind==='vad-benchmark'?'Confronto VAD '+job.done+' / '+job.total:job.kind==='face-reframe'?'Analisi inquadratura locale…':job.kind==='pause-analysis'?'Analisi delle pause…':job.kind==='hyperframes'?'Generazione grafica HyperFrames locale…':job.kind==='import'?'Importazione del take in corso…':job.kind==='review'?'Preparazione copia leggera…':job.kind==='range'?(data.project?.audio_master?.enabled?'Analisi audio del montaggio e render dell’intervallo…':'Render dell’intervallo dagli originali…'):job.kind==='preview'?(data.project?.audio_master?.enabled?'Analisi audio e render anteprima…':'Render anteprima dagli originali…'):(data.project?.audio_master?.enabled?'Analisi audio e render finale…':'Esportazione dagli originali…'));
       $('library-progress').hidden=false; $('library-progress').max=job.total || 1;
       if (['proxy','audio-qc','transcript','evidence-pack'].includes(job.kind)) $('library-progress').value=job.done; else $('library-progress').removeAttribute('value');
     } else {
@@ -78,7 +78,7 @@
     return perform(async()=> { await post('command',{...scope(),revision,type,payload}); resetAssembly(); },'Montaggio salvato.');
   }
   const sceneUI = createLibrarySceneUI({command,element,button,report,seconds,scope});
-  const compositionUI = createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL});
+  const compositionUI = createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL,post});
   const audioUI = createLibraryAudioUI({command,element,button,report});
   const groupUI = createLibraryCaptionGroupUI({element,button,command,perform,post,scope,report,seconds});
   const editUI = createLibraryEditUI({command,element,button,report,perform,post,time,seconds,scope,groupUI,
@@ -445,7 +445,7 @@
     $('create-variant').querySelector('button').disabled=busy;
     const p=data.project; $('project-actions').hidden=!p; $('manual-montage-empty').hidden=!!p; $('master-options').hidden=!p;
     for(const label of document.querySelectorAll('.library-upload-label'))label.setAttribute('aria-disabled',String(busy));
-    drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
+    drawBatch(busy); drawTakes(); drawTimeline(); drawAgentProposal(); editUI.draw(p,data.takes,data.job,busy); sceneUI.draw(p,busy); drawObservations(); audioUI.draw(p,busy,session+":"+variant); compositionUI.draw(p,data.composition_assets,busy,session+":"+variant,data.job); evidenceUI.draw(session,data.takes,data.evidence_pack,busy);
     readinessUI.draw(p,busy,session+':'+variant);
     rangeUI.draw(p,data.job,busy,session+':'+variant);
     compareUI.draw(p,busy,session+':'+variant);
@@ -495,3 +495,4 @@
   $('project-upload').addEventListener('change',()=>{const f=$('project-upload').files[0];$('project-upload').value='';if(!f||!data.project)return;if(f.size>4*1024*1024){report('Progetto troppo grande.',true);return;}if(!confirm('Sostituire il montaggio della variante attiva con il progetto selezionato?'))return;const revision=data.project.revision;perform(async()=>{await post('import-project',{...scope(),revision,document:JSON.parse(await f.text())});resetAssembly();},'Progetto importato.');});
   refresh().then(async()=>{if(!session&&data.sessions.length===1){session=data.sessions[0].id;updateURL();await refresh();}if(data.job.status==='idle')report('Pronto.');}).catch(async e=>{session='';variant='';updateURL();try{await refresh();}catch(_){}report(e.message,true);});
 })();
+

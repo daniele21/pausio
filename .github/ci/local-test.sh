@@ -117,3 +117,6 @@ assert report["conflicts"] >= 1 and any(x["longest_low_score_ms"] > 450 for x in
 assert report["review_count"] >= 1, report
 print("Native Silero word-boundary disagreement and listening targets verified.")
 PYENGINES
+
+# Native HyperFrames has no permissive fallback in the exact-head private Mac gate.
+PAUSIO_REQUIRE_HYPERFRAMES=1 python -m unittest discover -s tests -p test_hyperframes_native.py -v

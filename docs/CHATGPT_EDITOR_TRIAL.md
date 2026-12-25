@@ -285,3 +285,13 @@ choosing a position, apply the returned commands unchanged under the grant,
 render a range and measure current readiness. Compare same output instants.
 Readiness can flag `layout_text_overflow`; it cannot prove the face is clear.
 Do not change existing cuts or audio in a graphics-only experiment.
+
+
+## HyperFrames
+Discover the current montage's `hyperframes` catalog. Use the actual
+`pausio_generate_hyperframes_asset` only when available in both client and
+runtime. Poll the scoped job and validate the returned placement command
+before draft apply. Compare preview frames at semantic beats with the
+minimal variant. Keep the voice intact, avoid redundant captions and excessive
+full-screen inserts; retain human final approval. See
+[the native template contract](HYPERFRAMES_TEMPLATES.md).

@@ -1049,6 +1049,14 @@ extents are estimates; the safe-area profile is an assumption; face clearance
 is unknown; contrast/colour/physical-pixel review, phone-size viewing and
 listening stay human.
 
-### HyperFrames atomic composition lab (design-only)
-
-The [design lab](../design/atomic-graphics/templates/README.md) compiles three typed recipes into native HyperFrames source. The existing session composition-asset import, typed output-timeline placement, validation, apply/stage, undo/redo and preview paths remain shared by Studio and MCP. No new native template authoring or render service is exposed by either client yet. Release requires a shared local bounded recipe service, equivalent Studio and MCP controls, pinned offline rendering, actual browser/FFmpeg and live parity tests plus the reviewed exact-head Mac CI gate. Final approval/export stays human-only.
+### Native HyperFrames atomic composition
+The [runtime contract](HYPERFRAMES_TEMPLATES.md) defines six typed recipes. Studio
+composition controls and MCP discovery read the same catalog; Studio
+`kind:hyperframes` job and `pausio_generate_hyperframes_asset` share validation,
+bounded render, immutable private asset ingestion and the suggested normal
+overlay command. Neither surface automatically places the generated asset.
+MCP job output is restricted to the same current scope/revision/catalog.
+Studio can add it via the ordinary composition command. MCP uses validation
+and stage/apply. Final confirmation/export remain human-only.
+The native engine is available only on a provisioned Mac; unavailable runtime
+is explicit, not a reference-render fallback. The exact-head native gate is required.

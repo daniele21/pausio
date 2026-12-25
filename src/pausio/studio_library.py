@@ -34,6 +34,7 @@ from pausio.media import MediaError, detect_silences, probe, render
 from pausio import montage_range
 from pausio import style_profiles
 from pausio import montage_signal_qc as signal_qc
+from pausio import hyperframes_job
 from pausio import scene_recipes
 from pausio.local_asr import LocalASRError, validate_asr_settings
 from pausio.project_commands import MAX_MULTI_CLIPS
@@ -194,6 +195,7 @@ class SessionStudio:
                                          "scene_templates": list(tape.view.scene_templates),
                                          "scene_catalog": scene_template_catalog(),
                                          "recipe_catalog": scene_recipes.catalog(),
+                                         "hyperframes": hyperframes_job.discovery(),
                                          "sharing": self.access.montage.share_state(tape, self.access) if access.get("edit") and
                                                     access.get("session")==session and access.get("variant")==variant else {"frames":False,"audio":False},
                                          "preview_audio": self._audio_report(lib, session, variant, tape, "preview"),
@@ -677,6 +679,9 @@ class SessionStudio:
                 total = len(body["windows"])
                 self._drop_pack()
                 body = {**body, "token": uuid.uuid4().hex}
+            elif kind == "hyperframes":
+                body = hyperframes_job.prepare(self, lib, body)
+                total = 1
             elif kind == "face-reframe":
                 self._keys(body, ("kind", "session", "variant", "revision", "clip_id", "start_ms", "end_ms", "zoom_pct"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -826,6 +831,9 @@ class SessionStudio:
                         pack = build_pack(lib, session, body["token"], body["windows"],
                                           body["modalities"], dossier, progress)
                     self._publish_pack(pack)
+                elif kind == "hyperframes":
+                    result = hyperframes_job.run(self, lib, body, self.job_scope)
+                    self.job = {**self.job, "done": 1, "hyperframes": result}
                 elif kind == "face-reframe":
                     from .face_reframe import propose_face_anchor, FaceAnalysisUnavailable
                     variant = body["variant"]
@@ -1083,3 +1091,4 @@ class SessionStudio:
             return path
         finally:
             self.verify_lock.release()
+

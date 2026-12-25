@@ -785,3 +785,14 @@ Supersedes only the mandatory 60-minute expiry of the earlier Director decision.
 ## AI Director v3: complete working access, one start
 
 The primary Studio action explicitly grants the bounded editing workflow (selected takes and draft, session composition catalog including later imports, text, preparation, frames/audio, direct edits and review renders) until revoke, replacement, final confirmation or process shutdown. No separate import/media/lifetime checkboxes and no per-operation consent. Keep legacy restricted/proposal grants for compatibility. A new exact `director: "full"` selection and `director_ui_version: 3` prevent silent reinterpretation of older restricted grants. Limits of 120 frames, 40 audio excerpts and 60 direct batches become rolling-hour caps in full mode so exhaustion does not require renewal. The same-origin grant, existing per-minute limits, file/job caps, scoped revision checks, authenticated tunnel and human-only final approval/export remain. No remote grant tool, new filesystem access or permission persistence.
+
+
+### Native HyperFrames: typed graphics assets, not a second editor
+Use the canonical versioned atomic recipe compiler to produce trusted local
+HyperFrames compositions. Retain the existing FFmpeg timeline compiler and
+immutable private composition catalog; generation returns a normal placement
+command, not a new edit format. UI and MCP discover the same recipe metadata
+and invoke the same job. No network downloads or agent-supplied executable
+source; preprovision a reviewed runtime and fonts and fail closed on missing
+dependencies, browser validation, consent expiry or stale revision. Exact-head
+native CI and actual visual observation are separate release gates.

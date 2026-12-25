@@ -1,6 +1,6 @@
 'use strict';
 // Local UI and MCP emit the same bounded canonical edit instructions.
-function createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL}) {
+function createLibraryCompositionUI({command,element,button,report,perform,scope,apiURL,post}) {
   const $ = id => document.getElementById(id);
   const number = (name,val,min,max,step=1) => {
     const field=element('input'); Object.assign(field,{type:'number',value:val,min,max,step,required:true});
@@ -81,8 +81,53 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
     const r=await fetch(apiURL('composition-upload'),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Pausio-Client':'studio','X-Pausio-Session':scope().session,'X-Filename':encodeURIComponent(file.name),'X-Pausio-Role':role},body:file});
     const value=await r.json();if(!r.ok)throw Error(value.error||'Importazione non riuscita.');$('composition-file').value='';
   },'Asset importato localmente.');});
-  function draw(p,assets,busy,scopeKey){
-    $('composition-options').hidden=!p; if(!p){key='';return;}
+  let hfKey='',hfCatalog=null,hfProject=null,hfSpec=null,hfInputs={},hfBeats={};
+  function hfFields() {
+    const target=$('hyperframes-fields');target.replaceChildren();hfInputs={};hfBeats={};
+    hfSpec=hfCatalog?.templates.find(t=>t.id===$('hyperframes-template').value);
+    if(!hfSpec)return;
+    const duration=$('hyperframes-duration');duration.min=seconds(hfSpec.min_duration_ms);duration.max=seconds(hfSpec.max_duration_ms);duration.step=hfSpec.role==="video"?"0.1":"0.001";
+    duration.value=seconds(Math.max(hfSpec.min_duration_ms, Math.min(4000,hfSpec.max_duration_ms)));
+    for(const f of hfSpec.fields){
+      const input=element('input');Object.assign(input,{type:'text',required:true,maxLength:f.max_length,placeholder:f.placeholder});
+      const label=element('label','',f.label);label.append(input);target.append(label);hfInputs[f.name]=input;
+    }
+    const names={expression_ms:'Entrata operazione (s)',result_ms:'Entrata esito (s)',second_ms:'Entrata secondo approccio (s)',step2_ms:'Entrata passaggio 2 (s)',step3_ms:'Entrata passaggio 3 (s)'};
+    for(const k of hfSpec.beats){
+      const [label,input]=number(names[k],k==='second_ms'?1.4:(k==='expression_ms'||k==='step2_ms')?0.7:1.8,.28,7.3,.001);
+      target.append(label);hfBeats[k]=input;
+    }
+  }
+  $('hyperframes-template').addEventListener('change',hfFields);
+  $('hyperframes-form').addEventListener('submit',e=>{
+    e.preventDefault();if(!hfSpec||!hfProject||!hfCatalog.runtime.available)return;
+    const recipe={recipe_version:hfCatalog.recipe_version,template:hfSpec.id,theme:$('hyperframes-theme').value,
+      duration_ms:Math.round(+$('hyperframes-duration').value*1000),
+      values:Object.fromEntries(Object.entries(hfInputs).map(([k,input])=>[k,input.value.trim()]))};
+    if(Object.keys(hfBeats).length)recipe.beats=Object.fromEntries(Object.entries(hfBeats).map(([k,input])=>[k,Math.round(+input.value*1000)]));
+    perform(()=>post('job',{...scope(),revision:hfProject.revision,kind:'hyperframes',start_ms:Math.round(+$('hyperframes-start').value*1000),recipe}),'Generazione HyperFrames avviata.');
+  });
+  function drawHyperFrames(p,busy,scopeKey,job){
+    hfProject=p;hfCatalog=p?.hyperframes;
+    $('hyperframes-options').hidden=!hfCatalog;
+    if(!hfCatalog)return;
+    const next=scopeKey+':'+hfCatalog.recipe_version;
+    if(hfKey!==next){
+      hfKey=next;$('hyperframes-template').replaceChildren(...hfCatalog.templates.map(t=>new Option(t.label,t.id)));
+      hfFields();
+    }
+    $('hyperframes-start').max=seconds(p.duration_ms);
+    $('hyperframes-status').textContent=hfCatalog.runtime.available?'Genera un asset locale, poi aggiungilo alla timeline.':hfCatalog.runtime.reason;
+    for(const f of $('hyperframes-form').querySelectorAll('input,select,button'))f.disabled=busy||!hfCatalog.runtime.available||p.approved||!p.clips.length;
+    const target=$('hyperframes-result'),r=job?.hyperframes;
+    target.replaceChildren();
+    if(r&&job.status==='done'&&r.session===scope().session&&r.variant===scope().variant&&r.revision===p.revision){
+      target.append(element('p','','Asset generato: '+hfCatalog.templates.find(t=>t.id===r.template)?.label));
+      const b=button('Aggiungi alla timeline',()=>command(r.command.type,r.command.payload));b.disabled=busy||p.approved;target.append(b);
+    }
+  }
+  function draw(p,assets,busy,scopeKey,job){
+    $('composition-options').hidden=!p; if(!p){key='';hfKey='';return;}
     catalog=assets||[];
     const next=scopeKey+':'+p.revision+':'+catalog.map(a=>a.sha256).join(',');
     const target=$('composition-controls');if(key!==next){
@@ -94,6 +139,8 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
       }
     }
     for(const field of $('composition-options').querySelectorAll('input,select,button'))field.disabled=busy;
+    drawHyperFrames(p,busy,scopeKey,job);
   }
   return {draw};
 }
+

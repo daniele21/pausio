@@ -405,6 +405,53 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertEqual(len(before),360*640*3)
         self.assertGreater(sum(x!=y for x,y in zip(before,during)),3000)
 
+    def test_hyperframes_ui_mcp_generation_and_scope(self):
+        from contextlib import contextmanager
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        from pausio import hyperframes_templates as templates
+        self.post("create",{"session":"shoot","title":"Shoot"})
+        self.post("variant",{"session":"shoot","variant":"angle-a"})
+        asset=self.upload(self.a)
+        p=self.command(self.state()["project"],"clip.add",{"asset_id":asset,"start_ms":0,"end_ms":1800})["project"]
+        path=self.root/"graphic.png"
+        subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=blue:s=604x184","-frames:v","1","-threads","1",str(path)],check=True)
+        recipe={"recipe_version":1,"template":"editorial-hook","theme":"dark",
+                "duration_ms":1200,"values":{"line1":"Una idea","line2":"Da provare."}}
+        @contextmanager
+        def fake(r,*,cancelled):
+            scene=templates.compile_scene(r)
+            yield path,{"renderer":"hyperframes","renderer_version":"0.0.0",
+                        "role":"image","template":scene["template"],"duration_ms":scene["duration_ms"],
+                        "recipe_sha256":scene["recipe_sha256"],"placement":scene["placement"]}
+        client=StudioClient(self.server.server_port)
+        def grant(upload):
+            status=self.req("POST","/api/library/grant-session",{"session":"shoot","variant":"angle-a",
+                "assets":[asset],"edit":True,"text":True,"prepare":True,"composition":True,"asset_upload":upload},
+                {"Origin":"http://"+self.host})[0]
+            self.assertEqual(status,200)
+            return call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"]
+        args={"variant":"angle-a","revision":p["revision"],"start_ms":100,"recipe":recipe}
+        with patch("pausio.hyperframes_render.availability",return_value={"available":True,"version":"0.0.0"}), patch("pausio.hyperframes_render.render_asset",side_effect=fake):
+            scope=grant(False)
+            with self.assertRaises(MCPToolError):
+                call_tool("pausio_generate_hyperframes_asset",{"scope":scope,**args},client)
+            self.post("job",{"kind":"hyperframes","session":"shoot",**args,"revision":p["revision"]+1},409)
+            self.post("job",{"kind":"hyperframes","session":"shoot",**args},202)
+            ui=self.wait_job()["job"]["hyperframes"]
+            scope=grant(True)
+            projection=call_tool("pausio_get_montage",{"scope":scope,"variant":"angle-a"},client)
+            self.assertEqual(projection["hyperframes"],self.state()["project"]["hyperframes"])
+            call_tool("pausio_generate_hyperframes_asset",{"scope":scope,**args},client)
+            self.wait_job()
+            remote=call_tool("pausio_get_montage_job",{"scope":scope,"variant":"angle-a"},client)["job"]["hyperframes"]
+            self.assertEqual(remote["asset"],ui["asset"])
+            self.assertEqual(remote["recipe_sha256"],ui["recipe_sha256"])
+            self.assertFalse(remote["placed"])
+            self.assertEqual(self.state()["project"]["revision"],p["revision"])
+            self.assertEqual(self.state()["project"]["image_overlays"],[])
+            result=call_tool("pausio_validate_montage_edits",{"scope":scope,"variant":"angle-a","revision":p["revision"],"commands":[remote["command"]]},client)
+            self.assertTrue(result["ok"],result)
+
     def test_composition_mcp_asset_scope_render_and_roundtrip(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
         from pausio.media import select_ffmpeg_for_filter
@@ -1332,3 +1379,4 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertEqual(lib.db.execute('PRAGMA user_version').fetchone()[0],3)
             self.assertEqual(len(lib.list_media('shoot')),1)
         self.post('variant',{'session':'shoot','variant':'angle-a'})
+

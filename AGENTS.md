@@ -207,3 +207,16 @@ Use [the cross-format backlog](docs/SOCIAL_PRODUCTION_PLAN.md) for social produc
 Describe the Director read, plan, validate, edit and review path alongside the Studio action.
 Check actual client arguments against the server catalog. Distinguish declared, exercised
 and human-reviewed capabilities. Keep private benchmark inputs out of public fixtures.
+
+
+### Native HyperFrames
+- One canonical typed recipe catalog/compiler and one Studio job for both UI and MCP.
+  Only bounded text, durations, theme and beat timings enter the compiler; never
+  accept caller HTML/CSS/JS, URLs, paths, fonts or executable source.
+- Provision reviewed locked HyperFrames runtime and browser offline on Mac;
+  no runtime package installation/download through Studio/MCP. Require real
+  browser check and silent verified PNG/MP4 before private asset ingestion.
+  No reference-render fallback. Keep generation separate from typed timeline
+  placement; final confirmation/export remain human-only.
+- Maintain six-template native smoke, HTTP/MCP parity, and reviewed exact-head
+  private Mac CI. See docs/HYPERFRAMES_TEMPLATES.md.
