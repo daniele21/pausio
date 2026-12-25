@@ -371,6 +371,10 @@ class DirectorProductionContract(unittest.TestCase):
         # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history),
         # +1 SP-06 experiment log write (its reads ride on compare's experiment_log).
         self.assertEqual(len(TOOLS), 51)
+        trial = next(t["inputSchema"] for t in TOOLS if t["name"] == "pausio_generate_editorial_trials")
+        self.assertEqual(set(trial["required"]), {"scope","variant","revision","version"})
+        self.assertEqual(trial["properties"]["mode"]["enum"], ["auto","semantic","rhythm"])
+        self.assertIn("silero", trial["properties"]["vad"]["enum"])
         record = schemas["pausio_record_montage_experiment"]
         self.assertSetEqual(set(record["required"]), {"scope", "variant", "revision", "variable", "verdict"})
         self.assertSetEqual(set(record["properties"]), {"scope", "variant", "revision", "baseline", "candidate",

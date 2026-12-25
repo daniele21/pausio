@@ -143,8 +143,10 @@
               <label>Fase <select id="ed-step"></select></label>
               <p id="ed-guide"></p>
               <label>Brief, analisi o decisione <textarea id="ed-note" rows="5" maxlength="2000" style="width:100%"></textarea></label>
-              <button type="button" id="ed-render">Confronta tre ritmi dallo storyboard salvato</button>
-              <p>Rigenera le tre schede di prova. Salva prima le modifiche. Il montaggio resta invariato.</p>
+              <label>Confronto <select id="ed-mode"><option value="auto">Usa le selezioni salvate, se disponibili</option><option value="semantic">Tre selezioni editoriali</option><option value="rhythm">Tre ritmi dello stesso storyboard</option></select></label>
+              <label>Analisi pause <select id="ed-vad"><option value="energy">Livello audio</option><option value="silero">Silero VAD</option><option value="none">Mantieni pause</option></select></label>
+              <button type="button" id="ed-render">Genera confronto</button>
+              <p>Salva prima le selezioni. Il montaggio resta invariato.</p>
               <div id="ed-trials"></div>
               <div id="ed-clips"></div>
               <button type="button" id="ed-add">Aggiungi intervallo</button>

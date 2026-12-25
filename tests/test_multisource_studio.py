@@ -976,6 +976,58 @@ class MultiSourceHTTP(unittest.TestCase):
         self.assertEqual(split(rows,ev,140),rows)
         self.post("editorial-step",dict(**key,step="brief",clips=[],revision=0,version=4,note="Updated"))
         self.assertNotEqual(self.req("GET",url)[0],200)
+    def test_semantic_editorial_trials_preserve_selections(self):
+        from unittest.mock import patch
+        from pausio.local_mcp import StudioClient, MCPToolError, call_tool
+        from pausio.domain import Interval
+        self.post("create", {"session":"shoot","title":"Shoot"})
+        key=dict(session="shoot",variant="angle-a")
+        self.post("variant",key)
+        a,b=self.upload(self.a),self.upload(self.b)
+        grant=dict(**key,assets=[a,b],text=True,prepare=True,edit=True,director="full")
+        self.assertEqual(self.req("POST","/api/library/grant-session",grant,{"Origin":"http://"+self.host})[0],200)
+        client=StudioClient(self.server.server_port)
+        auth=dict(scope=call_tool("pausio_list_sessions",{},client)["sessions"][0]["scope"],variant="angle-a")
+        selections={
+            "natural":[dict(asset_id=a,start_ms=0,end_ms=1900,reason="Full")],
+            "balanced":[dict(asset_id=a,start_ms=0,end_ms=1500,reason="Shorter")],
+            "tight":[dict(asset_id=b,start_ms=0,end_ms=800,reason="Different take")],
+        }
+        def save(version,step,rows):
+            return call_tool("pausio_save_editorial_step",dict(**auth,revision=0,version=version,
+                             step=step,note=step,clips=rows),client)
+        save(0,"paper",selections["natural"])
+        save(1,"natural",selections["natural"])
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_generate_editorial_trials",dict(**auth,revision=0,version=2),client)
+        save(2,"balanced",selections["balanced"])
+        save(3,"tight",selections["tight"])
+        with patch("pausio.speech_trials.voice_gaps",return_value=[Interval(350,950)]) as vad:
+            # Unknown timing: gap alone cannot justify a cut.
+            call_tool("pausio_generate_editorial_trials",dict(**auth,revision=0,version=4,vad="silero"),client)
+            self.wait_job()
+            self.assertTrue(vad.called)
+        plan=call_tool("pausio_get_editorial_plan",auth,client)
+        self.assertEqual(plan["revision"],0)
+        self.assertEqual(len({t["sha256"] for t in plan["trials"].values()}),3)
+        for name,rows in selections.items():
+            item=plan["latest"][name]
+            self.assertEqual(item["note"],name)
+            self.assertEqual(item["clips"],rows)
+            self.assertEqual(item["selection_clips"],rows)
+            self.assertEqual(item["trial"]["pause_removed_ms"],0)
+            self.assertEqual(item["trial"]["mode"],"semantic")
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_generate_editorial_trials",dict(**auth,revision=0,version=7,mode="rhythm"),client)
+        # UI uses the identical persisted selections, including on repeat.
+        self.post("job",dict(**key,kind="editorial-trials",revision=0,version=7,mode="semantic",vad="none"),expected=202)
+        self.wait_job()
+        plan=call_tool("pausio_get_editorial_plan",auth,client)
+        self.assertEqual(plan["latest"]["tight"]["clips"],selections["tight"])
+        self.assertEqual(len({t["sha256"] for t in plan["trials"].values()}),3)
+        self.assertEqual(plan["revision"],0)
+        self.assertEqual(len(self.state()["project"]["clips"]),0)
+
     def test_editorial_resume_and_scope(self):
         from pausio.local_mcp import StudioClient, MCPToolError, call_tool
         self.post("create", {"session":"shoot","title":"Shoot"})

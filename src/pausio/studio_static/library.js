@@ -150,7 +150,23 @@
         const choose=document.createElement('button');
         choose.type='button';choose.textContent='Verifica '+label;
         choose.onclick=()=>{$('ed-step').value=name;editorialDraw();editorialRequest('proposal-validate');};
-        const card=document.createElement('section');card.append(title,player,info,choose);panel.append(card);
+        const note=document.createElement('p');
+        note.textContent=item.mode==='semantic'?result.latest[name].note:'';
+        const pace=document.createElement('p');
+        pace.textContent=item.pause_removed_ms!=null?'Pause rimosse '+seconds(item.pause_removed_ms)+' s': '';
+        const card=document.createElement('section');card.append(title,player,note,pace,info);
+        if(item.edges?.some(e=>e.status!=='ok')){
+          const details=document.createElement('details'), summary=document.createElement('summary');
+          summary.textContent='Raccordi da ascoltare';details.append(summary);
+          for(const edge of item.edges.filter(e=>e.status!=='ok')){
+            const jump=document.createElement('button');jump.type='button';
+            jump.textContent=seconds(edge.output_ms)+' s · '+({clipped:'possibile parola troncata',tight:'margine stretto',unknown:'non verificato'}[edge.status]||edge.status);
+            jump.onclick=()=>{player.currentTime=Math.max(0,edge.output_ms/1000-1);player.play().catch(()=>{});};
+            details.append(jump);
+          }
+          card.append(details);
+        }
+        card.append(choose);panel.append(card);
       }
     }catch(e){$('ed-status').textContent=e.message;}
   }
@@ -160,7 +176,7 @@
     const key=notebookKey;
     $('ed-render').disabled=true;
     try{
-      await post('job',{...scope(),kind:'editorial-trials',version:notebook.version,revision:notebook.revision});
+      await post('job',{...scope(),kind:'editorial-trials',version:notebook.version,revision:notebook.revision,mode:$('ed-mode').value,vad:$('ed-vad').value});
       do {await refresh();if(key!==JSON.stringify(scope()))return;
         if(data.job.status==='running')await new Promise(resolve=>setTimeout(resolve,900));
       }while(data.job.status==='running');
