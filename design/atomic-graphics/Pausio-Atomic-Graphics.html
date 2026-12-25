@@ -6,24 +6,24 @@
 <title>Pausio · Atomic graphics</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--ui-bg:#0d151c;--ui-surface:#121e27;--ui-line:#293740;--ui-fg:#f3f5f2;--ui-muted:#a4b1b8;--ui-accent:#67e8f9;--family:Inter,"Avenir Next",Arial,sans-serif}
+:root{color-scheme:dark;--ui-bg:#07101f;--ui-surface:#0b1628;--ui-line:#20314a;--ui-fg:#f4f7fb;--ui-muted:#aebbd0;--ui-accent:#6f9cff;--family:Inter,Arial,sans-serif;--display-family:"Plus Jakarta Sans",Inter,Arial,sans-serif}
 body{margin:0;background:var(--ui-bg);color:var(--ui-fg);font-family:var(--family);-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;cursor:pointer}
-button:focus-visible{outline:2px solid #67e8f9;outline-offset:3px}
+button:focus-visible{outline:2px solid var(--ui-accent);outline-offset:3px}
 main{width:min(1360px,100%);margin:0 auto;padding:44px 40px 56px}
 .masthead{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;padding-bottom:34px;border-bottom:1px solid var(--ui-line)}
 .brand{font-size:13px;font-weight:650;letter-spacing:.13em;text-transform:uppercase;color:var(--ui-accent);margin:0 0 16px}
-h1{font-size:clamp(35px,5vw,62px);font-weight:650;line-height:1.04;letter-spacing:-.055em;margin:0 0 12px}
+h1{font-size:clamp(35px,5vw,62px);font-family:var(--display-family);font-weight:800;line-height:1.08;letter-spacing:-.04em;margin:0 0 12px}
 .sub{font-size:15px;line-height:1.6;color:var(--ui-muted);margin:0;max-width:560px}
 .actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.segmented{display:flex;background:#111b23;border:1px solid var(--ui-line);padding:3px;border-radius:8px}
+.segmented{display:flex;background:#101d31;border:1px solid var(--ui-line);padding:3px;border-radius:8px}
 .segmented button,.play{font-size:13px;padding:10px 14px;border:0;border-radius:5px;background:transparent;white-space:nowrap;min-height:40px}
-.segmented button[aria-pressed=true]{background:#e5efee;color:#16232a;font-weight:650}
-.play{border:1px solid #3c525b;color:var(--ui-accent);background:#172a31}
-.play:hover{background:#203a42}
+.segmented button[aria-pressed=true]{background:#f4f7fb;color:#081333;font-weight:600}
+.play{border:1px solid #2a3d59;color:var(--ui-accent);background:#10254d}
+.play:hover{background:#192f54}
 .group{margin-top:34px}
 .grouphead{display:flex;gap:12px;justify-content:space-between;align-items:baseline;margin-bottom:16px}
-h2{font-size:21px;font-weight:620;letter-spacing:-.025em;margin:0}
+h2{font-family:var(--display-family);font-size:21px;font-weight:700;letter-spacing:-.025em;margin:0}
 .grouphead p{font-size:13px;color:var(--ui-muted);margin:0}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.grid.four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .specimen{border:1px solid var(--ui-line);border-radius:11px;overflow:hidden;background:var(--ui-surface);min-width:0}
@@ -32,28 +32,28 @@ h2{font-size:21px;font-weight:620;letter-spacing:-.025em;margin:0}
 .spec-name{font-size:14px;letter-spacing:-.02em;font-weight:630;display:block;margin-bottom:5px}
 .spec-meta{font-size:12px;line-height:1.45;color:var(--ui-muted);display:block}
 .stage{container-type:inline-size;display:block;position:relative;background:var(--canvas);color:var(--ink);min-width:0}
-.stage-inner{--u:calc(100cqw / 1080);height:calc(var(--u)*445);padding:calc(var(--u)*76);display:flex;justify-content:center;align-items:center;position:relative}
+.stage-inner{--u:calc(100cqw / 1080);height:calc(var(--u)*445);padding:calc(var(--u)*72);display:flex;justify-content:center;align-items:center;position:relative}
 .stage-inner.left{justify-content:flex-start}
-[data-theme=dark]{--canvas:#0b141d;--ink:#f4f6f7;--secondary:#b8c5cc;--accent:#67e8f9;--accent-soft:#17363e;--line:#53656e;--panel:#172630;--positive:#91e0b7;--negative:#ffb4a7}
-[data-theme=light]{--canvas:#f6f5f0;--ink:#142630;--secondary:#465d65;--accent:#0f766e;--accent-soft:#dcece7;--line:#82959a;--panel:#e7ebe7;--positive:#276b4f;--negative:#a13d30}
 .atom{font-family:var(--family);line-height:1.14;max-width:100%;margin:0;transform-origin:center left}
-.atom-heading{font-size:calc(var(--u)*92);line-height:1.06;font-weight:680;letter-spacing:-.047em;text-wrap:balance}
-.atom-label{font-size:calc(var(--u)*35);font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
-.atom-body{font-size:calc(var(--u)*52);font-weight:450;line-height:1.27;letter-spacing:-.026em}
-.atom-emphasis{font-size:calc(var(--u)*71);font-weight:650;letter-spacing:-.043em;line-height:1.1}
+.atom-heading{font-family:var(--display-family);font-size:calc(var(--u)*88);line-height:1.12;font-weight:800;letter-spacing:-.04em;text-wrap:balance}
+.atom-label{font-size:calc(var(--u)*32);font-weight:600;letter-spacing:.10em;text-transform:uppercase;color:var(--accent)}
+.atom-body{font-size:calc(var(--u)*44);font-weight:500;line-height:1.28;letter-spacing:-.01em;color:var(--body)}
+.atom-emphasis{font-family:var(--display-family);font-size:calc(var(--u)*72);font-weight:700;letter-spacing:-.035em;line-height:1.12}
 .atom-emphasis strong{color:var(--accent);font-weight:inherit}
-.atom-number{font-variant-numeric:tabular-nums;letter-spacing:-.07em;font-size:calc(var(--u)*154);font-weight:650;line-height:1;color:var(--accent)}
-.atom-unit{font-variant-numeric:tabular-nums;font-size:calc(var(--u)*54);font-weight:530;letter-spacing:-.02em;color:var(--secondary)}
-.atom-reference{font-size:calc(var(--u)*34);font-weight:460;letter-spacing:-.01em;color:var(--secondary);border-left:calc(var(--u)*3) solid var(--line);padding-left:calc(var(--u)*19);line-height:1.35}
-.atom-surface{width:100%;height:calc(var(--u)*235);background:var(--panel);border:calc(var(--u)*2) solid var(--line);border-radius:calc(var(--u)*20)}
+.atom-number{font-variant-numeric:tabular-nums;letter-spacing:-.04em;font-size:calc(var(--u)*144);font-weight:700;line-height:1;color:var(--accent)}
+.atom-unit{font-variant-numeric:tabular-nums;font-size:calc(var(--u)*44);font-weight:500;letter-spacing:-.02em;color:var(--secondary)}
+.atom-reference{font-size:calc(var(--u)*32);font-weight:500;letter-spacing:-.01em;color:var(--secondary);border-left:calc(var(--u)*3) solid var(--line);padding-left:calc(var(--u)*19);line-height:1.35}
+.atom-surface{width:100%;height:calc(var(--u)*235);background:var(--panel);border:calc(var(--u)*2) solid var(--line);border-radius:calc(var(--u)*16)}
 .atom-rule{width:85%;height:calc(var(--u)*3);background:var(--line)}
 .atom-accent{width:calc(var(--u)*146);height:calc(var(--u)*8);background:var(--accent)}
-.atom-tag{border:calc(var(--u)*2) solid var(--accent);background:var(--accent-soft);color:var(--accent);padding:calc(var(--u)*17) calc(var(--u)*27);font-size:calc(var(--u)*38);font-weight:620;letter-spacing:-.02em;border-radius:calc(var(--u)*14)}
+.atom-tag{border:calc(var(--u)*2) solid var(--accent);background:var(--accent-soft);color:var(--accent);padding:calc(var(--u)*17) calc(var(--u)*27);font-size:calc(var(--u)*36);font-weight:600;letter-spacing:-.02em;border-radius:calc(var(--u)*8)}
 .atom-connector{width:calc(var(--u)*380);height:calc(var(--u)*60);position:relative;display:flex;align-items:center}
 .atom-connector:before{content:"";width:100%;height:calc(var(--u)*4);background:var(--secondary)}
 .atom-connector:after{content:"";border-top:calc(var(--u)*4) solid var(--secondary);border-right:calc(var(--u)*4) solid var(--secondary);height:calc(var(--u)*30);width:calc(var(--u)*30);position:absolute;right:0;transform:rotate(45deg)}
-.atom-bar{width:85%;height:calc(var(--u)*32);position:relative;background:var(--panel);border-radius:calc(var(--u)*5);overflow:hidden}
-.atom-bar span{display:block;height:100%;background:var(--accent);width:var(--fraction);border-radius:calc(var(--u)*5)}
+.atom-bar{width:85%;height:calc(var(--u)*32);position:relative;background:var(--track);border-radius:calc(var(--u)*4);overflow:hidden}
+.atom-bar span{display:block;height:100%;background:var(--accent);width:var(--fraction);border-radius:calc(var(--u)*4)}
+.atom-number[data-tone=neutral]{color:var(--ink)}
+.atom-bar[data-tone=neutral] span{background:var(--secondary)}
 .atom-marker{width:calc(var(--u)*48);height:calc(var(--u)*48);border:calc(var(--u)*4) solid var(--accent);border-radius:50%;position:relative}
 .atom-marker:after{content:"";position:absolute;inset:calc(var(--u)*8);background:var(--accent);border-radius:50%}
 .atom .subtle{color:var(--secondary)}
@@ -61,7 +61,7 @@ h2{font-size:21px;font-weight:620;letter-spacing:-.025em;margin:0}
 .swatch{display:flex;align-items:center;gap:6px;color:var(--ui-muted);font-size:12px}
 .swatch b{width:16px;height:16px;border:1px solid var(--ui-line);border-radius:3px;display:inline-block}
 .motion-stage .stage-inner{height:calc(var(--u)*350)}
-.motion-target{font-size:calc(var(--u)*76);font-weight:650;letter-spacing:-.04em}
+.motion-target{font-size:calc(var(--u)*72);font-weight:700;letter-spacing:-.04em}
 .motion-target strong{color:var(--accent)}
 .motion-grid .spec-meta{font-variant-numeric:tabular-nums}
 .foot{border-top:1px solid var(--ui-line);margin-top:34px;padding-top:16px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;color:var(--ui-muted);font-size:12px}
@@ -73,8 +73,8 @@ h2{font-size:21px;font-weight:620;letter-spacing:-.025em;margin:0}
 <body>
 <main>
 <header class="masthead">
-  <div><p class="brand">Pausio / Motion design</p><h1>Libreria atomica</h1>
-    <p class="sub">Elementi grafici indipendenti. Una sola grammatica visiva, da combinare in composizioni editoriali.</p>
+  <div><p class="brand">Pausio / Modern Tech Editorial</p><h1>Libreria atomica</h1>
+    <p class="sub">Elementi grafici indipendenti, nella palette Modern Tech Editorial.</p>
     <div class="swatches" aria-label="Palette dell'anteprima">
       <span class="swatch"><b id="sw-bg"></b>Fondo</span><span class="swatch"><b id="sw-text"></b>Testo</span><span class="swatch"><b id="sw-muted"></b>Secondario</span><span class="swatch"><b id="sw-accent"></b>Accento</span>
     </div>
@@ -88,7 +88,7 @@ h2{font-size:21px;font-weight:620;letter-spacing:-.025em;margin:0}
   <div class="grouphead"><h2 id="motion-title">Movimento</h2><button class="play" id="replay" type="button">Riproduci motion</button></div>
   <div class="grid motion-grid" id="motion-catalog"></div>
 </section>
-<footer class="foot"><span>Specimen v0.1 · campioni dimostrativi, non template finali</span><span>1080 px di riferimento · font locale · nessuna risorsa remota</span></footer>
+<footer class="foot"><span>Specimen v0.2 · campioni dimostrativi, non template finali</span><span>1080 px di riferimento · Plus Jakarta Sans / Inter · font locali</span></footer>
 </main>
 <script>
 "use strict";
@@ -113,14 +113,26 @@ h2{font-size:21px;font-weight:620;letter-spacing:-.025em;margin:0}
     marker:freeze({family:"Segni informativi",name:"Marker",note:"Punto di interesse / riferimento"})
   });
   const motion = freeze({
-    reveal:freeze({name:"Reveal",duration:220,note:"Opacità · ingresso discreto"}),
-    rise:freeze({name:"Rise",duration:300,note:"Opacità + 24 px · lieve elevazione"}),
-    focus:freeze({name:"Focus",duration:260,note:"Scala 0,97 → 1 · enfasi controllata"})
+    reveal:freeze({name:"Reveal",duration:150,note:"Opacità · ingresso discreto"}),
+    rise:freeze({name:"Rise",duration:280,note:"Opacità + 24 px · lieve elevazione"}),
+    focus:freeze({name:"Focus",duration:280,note:"Scala 0,97 → 1 · enfasi controllata"})
+  });
+  // Social subset of the public, canonical website tokens; roles, not arbitrary colors.
+  const profile = freeze({
+    id:"modern-tech-editorial-v2",width:1080,height:1920,grid:8,
+    fonts:freeze({display:"Plus Jakarta Sans",body:"Inter",displayWeight:800,bodyWeight:500,captionWeight:600}),
+    sizes:freeze({label:32,heading:88,body:44,emphasis:72,number:144,unit:44,reference:32,tag:36,caption:66}),
+    safeArea:freeze({top:230,right:162,bottom:422,left:72}),
+    caption:freeze({minSize:58,maxSize:72,maxLines:2,minWords:3,maxWords:7})
   });
   const palette = freeze({
-    dark:freeze({canvas:"#0b141d",ink:"#f4f6f7",secondary:"#b8c5cc",accent:"#67e8f9"}),
-    light:freeze({canvas:"#f6f5f0",ink:"#142630",secondary:"#465d65",accent:"#0f766e"})
+    dark:freeze({canvas:"#07101f",ink:"#f4f7fb",body:"#dce5f2",secondary:"#aebbd0",accent:"#6f9cff",accentSoft:"#10254d",line:"#20314a",panel:"#0b1628",track:"#20314a"}),
+    light:freeze({canvas:"#f8fafc",ink:"#081333",body:"#1f2d48",secondary:"#4a5b78",accent:"#145bff",accentSoft:"#f0f5ff",line:"#d5deef",panel:"#f0f5ff",track:"#d5deef"})
   });
+  function toneValue(value){
+    if(value!=="accent"&&value!=="neutral")throw new TypeError("Unknown tone");
+    return value;
+  }
   function textValue(value,max){
     if(typeof value!=="string"||!value.trim()||[...value].length>max||/[\u0000-\u001f]/u.test(value))throw new TypeError("Invalid text");
     return value;
@@ -128,9 +140,10 @@ h2{font-size:21px;font-weight:620;letter-spacing:-.025em;margin:0}
   function atom(id,params={}){
     if(!Object.hasOwn(atoms,id))throw new TypeError("Unknown atom");
     if(!params || Object.getPrototypeOf(params)!==Object.prototype)throw new TypeError("Invalid atom parameters");
-    const a=atoms[id],allowed=id==="emphasis"?["text","highlight"]:id==="bar"?["value"]:a.text!==undefined?["text"]:[];
+    const a=atoms[id],allowed=id==="emphasis"?["text","highlight"]:id==="bar"?["value","tone"]:id==="number"?["text","tone"]:a.text!==undefined?["text"]:[];
     if(Object.keys(params).some(k=>!allowed.includes(k)))throw new TypeError("Unknown parameter");
     const node=document.createElement("div");node.className="atom atom-"+id;node.dataset.atom=id;
+    if(id==="number"||id==="bar")node.dataset.tone=toneValue(params.tone??"accent");
     if(id==="emphasis"){
       const value=textValue(params.text??(a.text+a.tail),a.max), hi=textValue(params.highlight??a.highlight,a.max);
       const i=value.indexOf(hi);if(i<0||value.indexOf(hi,i+hi.length)>=0)throw new TypeError("Highlight must occur exactly once");
@@ -176,21 +189,25 @@ h2{font-size:21px;font-weight:620;letter-spacing:-.025em;margin:0}
   }
   function setTheme(theme){
     if(!Object.hasOwn(palette,theme))throw new TypeError("Unknown theme");
-    document.querySelectorAll(".stage").forEach(s=>s.dataset.theme=theme);for(const t of Object.keys(palette))document.querySelector("#theme-"+t).setAttribute("aria-pressed",String(t===theme));
-    const p=palette[theme];for(const [id,color] of Object.entries({bg:p.canvas,text:p.ink,muted:p.secondary,accent:p.accent}))document.querySelector("#sw-"+id).style.backgroundColor=color;
+    const p=palette[theme];
+    document.querySelectorAll(".stage").forEach(s=>{
+      s.dataset.theme=theme;
+      for(const [k,v] of Object.entries(p))s.style.setProperty("--"+(k==="accentSoft"?"accent-soft":k),v);
+    });
+    for(const t of Object.keys(palette))document.querySelector("#theme-"+t).setAttribute("aria-pressed",String(t===theme));for(const [id,color] of Object.entries({bg:p.canvas,text:p.ink,muted:p.secondary,accent:p.accent}))document.querySelector("#sw-"+id).style.backgroundColor=color;
   }
   let frame=0;
   function play(){
     cancelAnimationFrame(frame);
     if(matchMedia("(prefers-reduced-motion: reduce)").matches){motionNodes.forEach(({id,node})=>motionAt(node,id,motion[id].duration));return}
     const start=performance.now();
-    const update=now=>{const elapsed=now-start;motionNodes.forEach(({id,node})=>motionAt(node,id,elapsed));if(elapsed<300)frame=requestAnimationFrame(update)};
+    const update=now=>{const elapsed=now-start;motionNodes.forEach(({id,node})=>motionAt(node,id,elapsed));if(elapsed<Math.max(...Object.values(motion).map(m=>m.duration)))frame=requestAnimationFrame(update)};
     update(start);
   }
   document.querySelector("#theme-dark").addEventListener("click",()=>setTheme("dark"));
   document.querySelector("#theme-light").addEventListener("click",()=>setTheme("light"));
   document.querySelector("#replay").addEventListener("click",play);setTheme("dark");
-  window.PausioAtoms=freeze({catalog:atoms,motion,palette,atom,motionAt,setTheme});
+  window.PausioAtoms=freeze({catalog:atoms,motion,profile,palette,atom,motionAt,setTheme});
 })();
 </script>
 </body>
