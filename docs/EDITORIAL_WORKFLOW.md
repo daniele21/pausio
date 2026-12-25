@@ -1,6 +1,8 @@
 # Pausio | Dal girato alla pubblicazione
 Guida operativa per autore e AI Director · Versione 1
 
+> **Evoluzione proposta (non ancora implementata):** [Pausio Studio vNext — processo sequenziale e frontend React](SEQUENTIAL_EDITORIAL_STUDIO_PLAN.md). Separa Contenuto, Audio e Video in tre analisi con alternative e selezioni persistenti. La guida di seguito continua a descrivere il processo v1 fino al rilascio verificato del nuovo workflow.
+
 L’autore decide cosa dire e come vuole essere rappresentato. ChatGPT confronta le registrazioni, propone una storia e verifica le prove. Pausio conserva sul Mac le scelte e realizza i montaggi riproducibili. Lavorare su una variante dedicata, preservando gli originali.
 
 ## 1. Caricamento e brief
