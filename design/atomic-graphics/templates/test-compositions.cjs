@@ -14,9 +14,10 @@ for (const fixture of fixtures) for(const theme of ['dark','light']){
  assert.match(markup,new RegExp('data-duration="'+(f.duration_ms/1000)+'"'));
  assert.ok(!markup.includes('https:'));
  assert.ok(!markup.includes('http:'));
- assert.equal(scene.nodes.filter(n=>n.enter>0).length,f.template==='editorial-hook'?0:1);
+ assert.equal(scene.nodes.filter(n=>n.enter>0).length,f.template==='editorial-hook'?0:f.template==='worked-example'?2:1);
  assert.ok(scene.nodes.every(n=>n.x+n.w<=scene.width&&n.y+n.h<=scene.height));
 }
+assert.deepEqual(compile({...fixtures[1],beats:{expression_ms:800,result_ms:2200}}).nodes.filter(n=>n.enter).map(n=>n.enter),[800,2200]);
 const h=compile(fixtures[0]);
 assert.deepEqual(h.placement,{x_pct:15,y_pct:13,width_pct:56});
 const x=(1080-h.width)*h.placement.x_pct/100,y=(1920-h.height)*h.placement.y_pct/100;
@@ -33,6 +34,8 @@ for(const f of [
  {...fixtures[0],values:{...fixtures[0].values,line1:'x'.repeat(45)}},
  {...fixtures[0],values:{...fixtures[0].values,line1:'x\ny'}},
  {...fixtures[2],values:{...fixtures[2].values,value:'42 ms'}},
- {...fixtures[0],html:'<script>'}
+ {...fixtures[0],html:'<script>'},
+ {...fixtures[1],beats:{expression_ms:3000,result_ms:1000}},
+ {...fixtures[1],beats:{expression_ms:1000,result_ms:4800}}
 ])assert.throws(()=>compile(f));
 console.log('PASS 3 template recipes × 2 themes, deterministic geometry, placement, escaping, bounded input');
