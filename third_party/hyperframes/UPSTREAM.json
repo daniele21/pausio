@@ -1,0 +1,82 @@
+{
+  "repository": "https://github.com/heygen-com/hyperframes",
+  "revision": "7c09b18988346d5a7d28bf47c5b6b4b5bfd6149a",
+  "license": "Apache-2.0",
+  "files": {
+    "LICENSE": {
+      "git_blob": "ae06b37e1c5116ccfaa615ac25ec1aabf5658d8c"
+    },
+    "skills/hyperframes/SKILL.md": {
+      "git_blob": "bcc66d0529b5247e78399c28d427bf8af8f52895"
+    },
+    "skills/hyperframes-cli/SKILL.md": {
+      "git_blob": "1a8232d1774c64ed214e2bc560efcfb999017809"
+    },
+    "skills/hyperframes-registry/SKILL.md": {
+      "git_blob": "ae84b717ff47897fd73eb8b8d9941a7b471e031a"
+    },
+    "skills/media-use/SKILL.md": {
+      "git_blob": "6879cdd2d68d2152849bc663b7cb005aa1c76a22"
+    },
+    "registry/components/titlecard-calm/titlecard-calm.html": {
+      "git_blob": "5048bdc8803f98e27b3e9ce92def65062ae1e324"
+    },
+    "registry/components/titlecard-calm/registry-item.json": {
+      "git_blob": "8e2aa187ddec2e6aa86e239dd73303e6576e6496"
+    },
+    "registry/components/titlecard-lockup/titlecard-lockup.html": {
+      "git_blob": "2fc8ecbb8210f9e5c71b89a34c015dcdcb31850c"
+    },
+    "registry/components/titlecard-lockup/registry-item.json": {
+      "git_blob": "4d0bffeddd781d693a37c8985ec01a6fab6e7de5"
+    },
+    "registry/components/text-stagger/text-stagger.html": {
+      "git_blob": "60f5f6ff35b0fee003bae9d9b2878616241071fb"
+    },
+    "registry/components/text-stagger/registry-item.json": {
+      "git_blob": "71e0c91ad6bb27f28f9c967f6817aec9952a5d2b"
+    },
+    "registry/components/number-pop-in/number-pop-in.html": {
+      "git_blob": "11e05f30a169bf5a5ec829f723938833f54436a0"
+    },
+    "registry/components/number-pop-in/registry-item.json": {
+      "git_blob": "37ce6548116f5f98a42c2531a6c841bd9e0ca51b"
+    },
+    "registry/components/beat-timeline/beat-timeline.html": {
+      "git_blob": "40b1aab09f4c7ed43ceda3f34319df6a6d999d3d"
+    },
+    "registry/components/beat-timeline/registry-item.json": {
+      "git_blob": "1541bd92cbc5c09b7f8844b52ddad461d9753ad7"
+    },
+    "skills/hyperframes/references/format.md": {
+      "git_blob": "5daac45926b9a1f2fab0e770d9aebb93d10b2396"
+    },
+    "skills/hyperframes/references/motion.md": {
+      "git_blob": "b68b008476f1060a5b14602cdb29cf6531d12d77"
+    },
+    "skills/hyperframes/references/overlays.md": {
+      "git_blob": "a09835b4eb869987bde73097d3586d6559c96f71"
+    },
+    "skills/hyperframes/references/types/vertical.md": {
+      "git_blob": "cb3c2521cad7027de45cbca9ff437cc08cab30dc"
+    },
+    "skills/hyperframes/references/types/explainer.md": {
+      "git_blob": "049e4f75f91456e7afc265709f34b4d7e98316fd"
+    },
+    "skills/hyperframes/references/review.md": {
+      "git_blob": "727bd175bfcf3ab03f115dfa4f1a2ddbc4317568"
+    },
+    "skills/hyperframes-cli/references/lint-validate-inspect.md": {
+      "git_blob": "5deab5f4101266438acc0ed9fafbfe1f839bea37"
+    },
+    "skills/hyperframes-registry/references/wiring-components.md": {
+      "git_blob": "9521a2174a37734efb3de8370224e21647a5655c"
+    },
+    "skills/hyperframes-registry/references/component-quality-bar.md": {
+      "git_blob": "c34ec97847059002b7a115b937ab6dfa67495dd3"
+    },
+    "skills/media-use/references/local.md": {
+      "git_blob": "5c9576ddddce444dfa65843077dd38c9bf658822"
+    }
+  }
+}

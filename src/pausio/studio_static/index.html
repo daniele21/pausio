@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b1017">
+  <meta name="description" content="Pausio Studio: analizza, rivedi ed esporta tagli video naturali, sul tuo Mac.">
+  <title>Studio · Pausio</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/image_overlay_ui.css">
+  <link rel="stylesheet" href="/scene_template_ui.css">
+  <script src="/audio_monitor_ui.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/visual_fx_ui.js" defer></script>
+  <script src="/face_reframe_ui.js" defer></script>
+  <script src="/visual_transition_ui.js" defer></script>
+  <script src="/graphic_overlay_ui.js" defer></script>
+  <script src="/editorial_ui.js" defer></script>
+  <script src="/image_overlay_ui.js" defer></script>
+  <script src="/scene_template_ui.js" defer></script>
+  <script src="/visual_observation_ui.js" defer></script>
+</head>
+<body>
+  <div class="app-shell" id="app">
+    <header class="topbar">
+      <div class="identity">
+        <div class="brand-lockup" aria-label="Pausio">
+          <span class="brand-icon" aria-hidden="true"><span></span><span></span><i></i></span>
+          <span class="brand-word">pausio<span class="brand-dot">.</span></span>
+        </div>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="location">Studio <span class="location-sub">/ Workspace</span></span>
+      </div>
+      <div class="desktop-commands" role="group" aria-label="Azioni rapide editor">
+        <button type="button" id="desktop-undo-action" class="desktop-icon-button" aria-label="Annulla" title="Annulla (⌘Z)" disabled>↶</button>
+        <button type="button" id="desktop-redo-action" class="desktop-icon-button" aria-label="Ripeti" title="Ripeti (⌘⇧Z)" disabled>↷</button>
+        <button type="button" id="desktop-approve-action" class="button button-outline" disabled>✓ Conferma montaggio</button>
+        <button type="button" id="desktop-export-action" class="button button-primary" disabled>Esporta MP4</button>
+      </div>
+      <div class="topbar-right">
+        <span class="private-indicator"><span class="private-dot" aria-hidden="true"></span> Locale sul tuo Mac</span>
+        <span class="topbar-divider" aria-hidden="true"></span>
+        <span class="version-chip">EARLY ACCESS · V0.1</span>
+      </div>
+    </header>
+
+    <div class="workbench">
+      <nav class="studio-navigation" aria-label="Modalità dell'editor">
+        <button type="button" class="studio-nav-item active" data-workspace-nav="media" aria-current="page"><span aria-hidden="true">▣</span>Media</button>
+        <button type="button" class="studio-nav-item" data-workspace-nav="cuts"><span aria-hidden="true">✂</span>Tagli AI</button>
+        <button type="button" class="studio-nav-item" data-workspace-nav="transcript"><span aria-hidden="true">≡</span>Trascrizione</button>
+        <button type="button" class="studio-nav-item" data-workspace-nav="captions"><span aria-hidden="true">▤</span>Sottotitoli</button>
+        <button type="button" class="studio-nav-item" data-workspace-nav="visual"><span aria-hidden="true">◇</span>Video FX</button>
+        <button type="button" class="studio-nav-item" data-workspace-nav="broll"><span aria-hidden="true">▧</span>B-roll</button>
+        <button type="button" class="studio-nav-item" data-workspace-nav="audio"><span aria-hidden="true">♫</span>Audio</button>
+        <button type="button" class="studio-nav-item studio-nav-settings" data-workspace-nav="settings"><span aria-hidden="true">⚙</span>Impostazioni</button>
+      </nav>
+      <aside class="rail" aria-labelledby="workflow-title">
+        <section class="workspace-context" aria-live="polite">
+          <p class="eyebrow">STRUMENTI</p>
+          <h2 id="workspace-context-title">Media del progetto</h2>
+          <p id="workspace-context-description">Importa un video, poi seleziona una modalità dalla barra laterale.</p>
+        </section>
+        <section class="workspace-library workspace-audio-library" id="workspace-audio-library" aria-labelledby="workspace-audio-heading" hidden>
+          <div class="workspace-library-head">
+            <h3 id="workspace-audio-heading">Effetti importati</h3>
+            <button type="button" class="button button-outline workspace-add" id="workspace-audio-import" disabled>+ Importa</button>
+          </div>
+          <p class="workspace-library-hint">Seleziona un riser per modificarlo nell'inspector.</p>
+          <div class="workspace-library-items" id="workspace-audio-items"></div>
+        </section>
+        <section class="workspace-library workspace-caption-library" id="workspace-caption-library" aria-labelledby="workspace-caption-heading" hidden>
+          <div class="workspace-library-head">
+            <h3 id="workspace-caption-heading">Frasi del video</h3>
+          </div>
+          <label class="workspace-library-search-label" for="workspace-caption-search">Cerca nei sottotitoli</label>
+          <input type="search" id="workspace-caption-search" placeholder="Cerca una frase..." autocomplete="off">
+          <p class="workspace-library-hint" id="workspace-caption-count"></p>
+          <div class="workspace-library-items" id="workspace-caption-items"></div>
+          <button type="button" class="text-button" id="workspace-caption-transcribe">Apri trascrizione</button>
+        </section>
+        <section class="rail-intro">
+          <p class="eyebrow">WORKFLOW</p>
+          <h1 id="workflow-title">Il tuo video,<br><em>il tuo ritmo.</em></h1>
+          <p class="muted">Togli il superfluo. Lascia respirare le idee.</p>
+        </section>
+
+        <ol class="steps" aria-label="Fasi di lavorazione">
+          <li class="step active" data-step="import">
+            <span class="step-num">01</span>
+            <span><strong>Importa</strong><small>Il girato originale</small></span>
+            <span class="step-check" aria-hidden="true">✓</span>
+          </li>
+          <li class="step" data-step="analyze">
+            <span class="step-num">02</span>
+            <span><strong>Analizza</strong><small>Trova pause lunghe</small></span>
+            <span class="step-check" aria-hidden="true">✓</span>
+          </li>
+          <li class="step" data-step="review">
+            <span class="step-num">03</span>
+            <span><strong>Rivedi</strong><small>Decidi cosa resta</small></span>
+            <span class="step-check" aria-hidden="true">✓</span>
+          </li>
+          <li class="step" data-step="export">
+            <span class="step-num">04</span>
+            <span><strong>Esporta</strong><small>Il video finale</small></span>
+            <span class="step-check" aria-hidden="true">✓</span>
+          </li>
+        </ol>
+
+        <div class="rail-section project-card">
+          <div class="section-heading"><span>PROGETTO</span><span class="tiny-badge" id="project-status">IN ATTESA</span></div>
+          <p class="project-name" id="project-title">Nessun video caricato</p>
+          <p class="project-meta" id="project-meta">Scegli un file per iniziare.</p>
+          <button class="button button-outline button-full" id="import-action" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <span id="import-label">Importa video</span>
+          </button>
+          <a class="button button-outline button-full mobile-capture-link" href="/capture" target="_blank" rel="noopener" title="Apri la pagina per registrare con il gobbo, senza caricare file sul server">Registra con gobbo ↗</a>
+          <a class="button button-outline button-full mobile-capture-link" href="/library">Sessioni multi-take →</a>
+          <p class="project-revision">Da smartphone usa la versione HTTPS del gobbo, scarica il take e importalo qui.</p>
+          <p class="project-revision" id="project-revision">Progetto non ancora inizializzato</p>
+          <p class="autosave-indicator" id="autosave-indicator" role="status">
+            Sessione locale non ancora avviata
+          </p>
+          <div class="history-actions" role="group" aria-label="Cronologia del montaggio">
+            <button class="button button-outline" id="undo-action" type="button"
+              title="Annulla ultima operazione (Cmd/Ctrl+Z)" disabled>↶ Annulla</button>
+            <button class="button button-outline" id="redo-action" type="button"
+              title="Ripeti operazione annullata (Cmd/Ctrl+Shift+Z)" disabled>↷ Ripeti</button>
+          </div>
+          <div class="project-io" aria-label="Importazione ed esportazione del progetto">
+            <button class="button button-outline" id="project-import" type="button" disabled
+              title="Carica un file .pausio.json e ricostruisci le modifiche sul video importato">
+              Importa progetto
+            </button>
+            <a class="button button-outline" id="project-export"
+               href="/api/project/export" download="pausio-project.pausio.json" hidden
+               title="Scarica le istruzioni di montaggio, senza il video originale">
+              Esporta progetto
+            </a>
+          </div>
+          <button type="button" class="clear-session-action" id="clear-session"
+            title="Elimina il video e gli autosalvataggi conservati sul Mac" disabled>
+            Elimina dati locali
+          </button>
+        </div>
+
+        <section class="rail-section cut-settings" aria-labelledby="cut-settings-title">
+          <div class="section-heading"><span id="cut-settings-title">IMPOSTAZIONI TAGLI</span><span class="small-muted">PRESET</span></div>
+          <label class="cut-preset-label" for="cut-preset">Stile di montaggio</label>
+          <select id="cut-preset" aria-describedby="cut-preset-help">
+            <option value="natural">Naturale · pause lunghe</option>
+            <option value="balanced">Bilanciato · social</option>
+            <option value="dynamic">Dinamico · ritmo rapido</option>
+            <option value="custom">Personalizzato</option>
+          </select>
+          <p class="cut-help" id="cut-preset-help">Preserva il ritmo del parlato e taglia solo le pause più lunghe.</p>
+          <details class="cut-advanced" id="cut-advanced">
+            <summary>Parametri avanzati</summary>
+            <div class="cut-fields">
+              <label>Soglia di silenzio <span class="cut-unit">dB</span>
+                <input type="number" data-cut-setting="noise_db" min="-55" max="-15" step="1" value="-35">
+                <small>Valori più alti rilevano più pause, anche con rumore di fondo.</small>
+              </label>
+              <label>Durata minima pausa <span class="cut-unit">ms</span>
+                <input type="number" data-cut-setting="min_silence_ms" min="200" max="2000" step="10" value="900">
+              </label>
+              <label>Durata minima taglio <span class="cut-unit">ms</span>
+                <input type="number" data-cut-setting="min_removed_ms" min="50" max="1000" step="10" value="500">
+              </label>
+              <label>Margine dopo il parlato <span class="cut-unit">ms</span>
+                <input type="number" data-cut-setting="speech_padding_before_ms" min="0" max="600" step="5" value="200">
+              </label>
+              <label>Margine prima del parlato <span class="cut-unit">ms</span>
+                <input type="number" data-cut-setting="speech_padding_after_ms" min="0" max="600" step="5" value="250">
+              </label>
+              <label>Clip minima mantenuta <span class="cut-unit">ms</span>
+                <input type="number" data-cut-setting="min_keep_ms" min="50" max="1000" step="10" value="350">
+              </label>
+            </div>
+          </details>
+          <p class="cut-result" id="cut-result" role="status" aria-live="polite">
+            Scegli un preset, poi avvia l'analisi.
+          </p>
+        </section>
+
+        <div class="rail-section tools">
+          <div class="section-heading"><span>STRUMENTI</span><span class="small-muted">01 / 02</span></div>
+          <button class="tool-action" id="analyze-action" type="button" disabled>
+            <span class="tool-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 13 4 0 3-8 4 14 3-6h4"/></svg>
+            </span>
+            <span class="tool-copy"><strong>Analizza le pause</strong><small>Preset AI Natural</small></span>
+            <span class="action-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="tool-action" id="transcribe-action" type="button" disabled>
+            <span class="tool-icon muted-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
+            </span>
+            <span class="tool-copy"><strong>Trascrivi il parlato</strong><small>MLX Whisper · sul tuo Mac</small></span>
+            <span class="action-arrow" aria-hidden="true">↗</span>
+          </button>
+        </div>
+
+        <section class="rail-section asr-settings" aria-labelledby="asr-settings-title">
+          <div class="section-heading"><span id="asr-settings-title">TRASCRIZIONE LOCALE</span></div>
+          <label for="asr-model">Modello</label>
+          <select id="asr-model">
+            <option value="mlx-community/whisper-large-v3-turbo">Whisper Large v3 Turbo · qualità</option>
+            <option value="mlx-community/whisper-turbo">Whisper Turbo · alternativo</option>
+          </select>
+          <label for="asr-language">Lingua</label>
+          <select id="asr-language">
+            <option value="it">Italiano</option>
+            <option value="auto">Rilevamento automatico</option>
+            <option value="en">Inglese</option>
+            <option value="es">Spagnolo</option>
+            <option value="fr">Francese</option>
+            <option value="de">Tedesco</option>
+          </select>
+          <label class="asr-download-optin" for="asr-download">
+            <input id="asr-download" type="checkbox">
+            <span>Scarica il modello se assente <small>Solo su tua conferma. I pesi restano sul Mac; l'audio non viene caricato.</small></span>
+          </label>
+        </section>
+        <div class="rail-footer">
+          <span class="micro-icon" aria-hidden="true">✧</span>
+          <p><strong>Nessuna magia nascosta.</strong> Ogni taglio è modificabile prima dell'export.</p>
+        </div>
+      </aside>
+
+      <main class="stage" aria-label="Area video e anteprima">
+        <div class="stage-head">
+          <div><p class="eyebrow">PREVIEW / 01</p><h2 id="stage-title">Il tuo spazio creativo</h2></div>
+          <div class="head-status"><span class="state-orb" id="stage-orb" aria-hidden="true"></span><span id="stage-status">Pronto a iniziare</span></div>
+        </div>
+        <div class="video-stage" id="drop-target">
+          <div class="stage-grid" aria-hidden="true"></div>
+          <div class="empty-state" id="empty-state">
+            <div class="empty-illustration" aria-hidden="true">
+              <div class="floating-frame">
+                <span class="frame-line wide"></span>
+                <span class="frame-line mid"></span>
+                <span class="play-pip">▶</span>
+                <span class="frame-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+              </div>
+              <span class="float-glow"></span>
+            </div>
+            <p class="eyebrow accent">PARTI DAL TUO VIDEO</p>
+            <h3>Le pause giuste<br><em>fanno la differenza.</em></h3>
+            <p>Importa una ripresa per iniziare a creare<br class="desktop-break"> un montaggio che suona come te.</p>
+            <button type="button" class="button button-primary" id="empty-import">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+              Scegli un video
+            </button>
+            <span class="file-hint">MP4 · MOV · WEBM · MKV · fino a 2 GB</span>
+          </div>
+          <div class="video-workspace" id="video-workspace" hidden>
+            <div class="aspect-canvas">
+              <video id="preview-video" preload="metadata" playsinline aria-label="Anteprima del video"></video>
+              <div id="caption-overlay" class="caption-overlay" aria-hidden="true" hidden></div>
+              <div class="social-safe-guide" aria-hidden="true"><span>Guida indicativa · evita le aree coperte dai social</span></div>
+              <div class="canvas-corner corner-tl" aria-hidden="true"></div>
+              <div class="canvas-corner corner-tr" aria-hidden="true"></div>
+              <div class="canvas-corner corner-bl" aria-hidden="true"></div>
+              <div class="canvas-corner corner-br" aria-hidden="true"></div>
+              <span class="canvas-badge" id="canvas-badge">ORIGINALE</span>
+              <button class="video-center-play" id="video-center-play" type="button" aria-label="Riproduci video">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="drag-overlay" id="drag-overlay" hidden aria-hidden="true"><span>Rilascia il video per importarlo</span></div>
+        </div>
+        <div class="playback-toolbar">
+          <div class="mode-switch" role="group" aria-label="Modalità di anteprima">
+            <button class="mode active" type="button" data-mode="original" aria-pressed="true">Originale</button>
+            <button class="mode" type="button" data-mode="edited" aria-pressed="false" disabled>Simulazione</button>
+            <button class="mode" type="button" data-mode="rendered" aria-pressed="false" disabled>Preview FFmpeg</button>
+          </div>
+          <div class="player-controls">
+            <button class="icon-button" id="back-five" title="Indietro 5 secondi" aria-label="Indietro 5 secondi" type="button" disabled>↶<sup>5</sup></button>
+            <button class="icon-button play-control" id="play-pause" title="Riproduci o metti in pausa" aria-label="Riproduci" type="button" disabled>▶</button>
+            <button class="icon-button" id="forward-five" title="Avanti 5 secondi" aria-label="Avanti 5 secondi" type="button" disabled>↷<sup>5</sup></button>
+          </div>
+          <div class="time-readout"><span id="current-time">00:00</span><span class="time-divider">/</span><span id="total-time">00:00</span></div>
+        </div>
+        <p class="preview-state-note" id="preview-state-note" role="status" aria-live="polite" hidden></p>
+        <dialog id="quick-preview-dialog" class="quick-preview-dialog" aria-labelledby="quick-preview-title">
+          <div class="quick-preview-header">
+            <h2 id="quick-preview-title">Anteprima rapida · 5 secondi</h2>
+            <button type="button" id="quick-preview-close" class="button button-outline">Chiudi</button>
+          </div>
+          <p id="quick-preview-description">Intervallo montato: rendering FFmpeg degli effetti, senza modificare il progetto.</p>
+          <video id="quick-preview-video" controls playsinline preload="metadata" aria-label="Riproduzione della preview rapida"></video>
+        </dialog>
+      </main>
+
+      <aside class="inspector" aria-label="Revisione delle decisioni">
+        <div class="inspector-head">
+          <div><p class="eyebrow">REVISIONE / 02</p><h2>Ogni scelta, tua.</h2></div>
+          <span class="inspector-counter" id="segment-count">—</span>
+        </div>
+        <section class="selection-inspector" id="selection-inspector" aria-label="Elemento selezionato" hidden>
+          <div class="selection-inspector-top">
+            <span class="selection-eyebrow">SELEZIONE TIMELINE</span>
+            <button type="button" class="selection-clear" id="selection-clear" aria-label="Deseleziona elemento">✕</button>
+          </div>
+          <strong id="selection-title"></strong>
+          <p id="selection-description"></p>
+          <button class="selection-goto button button-outline" type="button" id="selection-goto">Mostra proprietà</button>
+        </section>
+        <div class="inspector-tabs" role="tablist" aria-label="Pannelli di revisione">
+          <button type="button" class="inspector-tab active" id="cuts-tab" role="tab" aria-selected="true" aria-controls="cuts-panel">Tagli</button>
+          <button type="button" class="inspector-tab" id="transcript-tab" role="tab" aria-selected="false" aria-controls="transcript-panel">Trascrizione</button>
+        </div>
+        <div class="inspector-body" id="cuts-panel" role="tabpanel" aria-labelledby="cuts-tab">
+          <div class="inspector-empty" id="inspector-empty">
+            <div class="empty-minimal-icon" aria-hidden="true">≋</div>
+            <h3>La timeline ti aspetta.</h3>
+            <p>Importa un video e analizza le pause. Qui potrai rivedere ogni intervallo mantenuto.</p>
+          </div>
+          <div id="cuts-content" hidden>
+            <div class="summary-strip">
+              <div><span class="summary-label">TEMPO SALVATO</span><strong id="saved-time">—</strong></div>
+              <div><span class="summary-label">DA MANTENERE</span><strong id="keep-time">—</strong></div>
+            </div>
+            <p class="inspector-intro">Modifica gli intervalli da <strong>mantenere</strong>. Quelli esclusi non finiranno nel video finale.</p>
+            <div class="segment-list" id="segment-list" aria-label="Intervalli da mantenere"></div>
+            <button class="button button-ghost button-full" id="add-segment" type="button">+ Aggiungi intervallo</button>
+            <div class="inspector-actions">
+              <button type="button" class="text-button" id="restore-suggested">Ripristina suggerimenti</button>
+              <button type="button" class="text-button" id="restore-all">Mantieni tutto</button>
+            </div>
+            <section class="visual-fx-panel" id="visual-observation-panel" aria-labelledby="visual-observation-heading">
+              <header class="visual-fx-heading">
+                <h3 id="visual-observation-heading">Fotogrammi per ChatGPT · consenso</h3>
+                <p>Solo se lo autorizzi, ChatGPT può vedere fino a 4 singoli frame originali o montati per chiamata. Non viene inviato automaticamente il video né l'audio. I frame possono contenere informazioni private.</p>
+              </header>
+              <div class="visual-fx-controls">
+                <label for="visual-sharing-enabled">
+                  <input type="checkbox" id="visual-sharing-enabled" disabled>
+                  Condividi fotogrammi con ChatGPT (questa sessione)
+                </label>
+                <p id="visual-sharing-status" class="visual-fx-status" role="status" aria-live="polite">Condivisione disattivata.</p>
+                <label for="audio-sharing-enabled">
+                  <input type="checkbox" id="audio-sharing-enabled" disabled>
+                  Condividi brevi audio con ChatGPT (questa sessione)
+                </label>
+                <p>Solo se autorizzi separatamente, ChatGPT può ascoltare estratti WAV fino a 6 secondi, massimo 4 al minuto. La voce può contenere informazioni personali.</p>
+                <p id="audio-sharing-status" class="visual-fx-status" role="status" aria-live="polite">Condivisione audio disattivata.</p>
+              </div>
+            </section>
+            <section class="visual-fx-panel" id="editorial-plan-panel" aria-labelledby="editorial-plan-heading">
+              <header class="visual-fx-heading">
+                <h3 id="editorial-plan-heading">Regia assistita · proposte da verificare</h3>
+                <p>Numeri, file e passaggi pratici vengono riconosciuti dai sottotitoli già revisionati. Gli zoom usano solo segnali tecnici esistenti. Nessuna modifica è applicata senza consenso.</p>
+              </header>
+              <div class="visual-fx-controls">
+                <label for="editorial-preset">Profilo editoriale
+                  <select id="editorial-preset">
+                    <option value="clean_tech">Clean Tech · essenziale</option>
+                    <option value="educational">Educational · spiegazioni</option>
+                    <option value="dynamic_social">Dynamic Social · ritmo maggiore</option>
+                  </select>
+                </label>
+                <button type="button" class="button button-outline button-full" id="editorial-suggest" disabled>✦ Proponi regia</button>
+                <p class="visual-fx-status" id="editorial-status" role="status" aria-live="polite">Prima analizza il video, poi crea o rivedi i sottotitoli.</p>
+                <div id="editorial-proposals" class="visual-fx-proposals" aria-label="Proposte editoriali da accettare o ignorare"></div>
+              </div>
+            </section>
+            <section class="visual-fx-panel" id="visual-fx-panel" aria-labelledby="visual-fx-heading">
+              <header class="visual-fx-heading">
+                <h3 id="visual-fx-heading">Video FX <span class="fx-pill">NUOVO</span></h3>
+                <p>Punch-in e zoom progressivi, con timestamp precisi. I suggerimenti non modificano nulla finché non li approvi.</p>
+              </header>
+              <div class="visual-fx-controls">
+                <label for="visual-fx-preset">Stile dei suggerimenti
+                  <select id="visual-fx-preset">
+                    <option value="naturale">Naturale · pochi movimenti</option>
+                    <option value="educativo">Educativo · enfasi selettiva</option>
+                    <option value="dinamico">Dinamico · più ritmo</option>
+                    <option value="personalizzato">Personalizzato · base Educativo</option>
+                  </select>
+                </label>
+                <fieldset id="visual-fx-custom" class="visual-fx-custom" hidden>
+                  <legend>Profilo personalizzato · suggerimenti</legend>
+                  <div class="visual-fx-edit-grid">
+                    <label>Effetti al minuto <input id="visual-fx-max-per-min" type="number" min="1" max="10" step="1" value="6"></label>
+                    <label>Pausa tra effetti (ms) <input id="visual-fx-gap" type="number" min="2500" max="12000" step="100" value="4500"></label>
+                    <label>Punch zoom (%) <input id="visual-fx-punch" type="number" min="105" max="125" step="1" value="118"></label>
+                    <label>Zoom progressivo (%) <input id="visual-fx-push" type="number" min="105" max="120" step="1" value="113"></label>
+                    <label>Durata zoom (ms) <input id="visual-fx-push-ms" type="number" min="1200" max="4000" step="100" value="2200"></label>
+                  </div>
+                  <label class="visual-fx-signal-toggle"><input type="checkbox" id="visual-fx-audio-energy"> Considera aumenti misurati di energia della voce (waveform)</label>
+                  <p class="visual-fx-status">Solo segnali tecnici: nessuna inferenza sul significato del parlato. Le modifiche restano proposte da approvare.</p>
+                </fieldset>
+                <button type="button" class="button button-outline button-full" id="visual-fx-suggest">✦ Suggerisci effetti</button>
+                <p id="visual-fx-suggest-status" class="visual-fx-status" role="status" aria-live="polite"></p>
+                <div id="visual-fx-proposals" class="visual-fx-proposals" aria-label="Proposte FX da approvare"></div>
+                <div class="visual-fx-manual">
+                  <strong>Aggiungi al playhead</strong>
+                  <label for="visual-fx-kind">Effetto
+                    <select id="visual-fx-kind">
+                      <option value="punch">Punch-in</option>
+                      <option value="slow_push">Zoom progressivo</option>
+                      <option value="ease_push">Zoom morbido (ease)</option>
+                      <option value="ratchet">Ratchet · 3 scatti</option>
+                      <option value="pulse">Pulse · zoom e rientro</option>
+                      <option value="sweep">Sweep · pan morbido</option>
+                    </select>
+                  </label>
+                  <label for="visual-fx-scale">Zoom finale <output id="visual-fx-scale-output">1,16×</output>
+                    <input type="range" id="visual-fx-scale" min="105" max="130" value="116" step="1">
+                  </label>
+                  <button type="button" class="button button-outline button-full" id="visual-fx-add">+ Aggiungi effetto</button>
+                </div>
+                <div id="visual-fx-list" class="visual-fx-list" aria-label="Effetti visivi applicati"></div>
+                <button type="button" class="button button-ghost button-full" id="visual-fx-preview">Genera preview con effetti</button>
+              </div>
+            </section>
+            <section id="visual-transition-panel" class="visual-fx-panel" aria-labelledby="transition-heading">
+              <header class="visual-fx-heading">
+                <h3 id="transition-heading">Transizioni tra tagli</h3>
+                <p>Dip to black: sfumatura visiva senza sovrapporre fotogrammi né alterare l'audio originale. I tagli normali restano invariati.</p>
+              </header>
+              <div class="visual-fx-controls">
+                <label for="transition-boundary">Taglio tra due intervalli
+                  <select id="transition-boundary"></select>
+                </label>
+                <label for="transition-duration">Durata totale (ms)
+                  <select id="transition-duration">
+                    <option value="200">200 · molto rapida</option>
+                    <option value="300" selected>300 · breve</option>
+                    <option value="400">400 · delicata</option>
+                    <option value="600">600 · lenta</option>
+                  </select>
+                </label>
+                <button type="button" class="button button-outline button-full" id="transition-add">+ Aggiungi dip</button>
+                <p id="transition-status" class="visual-fx-status" role="status" aria-live="polite"></p>
+                <div id="transition-list" class="visual-fx-list" aria-label="Transizioni applicate"></div>
+              </div>
+            </section>
+            <section class="visual-fx-panel" id="graphic-overlay-panel" aria-labelledby="graphic-overlay-heading">
+              <header class="visual-fx-heading">
+                <h3 id="graphic-overlay-heading">Schede grafiche animate</h3>
+                <p>Titoli, dati, suggerimenti e righe di codice. Ogni scheda è un'istruzione esportabile; la preview FFmpeg mostra l'animazione effettiva.</p>
+              </header>
+              <div class="visual-fx-controls">
+                <label>Testo della scheda <input id="graphic-text" maxlength="100" placeholder="Es. 1.379 segreti esposti" aria-label="Testo scheda grafica"></label>
+                <label>Stile
+                  <select id="graphic-kind">
+                    <option value="headline">Titolo</option>
+                    <option value="stat">Dato / numero</option>
+                    <option value="code">Codice</option>
+                    <option value="tip">Suggerimento</option>
+                  </select>
+                </label>
+                <label>Animazione
+                  <select id="graphic-animation">
+                    <option value="pop">Pop morbido</option>
+                    <option value="slide">Slide dal basso</option>
+                    <option value="fade">Dissolvenza</option>
+                  </select>
+                </label>
+                <div class="visual-fx-edit-grid">
+                  <label>Durata (ms) <input type="number" id="graphic-duration" min="400" max="12000" step="100" value="2500"></label>
+                  <label>Orizzontale (%) <input type="number" id="graphic-x" min="15" max="85" step="1" value="50"></label>
+                  <label>Verticale (%) <input type="number" id="graphic-y" min="8" max="62" step="1" value="24"></label>
+                  <label>Dimensione <input type="number" id="graphic-size" min="36" max="104" step="2" value="64"></label>
+                  <label>Colore <input type="color" id="graphic-color" value="#ffc69f"></label>
+                </div>
+                <button type="button" class="button button-outline button-full" id="graphic-add" disabled>+ Aggiungi scheda al cursore</button>
+                <p id="graphic-status" class="visual-fx-status" role="status" aria-live="polite"></p>
+                <div id="graphic-list" class="visual-fx-list" aria-label="Schede grafiche applicate"></div>
+                <button type="button" class="button button-ghost button-full" id="graphic-preview" disabled>Genera preview grafica</button>
+              </div>
+            </section>
+            <section class="visual-fx-panel" id="scene-template-panel" aria-labelledby="scene-template-heading">
+              <header class="visual-fx-heading">
+                <h3 id="scene-template-heading">Composizione editoriale modulare</h3>
+                <p>Alterna volto a schermo intero, overlay flottanti e brevi inserti UI realistici. La dashboard split è facoltativa, non un layout fisso. Tutte le grafiche restano istruzioni modificabili.</p>
+              </header>
+              <div class="visual-fx-controls">
+                <label>Modello scena
+                  <select id="scene-template-kind" aria-label="Modello scena"></select>
+                </label>
+                <div id="scene-template-fields" class="scene-content-fields"></div>
+                <div class="visual-fx-edit-grid">
+                  <label>Durata (ms)
+                    <input id="scene-template-duration" type="number" min="2500" max="12000" step="100" value="5000">
+                  </label>
+                  <label>Colore
+                    <select id="scene-template-accent">
+                      <option value="mint">Verde acqua</option>
+                      <option value="orange">Arancione</option>
+                    </select>
+                  </label>
+                </div>
+                <button type="button" class="button button-primary button-full" id="scene-template-add" disabled>+ Inserisci scena al cursore</button>
+                <p id="scene-template-status" class="visual-fx-status" role="status" aria-live="polite"></p>
+                <div id="scene-sequence-map" class="scene-sequence-map"
+                     role="group" aria-label="Alternanza compositiva nella timeline, clicca per navigare"></div>
+                <div id="scene-template-list" class="visual-fx-list" aria-label="Scene grafiche del progetto"></div>
+              </div>
+            </section>
+            <section class="visual-fx-panel" id="image-overlay-panel" aria-labelledby="image-overlay-heading">
+              <header class="visual-fx-heading">
+                <h3 id="image-overlay-heading">Immagini sopra il video</h3>
+                <p>Aggiungi una schermata o una foto in un punto del video. La voce continua sotto. Per ora sono supportate immagini PNG, JPG e WebP, non clip video.</p>
+              </header>
+              <div class="visual-fx-controls">
+                <input id="pip-image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden aria-label="Immagine locale B-roll">
+                <button type="button" class="button button-primary button-full" id="pip-image-import" disabled>+ Aggiungi immagine al cursore</button>
+                <p id="pip-image-status" class="visual-fx-status" role="status" aria-live="polite"></p>
+                <p id="pip-image-playhead-note" class="pip-playhead-note" role="status" aria-live="off"></p>
+                <div id="pip-image-list" class="visual-fx-list" aria-label="Immagini B-roll del progetto"></div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="inspector-body" id="transcript-panel" role="tabpanel" aria-labelledby="transcript-tab" hidden>
+          <div class="inspector-empty" id="transcript-empty">
+            <div class="empty-minimal-icon" aria-hidden="true">“ ”</div>
+            <h3>La voce, in parole.</h3>
+            <p>Usa «Trascrivi il parlato» per generare il testo direttamente in Pausio con MLX Whisper. Non serve aprire ClosedRoom.</p>
+          </div>
+          <div id="transcript-content" hidden>
+            <div class="transcript-source"><span class="private-dot" aria-hidden="true"></span> Pausio ASR · locale <span id="transcript-model" class="truncate"></span></div>
+            <p class="transcript-note" id="transcript-note"></p>
+            <section class="caption-tools" aria-labelledby="caption-tools-title">
+              <div class="section-heading"><span id="caption-tools-title">SOTTOTITOLI NEL VIDEO</span></div>
+              <p class="caption-help">Genera frasi brevi, correggi il testo e controlla l'anteprima prima di esportare.</p>
+              <label for="caption-style">Stile dei sottotitoli</label>
+              <select id="caption-style">
+                <option value="social">Social · grande e leggibile</option>
+                <option value="minimal">Minimal · discreto</option>
+                <option value="boxed">Riquadro · contrasto elevato</option>
+                <option value="kinetic">Kinetic · pop morbido delle frasi</option>
+                <option value="word_focus">Focus parola · soltanto timestamp ASR reali</option>
+                <option value="custom">Personalizzato</option>
+              </select>
+              <details class="caption-appearance" id="caption-appearance">
+                <summary>Posizione e aspetto <span aria-hidden="true">↗</span></summary>
+                <p class="caption-hint">Sposta tutti i sottotitoli insieme, con la stessa posizione nel video esportato.</p>
+                <div class="caption-config-grid">
+                  <label for="caption-font-family">Font dei sottotitoli
+                    <select id="caption-font-family" data-caption-setting="font_family" aria-label="Font dei sottotitoli">
+                      <option value="Arial">Arial</option>
+                    </select>
+                  </label>
+                  <p class="caption-font-hint">Font del sistema: per verificare la resa esatta nell'MP4 usa «Genera preview». Se il font non è installato, FFmpeg può sostituirlo.</p>
+                  <label>Orizzontale <output id="caption-x-output">50%</output>
+                    <input type="range" data-caption-setting="x_pct" min="15" max="85" step="1" value="50">
+                  </label>
+                  <label>Verticale <output id="caption-y-output">80%</output>
+                    <input type="range" data-caption-setting="y_pct" min="15" max="85" step="1" value="80">
+                  </label>
+                  <label>Dimensione testo <output id="caption-font-output">64</output>
+                    <input type="range" data-caption-setting="font_size" min="32" max="100" step="2" value="64">
+                  </label>
+                  <label>Spessore contorno <output id="caption-outline-output">4</output>
+                    <input type="range" data-caption-setting="outline_size" min="0" max="10" step="1" value="4">
+                  </label>
+                  <div class="caption-color-pair">
+                    <label>Testo <input type="color" data-caption-setting="text_color" value="#FFFFFF"></label>
+                    <label>Contorno <input type="color" data-caption-setting="outline_color" value="#000000"></label>
+                  </div>
+                  <label class="caption-checkbox"><input type="checkbox" data-caption-setting="background"> Sfondo pieno</label>
+                  <label>Colore sfondo <input type="color" data-caption-setting="background_color" value="#000000"></label>
+                </div>
+                <button type="button" id="caption-drag-toggle" class="button button-outline button-full" aria-pressed="false">
+                  Sposta sull'anteprima
+                </button>
+                <p class="caption-hint">Quando attivo, trascina il testo sul video oppure usa le frecce della tastiera (⇧ per passi da 5%).</p>
+              </details>
+              <button type="button" class="button button-primary button-full" id="caption-generate">+ Aggiungi sottotitoli</button>
+              <div id="caption-active" hidden>
+                <div class="caption-summary"><span id="caption-count"></span><button type="button" class="text-button" id="caption-clear">Rimuovi</button></div>
+                <div id="caption-edit-list" class="caption-edit-list" aria-label="Correzione sottotitoli"></div>
+                <p class="caption-hint">Correggi una frase e premi Salva. Ogni modifica viene salvata nel progetto e richiede nuova conferma del montaggio.</p>
+              </div>
+            </section>
+            <div class="transcript-review" id="transcript-review" hidden>
+              <label for="transcript-search">Cerca nella trascrizione</label>
+              <input id="transcript-search" type="search" autocomplete="off"
+                placeholder="Cerca una parola o una frase...">
+              <div class="transcript-review-actions">
+                <span id="transcript-match-count" role="status">Nessuna frase</span>
+                <button id="transcript-previous" type="button" aria-label="Frase precedente" disabled>↑</button>
+                <button id="transcript-next" type="button" aria-label="Frase successiva" disabled>↓</button>
+              </div>
+            </div>
+            <div class="transcript-list" id="transcript-list" aria-label="Frasi trascritte"></div>
+          </div>
+        </div>
+    <section class="fx-panel" id="fx-panel" aria-labelledby="fx-title" hidden>
+      <div class="fx-header">
+        <div>
+          <h2 id="fx-title">Effetti audio <span class="fx-pill">OPZIONALE</span></h2>
+          <p>Importa un riser, un whoosh o un altro suono. Il file rimane sul tuo Mac.</p>
+        </div>
+        <div class="fx-header-actions">
+          <button class="button button-outline fx-monitor-toggle" id="fx-monitor-toggle" type="button"
+                  aria-pressed="true" title="Attiva o disattiva l'ascolto live degli effetti durante Play" hidden>♫ FX attivi</button>
+          <button class="button button-outline" id="fx-import" type="button">+ Importa audio</button>
+        </div>
+      </div>
+      <p class="fx-hint" id="fx-monitor-status" role="status" aria-live="polite" hidden></p>
+      <p class="fx-hint" id="fx-hint">Nessun effetto. Seleziona un punto nel video e importa un file MP3, WAV, M4A, AAC, FLAC o OGG.</p>
+      <div class="fx-list" id="fx-list"></div>
+    </section>
+
+        <div class="inspector-bottom">
+          <button class="button button-primary button-full" id="approve-action" type="button" disabled>✓ Conferma montaggio</button>
+          <p class="inspector-footnote"><span class="footnote-icon">i</span> I tagli rilevano pause nell'audio, non errori nel parlato. Controlla sempre prima di esportare.</p>
+        </div>
+      </aside>
+    </div>
+
+    <div class="editor-dock" id="editor-dock">
+      <div class="dock-resizer" id="dock-resizer" role="separator" tabindex="0"
+           aria-orientation="horizontal" aria-label="Ridimensiona la timeline"
+           aria-valuemin="210" aria-valuemax="440" aria-valuenow="285"
+           title="Trascina per cambiare l'altezza della timeline; frecce su e giù da tastiera"></div>
+    <section class="timeline-panel" aria-labelledby="timeline-title">
+      <div class="timeline-top">
+        <div class="timeline-heading"><span class="timeline-glyph" aria-hidden="true">≋</span><h2 id="timeline-title">Timeline</h2><span class="timeline-subtitle" id="timeline-subtitle">Nessun video importato</span>
+        <span class="waveform-state" id="waveform-state" role="status"></span></div>
+        <div class="timeline-actions">
+          <span class="legend-item"><span class="legend-dot keep"></span>Mantieni</span>
+          <span class="legend-item"><span class="legend-dot cut"></span>Escluso</span>
+          <button class="timeline-tool-button" id="timeline-zoom-out" type="button"
+            aria-label="Riduci zoom timeline" title="Riduci zoom timeline">−</button>
+          <label class="timeline-zoom-label" for="timeline-zoom">
+            Zoom
+            <select id="timeline-zoom" aria-label="Ingrandimento timeline">
+              <option value="1">1×</option>
+              <option value="2">2×</option>
+              <option value="4">4×</option>
+              <option value="8">8×</option>
+            </select>
+          </label>
+          <button class="timeline-tool-button" id="timeline-zoom-in" type="button"
+            aria-label="Aumenta zoom timeline" title="Aumenta zoom timeline">+</button>
+          <label class="timeline-snap-toggle" title="Aggancia i confini dei sottotitoli a tagli e frasi vicine">
+            <input type="checkbox" id="timeline-snap" checked> Snap
+          </label>
+          <button class="timeline-locate-button" id="timeline-center-playhead" type="button" disabled
+            title="Porta il cursore di riproduzione al centro della timeline">
+            <span aria-hidden="true">⌖</span> Cursore
+          </button>
+          <output class="timeline-source-clock" id="timeline-source-clock" aria-label="Tempo sorgente">
+            Sorgente —</output>
+          <button class="button button-outline timeline-preview-action" id="preview-action" type="button" disabled
+            title="Renderizza la timeline attuale con FFmpeg in bassa risoluzione, senza confermare il montaggio">
+            Genera preview
+          </button>
+          <button class="button button-outline timeline-preview-action" id="quick-preview-action" type="button" disabled
+            title="Renderizza cinque secondi dal cursore; se disponibile, riutilizza la preview FFmpeg aggiornata">
+            Clip 5 s
+          </button>
+          <button class="button button-export" id="export-action" type="button" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg>
+            <span>Esporta MP4</span>
+          </button>
+          <a class="button button-primary download-action" id="download-action" href="/api/export" download="pausio-final.mp4" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/></svg> Scarica MP4
+          </a>
+        </div>
+      </div>
+      <div class="timeline-ruler" id="timeline-ruler" aria-hidden="true">
+        <div class="timeline-ruler-content" id="timeline-ruler-content"></div>
+      </div>
+      <div class="timeline-surface" id="timeline-surface">
+        <div class="timeline-placeholder" id="timeline-placeholder">
+          <span class="placeholder-wave" aria-hidden="true">▂▄▆▃▇▅▃▆▄▂▅▇▃▅▂▂▆▄▇</span>
+          <span>La tua storia comincia qui</span>
+        </div>
+        <div class="timeline-track" id="timeline-track" role="group" tabindex="0"
+          aria-label="Timeline originale: clicca per spostarti, usa le maniglie sui segmenti per regolare i tagli" hidden>
+          <canvas class="waveform-canvas" id="waveform-canvas" aria-hidden="true"></canvas>
+          <div class="timeline-regions" id="timeline-regions"></div>
+          <div class="timeline-fx-track" id="timeline-fx-track" role="group"
+               aria-label="Effetti audio allineati alla traccia originale">
+            <div class="fx-lane" id="fx-lane"></div>
+            <span class="fx-track-empty" id="fx-track-empty" aria-hidden="true">FX · Importa un riser per aggiungerlo qui</span>
+          </div>
+          <div class="timeline-caption-track" id="timeline-caption-track" role="group"
+               aria-label="Sottotitoli sincronizzati con la timeline originale" hidden>
+            <div class="caption-cue-lane" id="caption-cue-lane"></div>
+          </div>
+          <div class="timeline-visual-fx-track" id="timeline-visual-fx-track" role="group"
+               aria-label="Zoom visivi ancorati alla sorgente" hidden>
+            <div id="visual-fx-lane" class="visual-fx-lane"></div>
+            <span id="visual-fx-lane-empty" class="visual-fx-lane-empty">VIDEO FX · Usa “Aggiungi effetto” o “Suggerisci effetti”</span>
+          </div>
+          <div class="timeline-broll-track" id="timeline-broll-track" role="group"
+               aria-label="B-roll proiettato sulla timeline originale" hidden>
+            <div id="broll-lane" class="broll-lane"></div>
+            <span id="broll-lane-empty" class="broll-lane-empty">B-ROLL · Aggiungi un'immagine dal pannello B-roll</span>
+          </div>
+          <div class="playhead" id="playhead"><span></span></div>
+        </div>
+      </div>
+      <div class="timeline-bottom">
+        <span id="timeline-caption">Originale protetto. Nessuna modifica viene applicata senza la tua scelta.</span>
+        <span class="keyboard-hint">Maniglie ← → <span>±0,1 sec</span> &nbsp; · &nbsp; SPAZIO <span>Riproduci</span></span>
+      </div>
+    </section>
+
+    <section class="audio-mixer" id="audio-mixer" aria-labelledby="mixer-title" hidden>
+      <div class="audio-mixer-head">
+        <h2 id="mixer-title">Mixer audio</h2>
+        <p>Regola i livelli mentre ascolti. Le modifiche vengono salvate nel progetto.</p>
+      </div>
+      <div class="audio-mixer-tracks">
+        <div class="mixer-track mixer-track-voice">
+          <div class="mixer-track-title"><span class="mixer-track-dot" aria-hidden="true"></span>
+            <strong>Voce originale</strong><span>Traccia principale</span></div>
+          <div class="mixer-level">
+            <input type="range" id="voice-gain" min="-36" max="12" step="1" value="0"
+                   aria-label="Volume della voce originale" aria-valuetext="100%">
+            <output id="voice-gain-label" for="voice-gain">100% · 0 dB</output>
+          </div>
+          <div class="mixer-actions">
+            <button id="voice-mute" class="mixer-mute" type="button" aria-pressed="false">Silenzia</button>
+            <button id="voice-reset" class="mixer-reset" type="button" title="Ripristina volume voce a 100%" aria-label="Ripristina volume voce">↺</button>
+          </div>
+        </div>
+        <div class="mixer-track mixer-track-fx">
+          <div class="mixer-track-title"><span class="mixer-track-dot" aria-hidden="true"></span>
+            <strong>Effetti FX</strong><span>Tutti i riser importati</span></div>
+          <div class="mixer-level">
+            <input type="range" id="fx-gain" min="-36" max="12" step="1" value="0"
+                   aria-label="Volume generale degli effetti FX" aria-valuetext="100%">
+            <output id="fx-gain-label" for="fx-gain">100% · 0 dB</output>
+          </div>
+          <div class="mixer-actions">
+            <button id="fx-mute" class="mixer-mute" type="button" aria-pressed="false">Silenzia</button>
+            <button id="fx-reset" class="mixer-reset" type="button" title="Ripristina volume FX a 100%" aria-label="Ripristina volume FX">↺</button>
+          </div>
+        </div>
+      </div>
+      <p class="mixer-note">100% = volume originale · oltre il 100% amplifica il suono. Silenzia esclude la traccia anche dall’export; l’ascolto FX live è un controllo separato.</p>
+    </section>
+    </div>
+
+
+    <input type="file" id="file-input" accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.m4v,.mov,.mkv" hidden>
+    <input type="file" id="fx-input" accept=".mp3,.wav,.m4a,.aac,.flac,.ogg,audio/*" hidden>
+    <input type="file" id="project-input" accept=".json,.pausio.json,application/json" hidden>
+    <div class="job-banner" id="job-banner" role="status" aria-live="polite" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      <span id="job-message">Analisi in corso…</span>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+</body>
+</html>

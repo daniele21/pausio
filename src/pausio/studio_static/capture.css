@@ -1,0 +1,218 @@
+:root{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Arial,sans-serif;color:#edf1f5;background:#0c131c;font-synthesis:none}
+*{box-sizing:border-box}html{min-width:320px}body{margin:0}body,button,select,textarea,input{font-family:inherit}button,a{-webkit-tap-highlight-color:transparent}button{cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}[hidden]{display:none!important}
+.shell{max-width:1240px;margin:auto;padding:0 26px}.topbar{height:70px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #27313e;gap:12px}.brand{font-size:23px;font-weight:800;letter-spacing:-1.2px}.brand-mark{font-size:21px;color:#f5ac78;margin-right:7px}.dot{color:#f5ac78}.brand-page{font-size:13px;letter-spacing:0;color:#a5b3c2;font-weight:500}.privacy{color:#b5c6b8;font-size:12px;white-space:nowrap}.privacy-dot{display:inline-block;width:7px;height:7px;background:#7ccaaa;border-radius:50%;margin-right:6px}
+.layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(300px,.82fr);align-items:start;gap:54px;padding:35px 0}.heading{display:flex;justify-content:space-between;align-items:start;gap:10px;margin-bottom:20px}.eyebrow{color:#f5ac78;font-size:10px;letter-spacing:2px;font-weight:750;margin:0 0 10px}h1{font-size:clamp(28px,3vw,39px);line-height:1.14;letter-spacing:-1.4px;margin:0}h1 em{font-style:normal;color:#f3aa78}.state-chip{font-size:10px;letter-spacing:1px;padding:8px 10px;border:1px solid #344456;border-radius:20px;color:#bcc8d5;white-space:nowrap}
+.camera{position:relative;width:min(100%,430px);aspect-ratio:9/16;background:linear-gradient(140deg,#1f2a38,#101822);border-radius:17px;overflow:hidden;border:1px solid #354454;box-shadow:0 20px 70px rgba(0,0,0,.28)}
+.camera video{width:100%;height:100%;object-fit:cover;position:absolute;inset:0;background:#101822}.camera video.mirrored{transform:scaleX(-1)}.camera-placeholder{height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:38px;gap:14px;color:#d1dbe3}.camera-placeholder .camera-glyph{font-size:65px;color:#65788d}.camera-placeholder strong{font-size:19px;line-height:1.25}.camera-placeholder p{margin:0;color:#9babbc;font-size:13px;line-height:1.6}
+.prompter{position:absolute;z-index:2;left:7%;right:7%;top:5.5%;padding:10px 12px 12px;border-radius:14px;background:rgba(10,17,25,.74);border:1px solid rgba(234,241,247,.15);pointer-events:none;box-shadow:0 10px 28px rgba(0,0,0,.32)}.prompter.middle{top:37%}.lens-hint{text-align:center;text-transform:uppercase;font-size:9px;letter-spacing:1.25px;color:#f4b88f;margin:0 0 9px}.lens-dot{display:inline-block;width:6px;height:6px;border:1px solid #f4b88f;border-radius:50%;margin-right:5px}.prompter-scroll{height:calc(var(--font-size,26px) * 4.2);overflow:hidden;scrollbar-width:none}.prompter-scroll::-webkit-scrollbar{display:none}.prompter-scroll>div{font-size:var(--font-size,26px);font-weight:680;line-height:1.4;color:#fff;white-space:pre-wrap;overflow-wrap:anywhere;padding-bottom:90px;text-align:center}
+.camera-hud{position:absolute;z-index:3;left:14px;right:14px;bottom:14px;display:flex;justify-content:space-between;gap:6px;align-items:center}.timer,.format-pill{background:rgba(8,16,24,.78);backdrop-filter:blur(6px);border-radius:20px;padding:8px 12px;font-size:11px;color:#e0e8ef;font-variant-numeric:tabular-nums}.timer{display:flex;align-items:center;gap:7px;font-size:12px}.record-dot{background:#6a7581;border-radius:50%;width:9px;height:9px}.timer.live .record-dot{background:#fd5b5b;box-shadow:0 0 0 4px rgba(253,91,91,.2)}.countdown{position:absolute;inset:0;z-index:5;display:grid;place-items:center;color:#fff;font-size:96px;font-weight:750;background:rgba(7,12,18,.42)}
+.transport{display:flex;gap:10px;flex-wrap:wrap;width:min(100%,430px);margin-top:15px}.button{border-radius:10px;border:1px solid #46576a;padding:13px 17px;min-height:48px;font-weight:700;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;line-height:1.2;text-align:center;transition:background .14s}.button.primary{background:#f2ac79;border-color:#f2ac79;color:#111921}.button.primary:hover{background:#ffc195}.button.secondary{background:#1c2835;color:#edf1f5}.button.secondary:hover{background:#27384a}.button.recording{background:#e95859;border-color:#e95859;color:#fff}.button.danger{background:#e95859;border-color:#e95859;color:#fff}.button.compact{width:48px;padding:0;font-size:21px}.transport>.button:not(.compact){flex:1}.button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #9dd4f5;outline-offset:3px}
+.download-panel{margin-top:20px;padding:20px;border-radius:14px;background:#162b29;border:1px solid #375e54;width:min(100%,560px)}.download-panel h2{margin:0 0 8px;font-size:19px;letter-spacing:-.4px}.download-panel .small{margin:0 0 14px}.download-actions{display:flex;gap:9px;flex-wrap:wrap}.download-actions>*{flex:1}.hint,.small{color:#a9b8c8;font-size:12px;line-height:1.6}.hint{margin:14px 0 0}.status{width:min(100%,560px);padding:12px 0;color:#a8bbca;font-size:12px;line-height:1.6;margin:8px 0 0}.status.error{color:#ffadad}
+.settings{background:#141e29;border:1px solid #2d3d4f;border-radius:18px;padding:25px;margin-top:5px}.settings-head h2{font-size:24px;letter-spacing:-.5px;margin:0 0 7px}.settings-head p:not(.eyebrow){color:#aab9c9;font-size:13px;line-height:1.5;margin:0 0 22px}.field{display:grid;gap:8px;font-size:12px;font-weight:650;color:#dde7ef;margin:0 0 19px}.field textarea,.field select{width:100%;background:#0f1823;color:#eef2f6;border:1px solid #405064;border-radius:10px;font-size:14px;padding:13px;outline-offset:2px}.field textarea{resize:vertical;min-height:160px;line-height:1.65}.field select{height:45px}.slider-line{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 7px;font-size:12px}.slider-line strong{color:#f3b385;font-size:12px}input[type=range]{width:100%;accent-color:#f5ac78;min-height:34px}.checkbox-line{display:flex;gap:10px;align-items:start;font-size:12px;color:#dae4ed;line-height:1.5;margin-top:18px}.checkbox-line input{accent-color:#f5ac78;width:18px;height:18px;margin:0}.info{background:#1c2b39;border-left:2px solid #f5ac78;border-radius:8px;margin-top:22px;padding:13px 15px}.info strong{font-size:12px}.info p{font-size:12px;color:#aebdcc;line-height:1.6;margin:7px 0 0}.settings>.small{margin:17px 0 0}footer{color:#76899b;border-top:1px solid #283542;padding:23px 0 35px;font-size:10px;letter-spacing:1.3px;display:flex;justify-content:space-between;gap:10px}
+@media(max-width:850px){.layout{grid-template-columns:1fr;gap:20px}.camera{margin:auto}.transport{margin-left:auto;margin-right:auto}.settings{margin-top:5px}.heading{max-width:540px;margin-left:auto;margin-right:auto}.capture-column{max-width:640px;margin:auto;width:100%}}
+@media(max-width:440px){.shell{padding:0 14px}.topbar{height:59px}.brand{font-size:19px}.brand-page{font-size:11px}.privacy{font-size:10px}.layout{padding:23px 0}.heading{margin-bottom:14px}.heading h1{font-size:27px}.state-chip{padding:6px 8px;font-size:9px}.camera{max-height:min(67svh,690px);width:auto;max-width:100%;margin:auto;aspect-ratio:9/16}.transport{width:100%}.settings{padding:17px}.download-panel{padding:16px}.format-pill{font-size:9px}.prompter{left:5%;right:5%;top:4%}.prompter-scroll{height:calc(var(--font-size,26px) * 3.2)}footer span{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Desktop Capture V1 — one shared recorder, no new framework. */
+.layout { grid-template-columns:minmax(195px,.75fr) minmax(320px,1.35fr) minmax(250px,.9fr); gap:22px; }
+.capture-column { min-width:0; }
+.device-settings {
+  background:#141e29; border:1px solid #2d3d4f; border-radius:18px;
+  padding:22px 18px; min-width:0; margin-top:5px;
+}
+.device-settings .settings-head h2 { font-size:20px; }
+.device-settings .settings-head p:not(.eyebrow) { margin-bottom:18px; font-size:12px; }
+.device-settings .field { margin-bottom:13px; gap:5px; }
+.device-settings .field select {
+  width:100%; min-width:0; height:40px; background:#0f1823;
+  border:1px solid #405064; border-radius:8px; padding:6px 9px;
+  font-size:12px; color:#edf1f5;
+}
+.device-settings .slider-line { margin:13px 0 3px; font-size:11px; }
+.device-settings input[type=range] { min-height:30px; }
+.device-settings .button-full { display:flex; width:100%; min-height:38px; padding:9px 12px; margin:12px 0; font-size:11px; }
+.device-settings #capture-tech-info { margin:11px 0 0; font-size:11px; overflow-wrap:anywhere; }
+.device-divider { height:1px; background:#2d3d4f; margin:15px 0; }
+.audio-level { padding:10px 0 7px; }
+.audio-level-head { font-size:11px; color:#aebdcc; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.audio-level-track { height:8px; width:100%; overflow:hidden; border-radius:10px; background:#27384a; margin:9px 0 0; }
+.audio-level-track>div { background:#7bc9a2; border-radius:10px; width:0%; height:100%; transition:width .08s ease-out; }
+#audio-level-value { color:#b4dacb; font-variant-numeric:tabular-nums; }
+.camera canvas {
+  position:absolute; inset:0; display:block; width:100%; height:100%;
+  object-fit:cover; background:#101822; z-index:1;
+}
+.camera canvas[hidden] { display:none!important; }
+.camera canvas.mirrored { transform:scaleX(-1); }
+.camera.is-composing #camera-video { opacity:0; }
+.camera #result-video:not([hidden]) { z-index:2; }
+.capture-column .camera { margin-left:auto; margin-right:auto; }
+.capture-column .transport { margin-left:auto; margin-right:auto; }
+.download-panel { width:100%; }
+.download-actions #open-in-studio { flex:1 1 100%; }
+@media (min-width:851px) and (max-width:1100px) {
+  .layout { grid-template-columns:minmax(0,1fr) minmax(0,.9fr); gap:18px; }
+  .device-settings {
+    grid-column:1/-1; display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+    column-gap:12px; padding:14px 18px; margin-top:0; align-items:end;
+  }
+  .device-settings .settings-head { grid-column:1/-1; }
+  .device-settings .settings-head p:not(.eyebrow) { margin-bottom:8px; }
+  .device-settings .audio-level { padding:0 0 15px; }
+  .device-settings .device-divider { display:none; }
+  .device-settings #crop-reset { align-self:center; }
+  .device-settings #capture-tech-info { grid-column:1/-1; }
+}
+@media (max-width:850px) {
+  .layout { grid-template-columns:1fr; }
+  .capture-column { order:1; }
+  .settings { order:2; }
+  .device-settings { order:3; max-width:640px; width:100%; margin:0 auto; }
+}
+@media (max-width:440px) {
+  .privacy { font-size:0; }
+  .privacy:after { content:"Locale"; font-size:10px; }
+  .device-settings { padding:17px; }
+  .device-settings .settings-head h2 { font-size:19px; }
+}
+
+/* Framing label and range must stay in the same responsive grid cell. */
+.crop-setting { min-width:0; }
+.crop-setting input[type=range] { display:block; width:calc(100% - 2px); margin-inline:1px; }
+@media (min-width:851px) and (max-width:1100px) {
+  .device-settings .crop-setting { align-self:end; }
+}
+
+/* CAPTURE REHEARSAL UX V1 — practice and recording are visibly distinct. */
+.rehearsal-action {
+  background:#243445!important;
+  border-color:#607489!important;
+}
+.rehearsal-action[aria-pressed="true"] {
+  border-color:#f2ac79!important;
+  color:#ffceaa!important;
+  background:#2f2a29!important;
+}
+.rehearsal-restart {
+  background:#172430!important;
+  border-color:#42566b!important;
+  white-space:nowrap;
+}
+.rehearsal-hint {
+  display:flex; align-items:center; gap:8px;
+  font-size:11px; line-height:1.45;
+  padding:10px 12px; margin:9px 0 5px;
+  color:#c6d6e3; border:1px solid #3d5366;
+  border-radius:10px; background:#16232f;
+  max-width:560px;
+}
+.rehearsal-hint[hidden]{display:none!important}
+.rehearsal-dot{
+  flex:0 0 auto; width:7px; height:7px;
+  border-radius:50%; background:#f3b385;
+}
+.timer.rehearsal-live .record-dot {
+  background:#f3b385;
+  box-shadow:0 0 0 3px rgba(243,179,133,.15);
+}
+.speed-rehearsal-tip {
+  color:#a8bbca; font-size:11px;
+  line-height:1.5; margin:4px 0 15px;
+}
+.speed-rehearsal-tip strong { color:#e9c19f; }
+.camera.rehearsing:not(.is-composing) { background:#172635; }
+@media(max-width:440px){
+  .transport .rehearsal-action { min-width:150px; }
+  .transport .rehearsal-restart { min-width:120px; }
+  .rehearsal-hint { font-size:10px; padding:9px; }
+}
+
+
+/* PR #22 mobile 9:16 framing and gobbo layout (integrated with desktop Capture). */
+/* Mobile-first capture v2: show the ENTIRE camera frame, never enlarge/crop it
+   simply to fill a decorative 9:16 viewport. A wider camera source is preserved. */
+.camera video { object-fit: contain; object-position: center; }
+.camera { background: #050a10; }
+.prompter { left: 4%; right: 4%; top: 3%; padding: 10px 13px 12px;
+  background: linear-gradient(180deg, rgba(7,13,21,.84), rgba(7,13,21,.68));
+}
+.prompter.middle { top: 34%; }
+.prompter-scroll {
+  height: min(calc(var(--font-size, 26px) * 1.33 * var(--prompter-lines, 5)), 32svh);
+}
+.prompter-scroll > div { line-height: 1.33; text-align: center; }
+.settings-summary { display: none; }
+.settings-details, .settings details { display: block; }
+.gobbo-quick { font-weight: 800; letter-spacing: -.5px; }
+.settings .field small { color: #a6b9c9; line-height: 1.5; font-weight: 400; font-size: 11px; }
+@media (max-width: 850px) {
+  .shell { padding: 0 14px; }
+  .topbar { height: 52px; }
+  .layout { grid-template-columns: 1fr; gap: 14px; padding: 12px 0 25px; }
+  .capture-column { max-width: 510px; }
+  .heading { min-height: 30px; align-items: center; margin-bottom: 9px; }
+  .heading h1 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .heading .eyebrow { font-size: 11px; margin: 0; }
+  .camera {
+    width: min(100%, 460px);
+    height: clamp(300px, calc(100svh - 177px), 680px);
+    min-height: 300px;
+    max-width: none;
+    max-height: none;
+    aspect-ratio: auto;
+    margin-inline: auto;
+    border-radius: 15px;
+  }
+  .prompter { left: 3%; right: 3%; top: 2.5%; padding: 9px 12px 11px; }
+  .prompter.middle { top: 32%; }
+  .lens-hint { margin-bottom: 7px; }
+  .transport { margin: 9px auto 0; width: min(100%, 460px); gap: 8px; }
+  .transport .button { min-height: 51px; padding: 10px 13px; }
+  .transport .button.compact { width: 49px; flex: 0 0 49px; font-size: 20px; }
+  .camera-hud { bottom: 10px; left: 10px; right: 10px; }
+  .settings { padding: 0; margin-top: 2px; }
+  .settings-summary { display: flex; align-items: center; flex-wrap: wrap;
+    justify-content: space-between; column-gap: 12px; min-height: 53px;
+    padding: 14px 17px; font-size: 13px; font-weight: 750; cursor: pointer;
+    list-style-position: inside; }
+  .settings-summary span { color: #a8b8c8; font-weight: 450; font-size: 11px; }
+  .settings details[open] > .settings-summary { border-bottom: 1px solid #2d3d4f; }
+  .settings-head { padding-top: 18px; }
+  .settings details > :not(summary) { margin-left: 17px; margin-right: 17px; }
+  .settings details > input[type=range] { width: calc(100% - 34px); }
+  .settings details > :last-child { margin-bottom: 20px; }
+  .status { width: min(100%, 460px); margin: 5px auto 0; padding: 9px 0; }
+  .download-panel { margin-left: auto; margin-right: auto; }
+}
+@media (max-width: 360px) {
+  .privacy { font-size: 9px; }
+  .format-pill { font-size: 9px; padding: 7px 9px; }
+  .prompter-scroll { height: min(calc(var(--font-size, 26px) * 1.33 * var(--prompter-lines, 5)), 29svh); }
+  .settings-summary span { font-size: 10px; }
+}
+
+/* Portrait composition is the source of BOTH the visible preview and the
+   downloadable take. Keep the original video playing underneath for WebKit. */
+.camera canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  background: #050a10;
+  z-index: 1;
+}
+.camera.is-composing #camera-video { opacity: 0; }
+.camera canvas.mirrored { transform: scaleX(-1); }
+.camera #result-video { z-index: 2; }
+
+/* Mobile gobbo remains compact; desktop preserves the 3-column recorder. */
+@media (max-width:850px){
+  .device-settings{order:3;}
+  .settings{order:2;}
+  .capture-column{order:1;}
+  .settings details[open] .settings-summary{border-bottom:1px solid #2d3d4f;}
+}
