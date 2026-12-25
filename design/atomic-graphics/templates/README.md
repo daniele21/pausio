@@ -11,7 +11,7 @@ No private media, captions, personal brand assets or fonts are committed.
 | evidence-metric | surface, label, number, unit, rule, heading, reference | 1080×1920 silent scene | 3–8s; one sourced value |
 
 One expressive accent, no filler badges. The title is static by design; the
-full-frame examples use a single 280ms rise reveal. The title occupies the
+full-frame worked example uses two 280ms rise reveals, for the expression and result; the metric uses one. The title occupies the
 upper-left safe area and leaves the portrait and captions available.
 Full-frame scenes reserve the lower caption area and retain original speech
 when used as Pausio video overlays. The example inputs must come from the
@@ -20,7 +20,7 @@ content, and any metric needs verified provenance. Do not invent claims.
 ## Generate a composition
 
 Input is JSON with exactly template, theme, duration_ms and template-specific
-values. See the synthetic fixtures in the test. Generate a standalone native
+values, optionally beats for a worked-example with bounded expression_ms and result_ms offsets. Tie these to actual spoken cues, leaving enough reading time. See the synthetic fixtures in the test. Generate a standalone native
 HyperFrames index.html with the bounded compiler:
 
 ```sh
