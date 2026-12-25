@@ -266,11 +266,12 @@ class MontageAccess:
             if not access.prepare:
                 raise LibraryError("Preparazione non autorizzata.")
             from . import editorial
-            studio._keys(args, ("scope","variant","revision","version"))
+            studio._keys(args, ("scope","variant","revision","version", *(k for k in ("mode","vad") if k in args)))
             editorial.handle(studio, {k:args[k] for k in ("scope","variant")}, access)
             access.limit(access.starts, 4)
             studio.start_job(dict(kind="editorial-trials",session=access.session,variant=access.variant,
-                                  revision=args["revision"],version=args["version"]), request_scope=access.scope)
+                                  revision=args["revision"],version=args["version"],
+                                  **{k:args[k] for k in ("mode","vad") if k in args}), request_scope=access.scope)
             return {"accepted":True,"kind":"editorial-trials","shared_media":False}
         if op in ("pausio_get_editorial_plan", "pausio_save_editorial_step"):
             from . import editorial
