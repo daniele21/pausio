@@ -1,7 +1,7 @@
 # Atomic editorial graphics: design lab v0.2
 
 **Status: design prototype, not a released Pausio feature.** This is a reviewable
-visual grammar for motion graphics, not a template library, a second production
+visual grammar for motion graphics, not a released template library, a second production
 renderer, a Studio editing surface or an MCP tool. It never writes projects,
 downloads fonts/assets, uses AI inference, requests permissions or exports a
 video. No private source footage or real benchmark data is included.
@@ -81,7 +81,7 @@ and cubic ease-out. Plain/static is always allowed. The demo plays only on
 request and honors reduced motion. Do not equate elapsed time with spoken word
 alignment.
 
-## Composition direction
+## Composition prototypes\n\nSee [the HyperFrames composition lab](templates/README.md) for the first three typed compositions, source compiler, reference renderer and parity acceptance gates. It is still a design lab: native CLI and Studio/MCP generation are not released.\n\n## Composition direction
 
 An atom is not an editorial beat. A future composition can combine a heading,
 an accent line and a background surface for a hook; a value, unit, reference and
