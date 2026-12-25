@@ -53,12 +53,12 @@ class HyperFramesDiagnostics(unittest.TestCase):
                     with renderer.render_asset(demo(t.catalog()["templates"][0])):
                         pass
                 args, folder, env, _ = process.call_args.args
-                self.assertEqual(args[:3], [renderer.SANDBOX, "-p", renderer.PROFILE])
+                self.assertEqual(args[:3], [str(home / "node"), str(home / "cli"), "check"])
                 self.assertEqual(folder.parent, Path("/tmp"))
                 self.assertEqual(env["TMPDIR"], str(folder))
                 self.assertEqual(env["PRODUCER_BROWSER_GPU_MODE"], "software")
                 self.assertEqual(env["PRODUCER_RESTRICT_PAGE_NETWORK"], "1")
-                self.assertNotIn("HYPERFRAMES_CHROME_SANDBOX", env)
+                self.assertEqual(env["HYPERFRAMES_CHROME_SANDBOX"], "1")
 
     def test_internal_synthetic_diagnostic_only(self):
         from pathlib import Path
@@ -66,11 +66,11 @@ class HyperFramesDiagnostics(unittest.TestCase):
         import tempfile
         from pausio import hyperframes_render as renderer
         with tempfile.TemporaryDirectory() as temporary:
-            args = [sys.executable, "-c", "import sys; print('synthetic', file=sys.stderr); sys.exit(7)", "a", "b", "check"]
+            args = [sys.executable, "-c", "import sys; print('synthetic', file=sys.stderr); sys.exit(7)"]
             seen = []
             for diagnostic in (None, lambda *args: seen.append(args)):
-                with self.assertRaisesRegex(LibraryError, r"check.*exit 7") as caught:
+                with self.assertRaisesRegex(LibraryError, r"render.*exit 7") as caught:
                     renderer._process(args, Path(temporary), {}, lambda: False, diagnostic=diagnostic)
                 self.assertNotIn("synthetic", str(caught.exception))
-            self.assertEqual(seen[-1][:3], ("check", 7, "stderr"))
+            self.assertEqual(seen[-1][:3], (args[2], 7, "stderr"))
             self.assertIn(b"synthetic", seen[-1][3])

@@ -189,6 +189,7 @@ def composition_html(scene):
     animations = registry.timeline(scene["template"], scene["nodes"])
     static = " data-no-timeline" if not animations else ""
     return f"""<!doctype html><html lang="it"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <style>html,body{{margin:0;padding:0;background:transparent}}*{{box-sizing:border-box}}
 @font-face{{font-family:"Plus Jakarta Sans";src:url("./display-800.woff2");font-weight:800}}
 @font-face{{font-family:Inter;src:url("./inter-700.woff2");font-weight:700}}

@@ -28,10 +28,7 @@ FILES = ("gsap.min.js", "display-800.woff2", "inter-700.woff2", "inter-400.woff2
 MAX_OUTPUT = 8 * 1024**2
 MAX_WORK = 256 * 1024**2
 TIMEOUT = 120
-SANDBOX = "/usr/bin/sandbox-exec"
-# The local producer uses a loopback server and Chrome DevTools. Deny external
-# TCP/UDP; fail closed if the OS no longer supplies the seatbelt adapter.
-PROFILE = '(version 1) (allow default) (deny network-outbound) (allow network-outbound (remote ip "localhost:*")) (deny network-inbound) (allow network-inbound (local ip "localhost:*"))'
+DEFAULT_RUNTIME = "Library/Application Support/Pausio/HyperFrames/0.10.70"
 NOT_READY = "HyperFrames locale non disponibile: prepara runtime, browser e font verificati sul Mac."
 
 
@@ -41,21 +38,19 @@ def _digest(path):
 
 
 def _runtime():
-    if platform.system() != "Darwin" or not Path(SANDBOX).is_file():
+    if platform.system() != "Darwin":
         raise LibraryError(NOT_READY)
     try:
         # Deployment-only setting, not a parameter exposed to either client.
         raw = os.environ.get("PAUSIO_HYPERFRAMES_HOME")
-        if not raw:
-            raise ValueError()
-        home = Path(raw).resolve(strict=True)
+        home = (Path(raw) if raw else Path.home() / DEFAULT_RUNTIME).resolve(strict=True)
         if not home.is_dir():
             raise ValueError()
         manifest = home / "manifest.json"
         if manifest.is_symlink() or manifest.stat().st_size > 8192:
             raise ValueError()
         m = json.loads(manifest.read_text())
-        if set(m) != {"version", "files"} or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", m["version"]):
+        if set(m) != {"version", "files"} or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", m["version"]) or m["version"] != "0.10.70":
             raise ValueError()
         package = home / "node_modules" / "hyperframes"
         meta = package / "package.json"
@@ -76,7 +71,16 @@ def _runtime():
                     or not re.fullmatch(r"[0-9a-f]{64}", m["files"][name])
                     or _digest(p) != m["files"][name]):
                 raise ValueError()
-        browser = Path(os.environ["PAUSIO_HYPERFRAMES_BROWSER"]).resolve(strict=True)
+        # Browser installed by the locked CLI under the private runtime.
+        candidate = os.environ.get("PAUSIO_HYPERFRAMES_BROWSER")
+        if candidate:
+            browser = Path(candidate).resolve(strict=True)
+        else:
+            browser, = (home / "home/.cache/hyperframes/chrome/chrome-headless-shell").glob(
+                "mac_arm-158.0.8127.107/chrome-headless-shell-mac-arm64/chrome-headless-shell")
+            browser = browser.resolve(strict=True)
+            if not browser.is_relative_to(home):
+                raise ValueError()
         node = Path(shutil.which("node") or "").resolve(strict=True)
         if not browser.is_file() or not os.access(browser, os.X_OK) or not node.is_file():
             raise ValueError()
@@ -125,8 +129,8 @@ def _process(args, cwd, env, cancelled, *, diagnostic=None):
                 if diagnostic is not None:
                     for label, stream in (("stdout", output), ("stderr", error)):
                         stream.seek(max(0, os.fstat(stream.fileno()).st_size - 8192))
-                        diagnostic(args[5], process.returncode, label, stream.read(8192))
-                stage = "check" if args[5] == "check" else "render"
+                        diagnostic(args[2], process.returncode, label, stream.read(8192))
+                stage = "check" if args[2] == "check" else "render"
                 raise LibraryError(f"HyperFrames {stage} non riuscito (exit {process.returncode}); controlla runtime e ricetta.")
             if os.fstat(output.fileno()).st_size > 2*1024**2:
                 raise LibraryError("Rapporto HyperFrames oltre il limite.")
@@ -149,8 +153,7 @@ def render_asset(recipe, *, cancelled=lambda: False, _synthetic_diagnostic=None)
     try:
         # On macOS TMPDIR often resolves to /private/var/folders/...; Chromium
         # appends profile, DevTools and IPC socket names. Keep the per-job 0700
-        # directory short to avoid UNIX-domain socket path limits. No network
-        # or browser sandbox permission is relaxed.
+        # directory short to avoid UNIX-domain socket path limits.
         with tempfile.TemporaryDirectory(prefix="pausio-hf-", dir="/tmp") as work:
             folder = Path(work)
             if shutil.disk_usage(folder).free < MAX_WORK:
@@ -168,11 +171,12 @@ def render_asset(recipe, *, cancelled=lambda: False, _synthetic_diagnostic=None)
                    "CI": "1", "NO_COLOR": "1", "DO_NOT_TRACK": "1",
                    "HYPERFRAMES_TELEMETRY_REGION": "consent", "HYPERFRAMES_NO_WARM_CHECK": "1",
                    "HYPERFRAMES_BROWSER_PATH": str(browser), "PRODUCER_HEADLESS_SHELL_PATH": str(browser),
+                   "HYPERFRAMES_CHROME_SANDBOX": "1",
                    "PRODUCER_RESTRICT_PAGE_NETWORK": "1",
                    # Editorial HTML requires no hardware GPU / WebGPU. Keep
                    # deterministic capture and avoid the GPU mode probe on CI.
                    "PRODUCER_BROWSER_GPU_MODE": "software"}
-            prefix = [SANDBOX, "-p", PROFILE, str(node), str(cli)]
+            prefix = [str(node), str(cli)]
             # Browser must really run, no cached/skip/fallback success.
             report = _process(prefix + ["check", "--json", "--strict", "--no-cache", "--safe-zone", "off"],
                               folder, env, cancelled, diagnostic=_synthetic_diagnostic)

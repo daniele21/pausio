@@ -40,7 +40,7 @@ native browser validation and in-context phone-scale preview are required.
 The reviewed runtime is HyperFrames 0.10.70, GSAP 3.14.2, Fontsource Inter
 5.3.2 and Plus Jakarta Sans 5.3.1 (OFL), with Chrome for Testing
 158.0.8127.107. The exact transitive dependency lock with integrity hashes
-is in `tools/hyperframes-runtime/`. Node >=22.19, FFmpeg and macOS seatbelt
+is in `tools/hyperframes-runtime/`. Node >=22.19, FFmpeg and Apple Silicon macOS
 are prerequisites. The installer uses `npm ci --ignore-scripts`, verifies
 package identity, uses the official pinned browser, creates a manifest of
 local WOFF2/GSAP assets and writes a shell environment file. No global
@@ -59,20 +59,17 @@ cd ~/Projects/pausio
 git fetch origin
 git switch feat/native-hyperframes-templates
 git pull --ff-only
-HF="$HOME/Library/Application Support/Pausio/HyperFrames/0.10.70"
-.venv/bin/python scripts/provision_hyperframes_runtime.py --destination "$HF"
-source "$HF/environment.sh"
-.venv/bin/python -c 'from pausio.hyperframes_render import availability; print(availability())'
+.venv/bin/python scripts/provision_hyperframes_runtime.py
+.venv/bin/pausio studio
 ```
 
-Stop the old Studio normally, then start `.venv/bin/pausio studio` in the
-shell where the environment was sourced. Restart the Pausio MCP profile in
-TunnelPulse from this same exact branch, then re-discover the tools. The
-processes do not inherit later exports automatically. Existing preprovisioned
-TTF asset manifests from earlier draft revisions must be recreated with the
-new WOFF2 assets. Studio/MCP never installs packages, downloads browsers or
-reads arbitrary paths. Private footage stays local. A bad runtime, incompatible
-browser, failing strict check, stale revision, or revoked grant fails closed.
+Install once. Subsequent launches only need `pausio studio`. Studio resolves the
+versioned user runtime automatically. Custom destinations may still use the
+generated environment.sh. Restart Studio and the tunnel after changing code.
+Chrome uses its native sandbox. Pausio limits page requests through CSP and
+the producer network setting. This does not impose an OS outbound firewall
+on Node or child processes. Only trusted pinned dependencies and generated
+typed scenes are supported. Never execute caller-provided HTML or scripts.
 
 ## Studio / MCP
 

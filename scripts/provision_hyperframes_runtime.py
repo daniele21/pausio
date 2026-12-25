@@ -148,7 +148,7 @@ def provision(destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--destination", type=Path, required=True)
+    parser.add_argument("--destination", type=Path, default=Path.home() / "Library/Application Support/Pausio/HyperFrames" / CLI_VERSION)
     args = parser.parse_args()
     provision(args.destination)
 
