@@ -23,6 +23,7 @@ interface ContentWorkspaceProps {
     analysisId: string,
     alternativeId: string,
     reason: string,
+    alternativeIds?: string[],
   ) => void;
   onStartDirector?: () => void;
   directorActive: boolean;
@@ -79,13 +80,16 @@ export function ContentWorkspace({
     );
   }, [analysis?.analysis_id, selection?.alternative_id, alternatives.length]);
 
+  const lockedIds = selection && selection.analysis_id === analysis?.analysis_id
+    ? selection.audio_sources?.map(source => source.alternative_id) ?? [selection.alternative_id]
+    : [];
+  const [ids, setIds] = useState<string[]>([]);
   useEffect(() => {
-    if (selection && selection.alternative_id === inspectedId) {
-      setReason(selection.reason || '');
-    } else {
-      setReason('');
-    }
-  }, [inspectedId, selection?.alternative_id, selection?.reason]);
+    setIds(lockedIds);
+    setReason(selection?.reason ?? '');
+  }, [analysis?.analysis_id, selection?.selection_id]);
+  const unchanged = ids.length === lockedIds.length && ids.every(id => lockedIds.includes(id));
+
 
   const inspectedSummary =
     alternatives.find((a) => a.alternative_id === inspectedId) ?? null;
@@ -122,7 +126,7 @@ export function ContentWorkspace({
     selection &&
       analysis &&
       selection.analysis_id === analysis.analysis_id &&
-      selection.alternative_id === inspectedId &&
+      lockedIds.includes(inspectedId) &&
       phase.status === 'selected',
   );
 
@@ -206,13 +210,36 @@ export function ContentWorkspace({
         </section>
       ) : null}
 
+      <fieldset className="wf-action-box" disabled={selecting} style={{minWidth: 0}}>
+        <legend>Versioni per l’analisi Audio</legend>
+        {alternatives.map(({alternative_id: id, title}) => (
+          <label key={id} style={{display:'block', padding:'6px 0', cursor:'pointer'}}>
+            <input type="checkbox" checked={ids.includes(id)}
+              onChange={() => setIds(prev => prev.includes(id)
+                ? prev.filter(value => value !== id) : [...prev, id])} /> {title}
+          </label>
+        ))}
+        <button type="button" className="btn btn-ghost btn-sm"
+          onClick={() => setIds(ids.length === alternatives.length ? [] : alternatives.map(a => a.alternative_id))}>
+          {ids.length === alternatives.length ? 'Deseleziona tutte' : 'Seleziona tutte'}
+        </button>
+        {hasDownstreamProgress && !unchanged && (
+          <p role="alert">Cambiando selezione dovrai ripetere le analisi Audio e Video.</p>
+        )}
+        <input className="wf-input" aria-label="Nota sulla scelta" placeholder="Nota sulla scelta (opzionale)"
+          value={reason} onChange={event => setReason(event.target.value)} />
+        <button type="button" className="btn btn-primary" disabled={!ids.length || unchanged}
+          onClick={() => onSelectAlternative(analysis.analysis_id, ids[0], reason.trim() || 'Confronto audio', ids)}>
+          {unchanged && ids.length ? 'Selezione salvata' : `Porta in Audio (${ids.length})`}
+        </button>
+      </fieldset>
       <div className="wf-split">
         <div className="wf-alt-list" role="listbox" aria-label="Proposte narrative">
           {alternatives.map((alt) => {
             const isInspected = alt.alternative_id === inspectedId;
             const isLocked =
               selection?.analysis_id === analysis.analysis_id &&
-              selection?.alternative_id === alt.alternative_id;
+              lockedIds.includes(alt.alternative_id);
             const duration =
               alt.duration_ms ?? sumClipDurationMs(alt.clips);
             const clipCount = alt.clip_count ?? alt.clips?.length ?? 0;
@@ -480,49 +507,6 @@ export function ContentWorkspace({
               </div>
             ) : null}
 
-            <div className="wf-action-box">
-              {selection && !isLockedSelection && hasDownstreamProgress ? (
-                <div className="wf-banner wf-banner-warn">
-                  <span className="wf-banner-text">
-                    Cambiare la proposta narrativa segnerà le fasi Audio e Video
-                    successive come da rivalutare.
-                  </span>
-                </div>
-              ) : null}
-
-              <label className="wf-field">
-                <span className="wf-field-label">
-                  Nota sulla scelta (opzionale)
-                </span>
-                <input
-                  type="text"
-                  className="wf-input"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Perché scegli questa struttura narrativa?"
-                  disabled={selecting}
-                />
-              </label>
-
-              <button
-                type="button"
-                className={`btn btn-lg btn-wrap ${isLockedSelection ? 'btn-keep' : 'btn-primary'}`}
-                disabled={selecting || isLockedSelection}
-                onClick={() =>
-                  onSelectAlternative(
-                    analysis.analysis_id,
-                    detail.alternative_id,
-                    reason.trim(),
-                  )
-                }
-              >
-                {selecting
-                  ? 'Salvataggio scelta…'
-                  : isLockedSelection
-                    ? 'Proposta narrativa scelta ✓'
-                    : 'Scegli questa proposta narrativa'}
-              </button>
-            </div>
           </article>
         ) : null}
       </div>

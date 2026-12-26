@@ -217,11 +217,13 @@ export function App() {
       phase,
       analysisId,
       alternativeId,
+      alternativeIds,
       reason,
     }: {
       phase: 'content' | 'audio' | 'video';
       analysisId: string;
       alternativeId: string;
+      alternativeIds?: string[];
       reason: string;
     }) =>
       selectWorkflowAlternative({
@@ -232,6 +234,7 @@ export function App() {
         phase,
         analysis_id: analysisId,
         alternative_id: alternativeId,
+        alternative_ids: alternativeIds,
         reason,
         decision_mode: 'human',
       }),
@@ -543,11 +546,12 @@ export function App() {
                     ? () => grantDirectorMutation.mutate()
                     : undefined
                 }
-                onSelectAlternative={(analysisId, alternativeId, reason) =>
+                onSelectAlternative={(analysisId, alternativeId, reason, alternativeIds) =>
                   selectMutation.mutate({
                     phase: 'content',
                     analysisId,
                     alternativeId,
+                    alternativeIds,
                     reason,
                   })
                 }

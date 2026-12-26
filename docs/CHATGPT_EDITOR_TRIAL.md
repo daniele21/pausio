@@ -328,3 +328,14 @@ variant, workflow_version and revision, phase content, a summary, alternatives=[
 and restore_cut={analysis_id, alternative_id, cut_id}. Omit take_coverage.
 The server rebuilds the alternative and saves a new analysis. Re-select the
 updated proposal to invalidate downstream decisions. No auto-approval or export.
+
+### Confrontare più montaggi in Audio (workflow v2)
+
+In Montaggio spunta da una a quattro versioni e premi **Porta in Audio**.
+La selezione non avvia automaticamente l'analisi. Se cambi gruppo, ripeti le analisi successive.
+Con MCP usa `alternative_ids` nella selezione Contenuto, con `alternative_id` uguale al primo ID.
+Leggi `locks.content.audio_sources` e recupera le clip di ogni alternativa selezionata.
+Salva separatamente ogni analisi Audio con `content_alternative_id`, lo stesso
+`parent_selection_id` e la versione del workflow restituita dall'ultima operazione.
+Confronta i risultati in `phases.audio.by_source`. Solo la scelta di un risultato Audio
+sblocca Video. La selezione singola precedente resta compatibile.

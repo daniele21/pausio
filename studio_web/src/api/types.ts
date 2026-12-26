@@ -145,6 +145,8 @@ export type AudioAnalysis = BaseAnalysis<AudioAlternative>;
 export type VideoAnalysis = BaseAnalysis<VideoAlternative>;
 
 export interface Selection {
+  audio_sources?: Array<{alternative_id:string;title:string;duration_ms:number}>;
+  content_alternative_id?:string;
   selection_id?: string;
   phase: EditablePhaseKey;
   analysis_id: string;
@@ -158,6 +160,7 @@ export interface Selection {
 }
 
 export interface PhaseState<TAnalysis, TSelection> {
+  by_source?: Record<string,AudioAnalysis>;
   status: PhaseStatus;
   analysis: TAnalysis | null;
   selection: TSelection | null;
@@ -237,6 +240,7 @@ export interface WorkflowBriefPayload {
 }
 
 export interface WorkflowAnalysisPayload {
+  content_alternative_id?:string;
   restore_cut?: {analysis_id:string; alternative_id:string; cut_id:string};
   session: string;
   variant: string;
@@ -249,6 +253,7 @@ export interface WorkflowAnalysisPayload {
 }
 
 export interface WorkflowSelectPayload {
+  alternative_ids?:string[];
   session: string;
   variant: string;
   workflow_version: number;

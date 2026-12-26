@@ -454,6 +454,48 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertGreaterEqual(len(stale["archived_analyses"]), 3)
         self.assertGreaterEqual(len(stale["archived_selections"]), 3)
 
+    def test_multiple_sources(self):
+        scope = self._grant_full_director()
+        base = dict(session="shoot", variant="draft-a", revision=0)
+        status, _, _ = self._http("POST", "/api/library/workflow-brief",
+                                   dict(base, workflow_version=0, brief=dict(audience="Team", thesis="Test")))
+        self.assertEqual(status, 200)
+        def clip(a, b):
+            return dict(asset_id=self.asset1, start_ms=a, end_ms=b, reason="Test")
+        alts = [dict(alternative_id=f"alt{i}", rank=i, title=f"Versione {i}", rationale="Test",
+                     tradeoffs="Test", clips=[clip(0, 1000), clip(1600, 3800)],
+                     cut_items=[dict(clip(1000, 1600), cut_id="gap", kind="acoustic",
+                                     text="pausa", restorable=True)],
+                     protected_words_ok=True, acoustic_removed_ms=999) for i in range(1, 5)]
+        state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=1, phase="content",
+            summary="Review", alternatives=alts, take_coverage=[
+                dict(asset_id=self.asset1, status="included", reason="Test"),
+                dict(asset_id=self.asset2, status="excluded", reason="Test")]), self.client)
+        analysis = state["phases"]["content"]["analysis"]
+        params = dict(scope=scope, variant="draft-a", revision=0)
+        state = call_tool("pausio_select_editorial_alternative", dict(
+            params, workflow_version=2, phase="content", analysis_id=analysis["analysis_id"],
+            alternative_id="alt1", alternative_ids=["alt1", "alt2"], reason="Test"), self.client)
+        request = dict(params, workflow_version=3, phase="audio", summary="Audio",
+                       parent_selection_id=state["locks"]["content"]["selection_id"],
+                       alternatives=[dict(alternative_id="natural", rank=1, title="Natural",
+                                          rationale="Test", tradeoffs="Test", clips=[clip(0, 1000)],
+                                          protected_words_ok=False, pause_removed_ms=2200, joins_count=0)])
+        for extra in [{}, {"content_alternative_id": "alt3"}]:
+            with self.assertRaises(MCPToolError):
+                call_tool("pausio_save_editorial_analysis", dict(request, **extra), self.client)
+        for version, origin in enumerate(["alt1", "alt2"], start=3):
+            state = call_tool("pausio_save_editorial_analysis", dict(
+                request, workflow_version=version, content_alternative_id=origin), self.client)
+        results = state["phases"]["audio"]["by_source"]
+        self.assertEqual(set(results), {"alt1", "alt2"})
+        state = call_tool("pausio_select_editorial_alternative", dict(
+            params, workflow_version=5, phase="audio", analysis_id=results["alt1"]["analysis_id"],
+            alternative_id="natural", reason="Test"), self.client)
+        self.assertEqual(state["locks"]["audio"]["content_alternative_id"], "alt1")
+        self.assertEqual(state["phases"]["audio"]["analysis"]["analysis_id"], results["alt1"]["analysis_id"])
+
     def test_restore_review_cut(self):
         scope = self._grant_full_director()
         base = dict(session="shoot", variant="draft-a", revision=0)
