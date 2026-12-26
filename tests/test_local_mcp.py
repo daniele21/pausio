@@ -189,6 +189,8 @@ class LocalMCPProtocolTests(unittest.TestCase):
 
     def test_capability_report_is_truthful_and_no_implicit_asset_import(self):
         inventory = call_tool("pausio_get_capabilities", {}, self.studio)
+        profiles = inventory["multi_take"]["command_discovery"]["style_profiles"]["profiles"]
+        self.assertIn("moltisanti_signature", [p["profile_id"] for p in profiles])
         self.assertEqual(inventory["transport"], "local_stdio_only")
         self.assertIn("graphic.overlay.add", inventory["allowed_edit_commands"])
         self.assertIn("image.overlay.update", inventory["allowed_edit_commands"])

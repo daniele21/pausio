@@ -340,7 +340,8 @@ class MultiSourceHTTP(unittest.TestCase):
             with MediaLibrary(self.lib) as lib:
                 record=lib.prepare_transcript("shoot",a,language="it")
         self.command(p,"caption.sources.generate",{"style":"social","transcripts":{}},400)
-        p=self.command(p,"caption.sources.generate",{"style":"social","transcripts":{a:record["cache_key"]}})["project"]
+        p=self.command(p,"caption.sources.generate",{"transcripts":{a:record["cache_key"]}})["project"]
+        self.assertEqual(p["caption_style"], "compact_vivo")
         self.assertEqual(p["caption_count"],2)
         self.assertNotIn("/private/",json.dumps(p))
         ident=p["source_captions"][0]["cues"][0]["id"]

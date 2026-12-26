@@ -31,7 +31,8 @@ function renderCaptionSettings(){
   ])el(id).textContent=captionDraft[name]+suffix;
 }
 function syncCaptionSettings(next,busy){
-  const config=next.caption_config||next.caption_presets?.social;
+  const config=(!next.captions?.length && next.caption_presets?.compact_vivo) ||
+    next.caption_config || next.caption_presets?.social;
   if(!config)return;
   const picker=el("caption-font-family");
   const families=next.caption_fonts||["Arial"];
@@ -61,7 +62,10 @@ function syncCaptionSettings(next,busy){
 }
 function previewCaptionSetting(key,value){
   if(!captionDraft)return;
-  captionDraft={...captionDraft,preset:"custom",[key]:value};
+  const next={...captionDraft,preset:"custom",[key]:value};
+  if(captionDraft.preset==="compact_vivo")next.behavior="compact_vivo";
+  if(next.behavior==="compact_vivo"&&(next.font_family!=="Inter"||!next.background))delete next.behavior;
+  captionDraft=next;
   renderCaptionSettings();
   updateCaptionOverlay();
 }

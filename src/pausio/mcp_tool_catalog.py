@@ -109,7 +109,7 @@ MONTAGE_TOOLS = [
                   commands={"type":"array", "minItems":1, "maxItems":24, "items":
                             _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}),
           read_only=False),
-    _tool("pausio_apply_montage_edits", "AI Director only: atomically execute 1–24 validated v11 draft edits under the initial Studio grant; no per-batch approval, final approval or export. Use current scope, variant and revision; same payloads as stage_montage_edits. Undo/redo remains available.",
+    _tool("pausio_apply_montage_edits", "C2 captions: caption.sources.generate defaults to compact_vivo; select emphasis with caption.emphasis.set. AI Director only: atomically execute 1–24 validated v11 draft edits under the initial Studio grant; no per-batch approval, final approval or export. Use current scope, variant and revision; same payloads as stage_montage_edits. Undo/redo remains available.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
                   commands={"type":"array", "minItems":1, "maxItems":24, "items":
                             _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}), read_only=False),

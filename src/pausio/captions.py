@@ -95,6 +95,11 @@ def validate_caption_config(raw: object) -> dict[str, Any]:
         raise ValueError("Il valore di sfondo deve essere vero o falso.")
     if not isinstance(config["font_family"], str) or config["font_family"] not in CAPTION_FONTS:
         raise ValueError("Font sottotitoli non supportato. Scegli uno dei font disponibili.")
+    if config.get("behavior") == "compact_vivo" and (
+        config["font_family"] != "Inter" or config.get("font_weight", 700) != 700
+        or not config["background"]
+    ):
+        raise ValueError("C2 richiede Inter Bold e riquadro.")
     if preset != "custom" and config != CAPTION_PRESETS[preset]:
         raise ValueError("Modifiche al preset richiedono Personalizzato.")
     return dict(config)

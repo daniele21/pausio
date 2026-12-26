@@ -354,3 +354,14 @@ Leggi `locks.audio.video_sources`. Per ogni voce salva le proposte Video con
 il suo `content_alternative_id`, il blocco Audio e la versione aggiornata del workflow.
 I risultati sono distinti in `phases.video.by_source`. La scelta Video finale determina
 quali clip Audio applicare. Nessuna approvazione o esportazione automatica.
+
+### C2 · Moltisanti Signature A
+
+Per nuove bozze usa `caption.sources.generate` con `style: "compact_vivo"` (default se omesso)
+e le chiavi delle trascrizioni autorizzate. Per le frasi già presenti usa `caption.style`
+con lo stesso stile. Seleziona le parole con `caption.emphasis.set` dopo aver letto gli ID.
+Per applicare anche il profilo grafico usa per ultimo `style.profile.apply` con
+`{"profile_id":"moltisanti_signature","version":1,"overrides":{}}`.
+Controlla la revisione e usa `pausio_validate_montage_edits` prima di proporre o applicare.
+Nella fase Video v2 includi i comandi effettivi. Il campo descrittivo style_profile da solo
+non modifica la timeline. Non approvare né esportare automaticamente.

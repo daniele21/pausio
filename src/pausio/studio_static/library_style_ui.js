@@ -10,7 +10,7 @@
 function createLibraryStyleUI({element,button,post,scope,command,report}){
   const $=id=>document.getElementById(id);
   const root=$('style-panel');
-  const NAMES={clean_tech:['Pulito tecnico','Parla la persona: testo sobrio con contorno, un solo colore per le parole chiave, schede rare in alto.'],
+  const NAMES={moltisanti_signature:['Moltisanti Signature','C2 · Inter Bold, riquadro progressivo e parole chiave in menta.'],clean_tech:['Pulito tecnico','Parla la persona: testo sobrio con contorno, un solo colore per le parole chiave, schede rare in alto.'],
     editorial_explainer:['Editoriale','Brevi schede con fonti e numeri: sottotitoli in riquadro, parole chiave calde, schede in alto a sinistra.'],
     editorial_tech:['Editorial Tech','Divulgazione tecnologica: antracite e ciano, sottotitoli bianchi sobri con parole chiave in ciano, grafiche modulari pulite in alto.'],
     dynamic_social:['Social dinamico','Gancio più forte: testo grande e animato (impulso solo con tempi parola verificati), accento acceso. Non a ogni taglio.']};
@@ -25,7 +25,7 @@ function createLibraryStyleUI({element,button,post,scope,command,report}){
   const FALLBACK={no_captions_tokens_stored:'Nessun sottotitolo: lo stile viene salvato e si applica quando li generi (poi riapplica lo stile).',
     untimed_cues_render_static:'Alcune frasi non hanno tempi parola verificati: restano statiche, con il solo colore delle parole chiave.',
     no_graphics_defaults_for_new_cards:'Nessuna scheda grafica: font e colori valgono per le schede che aggiungerai.'};
-  const VALUES={static:'statica',kinetic:'animata',word_focus:'parola per parola',custom:'personalizzato',
+  const VALUES={compact_vivo:"C2 · progressiva",static:'statica',kinetic:'animata',word_focus:'parola per parola',custom:'personalizzato',
     social:'social',minimal:'minimale',boxed:'riquadro',linear:'lineare',ease_out:'decelerata',ease_in_out:'morbida'};
   let project=null, catalog=null, chosen='', previewed=null, busyNow=true, context='';
 
@@ -81,6 +81,9 @@ function createLibraryStyleUI({element,button,post,scope,command,report}){
     previewButton.disabled=busyNow||!body;
     applyButton.disabled=busyNow||!body||previewed!==sig(body);
     for(const input of [accent,text,background,font,weight,size,treatment,reset])input.disabled=busyNow||!body;
+    if(profile()?.tokens.caption.behavior==='compact_vivo'){
+      font.disabled=weight.disabled=treatment.disabled=true;
+    }
     for(const r of group.querySelectorAll('input'))r.disabled=busyNow;
   }
   function value(v){
@@ -167,7 +170,7 @@ function createLibraryStyleUI({element,button,post,scope,command,report}){
     drawChoices();
     if(key!==context){
       context=key;previewed=null;result.replaceChildren();
-      chosen=p.style_profile?.profile_id&&catalog.profiles.some(x=>x.profile_id===p.style_profile.profile_id)?p.style_profile.profile_id:catalog.profiles[0].profile_id;
+      chosen=p.style_profile?.profile_id&&catalog.profiles.some(x=>x.profile_id===p.style_profile.profile_id)?p.style_profile.profile_id:(catalog.profiles.find(x=>x.profile_id==='moltisanti_signature')||catalog.profiles[0]).profile_id;
       fill();
       // Show the active profile's stored overrides as the starting draft.
       const o=p.style_profile?.profile_id===chosen?p.style_profile.overrides:{};
