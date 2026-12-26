@@ -467,9 +467,16 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertEqual(status, 200, raw.decode())
         self.assertEqual(self.service.state("shoot", "draft-a")["project"]["duration_ms"], 2000)
 
+    def test_local_brand_batch(self):
+        import runpy
+        self._video_sources()
+        script = Path(__file__).resolve().parents[1] / "scripts" / "apply_rattle_04.py"
+        runpy.run_path(str(script))["run"](self.port, "shoot", "draft-a")
+        self.assertEqual(self.service.job["done"], 2)
+
     def test_brand_across_sources(self):
         base, params, videos = self._video_sources()
-        request = dict(params, workflow_version=9, profile_id="moltisanti_signature")
+        request = dict(params, workflow_version=9, profile_id="ibrida_avorio")
         job = call_tool("pausio_apply_editorial_brand", request, self.client)
         self.assertEqual(job["total"], 2)
         self.service.worker.join(30)
@@ -481,7 +488,7 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertEqual(state["revision"], 0)
         for analysis in state["phases"]["video"]["by_source"].values():
             alt = analysis["alternatives"][0]
-            self.assertEqual(alt["commands"][-1]["payload"]["profile_id"], "moltisanti_signature")
+            self.assertEqual(alt["commands"][-1]["payload"]["profile_id"], "ibrida_avorio")
         status, _, raw = self._http("POST", "/api/library/workflow-brand",
             dict(base, workflow_version=11, profile_id="clean_tech"))
         self.assertEqual(status, 200, raw.decode())

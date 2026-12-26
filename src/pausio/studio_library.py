@@ -1164,6 +1164,8 @@ class SessionStudio:
             image_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.image_overlays],
             video_overlays=[(paths[c["asset_sha256"]], c) for c in tape.view.video_overlays],
             graphic_overlays=multi_output_graphics(tape),
+            ivory_brand=(tape.view.style_profile or {}).get("profile_id") == "ibrida_avorio" and
+                        (tape.view.style_profile or {}).get("version") == 1,
             graphic_style=style_profiles.graphic_style(tape.view.style_profile))
 
     def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None,

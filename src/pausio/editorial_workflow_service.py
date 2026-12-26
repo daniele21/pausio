@@ -321,8 +321,21 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                 for item in alternatives:
                     item.pop("duration_ms", None)
                 payload.update(alternatives=alternatives, take_coverage=analysis["take_coverage"])
-            if phase == "video" and state["brand_profile"]:
-                payload = branded(payload, state["brand_profile"])
+            if phase == "video":
+                if state["brand_profile"]:
+                    payload = branded(payload, state["brand_profile"])
+                elif isinstance(payload.get("alternatives"), list):
+                    # Default only new caption proposals without an explicit visual choice.
+                    payload = deepcopy(payload)
+                    for alt in payload["alternatives"]:
+                        if not isinstance(alt, dict) or alt.get("style_profile") or alt.get("caption_settings"):
+                            continue
+                        commands = wf._validate_commands(alt.get("commands"), phase="video")
+                        if any(c["type"] in ("caption.sources.generate", "caption.sources.set")
+                               and "style" not in c["payload"] for c in commands) and not any(
+                               c["type"] in ("style.profile.apply", "caption.configure", "caption.style")
+                               for c in commands):
+                            alt.update(branded({"alternatives": [alt]}, "ibrida_avorio")["alternatives"][0])
             normalized = wf.validate_analysis(
                 phase,
                 payload,

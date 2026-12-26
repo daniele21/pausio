@@ -365,3 +365,23 @@ Per applicare anche il profilo grafico usa per ultimo `style.profile.apply` con
 Controlla la revisione e usa `pausio_validate_montage_edits` prima di proporre o applicare.
 Nella fase Video v2 includi i comandi effettivi. Il campo descrittivo style_profile da solo
 non modifica la timeline. Non approvare né esportare automaticamente.
+
+## 04 · Ibrida Avorio
+
+In Video → Stile del brand seleziona 04 · Ibrida Avorio e usa **Applica a tutte e rigenera**.
+Da MCP passa `profile_id="ibrida_avorio"` a `pausio_apply_editorial_brand` con scope, variant,
+revision e workflow_version aggiornati. Interroga `pausio_get_montage_job` e verifica i
+preview_token di ogni alternativa. Per la sola timeline usa `style.profile.apply`
+con versione 1 e overrides vuoto. Le due operazioni hanno ambiti diversi.
+
+Il profilo usa il testo dei sottotitoli nella timeline di uscita. Per Rattle cerca
+rimborsi, vincoli e il nome del progetto, quindi collega le illustrazioni di esempio
+ai concetti riconosciuti. Con altri temi riprende le parole evidenziate. Le frasi
+senza tempi parola validi compaiono intere. Se esistono scene o overlay espliciti,
+la grafica automatica viene sospesa per l'intero montaggio e resta C2.
+I tempi variano con la trascrizione. Verifica le anteprime prima della scelta.
+
+Su macOS, con Studio locale già aggiornato, `python scripts/apply_rattle_04.py`
+usa la porta pubblicata da Studio e applica il profilo a tutte le proposte Video
+aperte di rattle/montaggio. Verifica che la timeline sia invariata e ogni proposta
+abbia una preview. Non seleziona una proposta e non avvia l'export.
