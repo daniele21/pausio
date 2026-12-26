@@ -13,7 +13,10 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 
+from . import avorio
 from . import cut_review
+from . import style_profiles
+from .project_commands import ProjectFormatError, multi_output_captions
 from .speech_integrity import load_evidence
 from typing import Any
 
@@ -321,8 +324,21 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                 for item in alternatives:
                     item.pop("duration_ms", None)
                 payload.update(alternatives=alternatives, take_coverage=analysis["take_coverage"])
-            if phase == "video" and state["brand_profile"]:
-                payload = branded(payload, state["brand_profile"])
+            if phase == "video":
+                if state["brand_profile"]:
+                    payload = branded(payload, state["brand_profile"])
+                elif isinstance(payload.get("alternatives"), list):
+                    # Default only new caption proposals without an explicit visual choice.
+                    payload = deepcopy(payload)
+                    for alt in payload["alternatives"]:
+                        if not isinstance(alt, dict) or alt.get("style_profile") or alt.get("caption_settings"):
+                            continue
+                        commands = wf._validate_commands(alt.get("commands"), phase="video")
+                        if any(c["type"] in ("caption.sources.generate", "caption.sources.set")
+                               and "style" not in c["payload"] for c in commands) and not any(
+                               c["type"] in ("style.profile.apply", "caption.configure", "caption.style")
+                               for c in commands):
+                            alt.update(branded({"alternatives": [alt]}, "ibrida_avorio")["alternatives"][0])
             normalized = wf.validate_analysis(
                 phase,
                 payload,
@@ -369,6 +385,30 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
 
 
 _PREVIEW_TOKEN_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _video_commands(video_alt: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return executable commands for a Video alternative, prepending its built-in style profile if unset."""
+    cmds = list(video_alt.get("commands") or [])
+    sp = video_alt.get("style_profile")
+    if (
+        isinstance(sp, str)
+        and sp
+        and not any(c.get("type") == "style.profile.apply" for c in cmds)
+    ):
+        try:
+            style_profiles.builtin(sp, 1)
+        except style_profiles.StyleProfileError:
+            pass
+        else:
+            cmds.insert(
+                0,
+                {
+                    "type": "style.profile.apply",
+                    "payload": {"profile_id": sp, "version": 1, "overrides": {}},
+                },
+            )
+    return cmds
 
 
 def preview_path(studio: Any, lib: Any, session: str, variant: str, tape: Any, token: str) -> Path:
@@ -444,7 +484,7 @@ def build_candidate_tape(
         audio_ana = store.get_analysis(lib.db, session, variant, audio_lock["analysis_id"])
         audio_alt = _find_alternative(audio_ana, audio_lock["alternative_id"])
         applied_clips = _strip_clips(audio_alt["clips"])
-        applied_cmds = list(audio_alt.get("commands") or []) + list(alt.get("commands") or [])
+        applied_cmds = list(audio_alt.get("commands") or []) + _video_commands(alt)
         _apply_cmd("clip.replace", {"clips": applied_clips})
         for cmd in applied_cmds:
             _apply_cmd(cmd["type"], cmd["payload"])
@@ -494,10 +534,11 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
             review = {"clip_texts": texts, "cuts": items,
                       "edges": edges, "verified_timing": checked}
         preview_token: str | None = None
+        rendered_visuals: list[dict[str, Any]] = []
         if analysis["phase"] in ("content", "audio", "video"):
             try:
                 state = _compute_state(studio, lib, session, variant, tape, takes)
-                _, candidate_token = build_candidate_tape(
+                candidate, candidate_token = build_candidate_tape(
                     studio,
                     lib,
                     session,
@@ -511,12 +552,37 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                 cached = preview_path(studio, lib, session, variant, tape, candidate_token)
                 if cached.is_file() and not cached.is_symlink():
                     preview_token = candidate_token
+                if (
+                    analysis["phase"] == "video"
+                    and (candidate.view.style_profile or {}).get("profile_id") == "ibrida_avorio"
+                ):
+                    cues = multi_output_captions(candidate)
+                    rendered_visuals = [
+                        {
+                            "output_start_ms": start,
+                            "duration_ms": max(100, stop - start),
+                            "kind": (
+                                f"avorio · {tag}"
+                                if tag in ("receipt", "code", "rules", "check")
+                                else "titolo animato"
+                            ),
+                            "label": title,
+                            "reason": (
+                                "Inserto avorio generato dal profilo ibrida_avorio"
+                                if tag in ("receipt", "code", "rules", "check")
+                                else f"Intestazione animata ({tag}) generata dal profilo ibrida_avorio"
+                            ),
+                        }
+                        for start, stop, tag, title in avorio.plan(cues)
+                    ]
             except (LibraryError, ProjectFormatError, OSError):
                 preview_token = None
+                rendered_visuals = []
         return {
             "alternative_id": alt["alternative_id"],
             "review": review,
             "preview_token": preview_token,
+            "rendered_visuals": rendered_visuals,
             "session": session,
             "variant": variant,
             "analysis_id": analysis["analysis_id"],
@@ -727,7 +793,7 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
                 _apply_cmd(cmd["type"], cmd["payload"])
             video_ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
             video_alt = _find_alternative(video_ana, lock["alternative_id"])
-            for cmd in video_alt.get("commands") or []:
+            for cmd in _video_commands(video_alt):
                 _apply_cmd(cmd["type"], cmd["payload"])
 
         studio._check_sources(lib, session, proposed, verify=True)

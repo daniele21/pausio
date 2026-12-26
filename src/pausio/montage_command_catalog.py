@@ -31,7 +31,7 @@ from .visual_transitions import MAX_TRANSITIONS
 
 # Bump when descriptor shape or capability report keys change incompatibly.
 CAPABILITIES_PROTOCOL = "pausio.capabilities/2"
-DESCRIPTOR_PAGE_SIZE = 6
+DESCRIPTOR_PAGE_SIZE = 5
 MAX_LOOKUP_TYPES = 8
 
 # Placeholder identifiers used by examples; real values come from

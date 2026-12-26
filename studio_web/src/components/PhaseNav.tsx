@@ -1,4 +1,9 @@
-import type { PhaseKey, PhaseStatus, WorkflowState } from '../api/types';
+import type {
+  PhaseKey,
+  PhaseStatus,
+  PreviewQueueState,
+  WorkflowState,
+} from '../api/types';
 import { PHASE_LABELS, PHASE_STATUS_LABELS } from '../utils/format';
 
 const PHASE_ORDER: PhaseKey[] = ['content', 'audio', 'video', 'review'];
@@ -6,6 +11,7 @@ const PHASE_ORDER: PhaseKey[] = ['content', 'audio', 'video', 'review'];
 interface PhaseNavProps {
   workflow: WorkflowState;
   viewingPhase: PhaseKey;
+  previewQueue?: PreviewQueueState | null;
   onSelectPhase: (phase: PhaseKey) => void;
   onOpenBrief: () => void;
 }
@@ -31,9 +37,13 @@ function statusPillClass(status: PhaseStatus): string {
 export function PhaseNav({
   workflow,
   viewingPhase,
+  previewQueue,
   onSelectPhase,
   onOpenBrief,
 }: PhaseNavProps) {
+  const activeCount = previewQueue?.active ? 1 : 0;
+  const queuedCount = previewQueue?.queued?.length ?? 0;
+  const totalPending = activeCount + queuedCount;
   const activePhase = workflow.active_phase;
   const hasBrief = Boolean(
     workflow.brief &&
@@ -80,30 +90,38 @@ export function PhaseNav({
           })}
         </div>
 
-        <button
-          type="button"
-          className={`btn ${hasBrief ? 'btn-outline' : 'btn-keep'} btn-sm`}
-          onClick={onOpenBrief}
-        >
-          {hasBrief ? 'Brief' : 'Compila Brief'}
-        </button>
-      </div>
-
-      <div className="wf-guidance" role="status">
-        <span className="wf-banner-text">
-          <strong>Prossimo passo:</strong>{' '}
-          {workflow.next_action ||
-            `Procedi con la fase ${PHASE_LABELS[activePhase].title}.`}
-        </span>
-        {viewingPhase !== activePhase ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          {totalPending > 0 ? (
+            <span
+              className="wf-queue-pill"
+              role="status"
+              title={`${activeCount} anteprima in render, ${queuedCount} in coda`}
+            >
+              <span className="wf-spinner wf-spinner-sm" aria-hidden="true" />
+              <span>
+                {queuedCount > 0
+                  ? `Anteprime: ${activeCount} attiva · ${queuedCount} in coda`
+                  : 'Anteprima in render'}
+              </span>
+            </span>
+          ) : null}
+          {viewingPhase !== activePhase ? (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => onSelectPhase(activePhase)}
+            >
+              Torna a {PHASE_LABELS[activePhase].title}
+            </button>
+          ) : null}
           <button
             type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => onSelectPhase(activePhase)}
+            className={`btn ${hasBrief ? 'btn-outline' : 'btn-keep'} btn-sm`}
+            onClick={onOpenBrief}
           >
-            Vai alla fase attiva ({PHASE_LABELS[activePhase].title})
+            {hasBrief ? 'Brief' : 'Compila Brief'}
           </button>
-        ) : null}
+        </div>
       </div>
     </nav>
   );

@@ -80,14 +80,14 @@ def styles(ass):
 
 class ProfileValidation(unittest.TestCase):
     def test_builtins_are_valid_distinct_and_documented(self):
-        self.assertEqual(sp.PROFILE_IDS, ("clean_tech", "dynamic_social", "editorial_explainer", "editorial_tech", "moltisanti_signature"))
+        self.assertEqual(sp.PROFILE_IDS, ("clean_tech", "dynamic_social", "editorial_explainer", "editorial_tech", "ibrida_avorio", "moltisanti_signature"))
         seen = set()
         for (ident, version), entry in sp.BUILTINS.items():
             tokens = sp.validate_tokens(entry["tokens"])
             self.assertTrue(entry["label"] and len(entry["intent"]) > 40, ident)
             self.assertTrue(60 <= tokens["caption"]["font_size"] <= 72)
             seen.add(json.dumps(tokens, sort_keys=True))
-        self.assertEqual(len(seen), 5)
+        self.assertEqual(len(seen), 6)
 
     def test_editorial_tech_profile_tokens_and_replay(self):
         tape = apply(video_one(), "editorial_tech", mapping=2)
@@ -378,7 +378,7 @@ class PreviewAndDiscovery(unittest.TestCase):
         self.assertEqual(report["feature_flags"]["style_profiles"], {"available": True, "requires": ["studio_grant.edit"]})
         summary = report["multi_take"]["command_discovery"]["style_profiles"]
         self.assertEqual([(p["profile_id"], p["version"]) for p in summary["profiles"]],
-                         [("clean_tech", 1), ("dynamic_social", 1), ("editorial_explainer", 1), ("editorial_tech", 1), ("moltisanti_signature", 1)])
+                         [("clean_tech", 1), ("dynamic_social", 1), ("editorial_explainer", 1), ("editorial_tech", 1), ("ibrida_avorio", 1), ("moltisanti_signature", 1)])
         self.assertEqual(summary["overridable"]["caption.font_size"], [60, 72])
         self.assertEqual(set(summary["overridable"]), set(sp.OVERRIDABLE))
         d = descriptor("style.profile.apply")

@@ -1,5 +1,3 @@
-import { AlternativePreview } from './AlternativePreview';
-import { AudioCompare } from './AudioCompare';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative } from '../api/client';
@@ -17,6 +15,9 @@ import {
   resolveTakeLabel,
   sumClipDurationMs,
 } from '../utils/format';
+import { useQuickAudio } from '../utils/quickAudio';
+import { AlternativePreview } from './AlternativePreview';
+import { DetailTabs } from './DetailTabs';
 
 interface AudioWorkspaceProps {
   workflow: WorkflowState;
@@ -54,12 +55,18 @@ export function AudioWorkspace({
 }: AudioWorkspaceProps) {
   const contentPhase = workflow.phases.content;
   const phase = workflow.phases.audio;
+  const videoPhase = workflow.phases.video;
   const sources = contentPhase.selection?.audio_sources ?? [];
   const [tab, setTab] = useState('');
-  const current = sources.find(x => x.alternative_id === tab)
-    ?? sources.find(x => x.alternative_id === phase.selection?.content_alternative_id)
-    ?? sources[0];
-  const contentSel = current ? {...current, clip_count: undefined} : contentPhase.selection;
+  const current =
+    sources.find((x) => x.alternative_id === tab) ??
+    sources.find(
+      (x) => x.alternative_id === phase.selection?.content_alternative_id,
+    ) ??
+    sources[0];
+  const contentSel = current
+    ? { ...current, clip_count: undefined }
+    : contentPhase.selection;
   const lockedContentAlt = contentPhase.analysis?.alternatives.find(
     (a) => a.alternative_id === contentSel?.alternative_id,
   );
@@ -73,16 +80,58 @@ export function AudioWorkspace({
     lockedContentAlt?.duration_ms ??
     sumClipDurationMs(lockedContentAlt?.clips);
 
-  const analysis = current ? phase.by_source?.[current.alternative_id] ?? null : phase.analysis;
-  const savedChoice = phase.selection?.video_sources?.find(x => x.content_alternative_id === current?.alternative_id);
-  const selection = savedChoice ?? (!current || phase.selection?.content_alternative_id === current.alternative_id
-    ? phase.selection : null);
+  const analysis = current
+    ? phase.by_source?.[current.alternative_id] ?? null
+    : phase.analysis;
+  const savedChoice = phase.selection?.video_sources?.find(
+    (x) => x.content_alternative_id === current?.alternative_id,
+  );
+  const selection =
+    savedChoice ??
+    (!current ||
+    phase.selection?.content_alternative_id === current.alternative_id
+      ? phase.selection
+      : null);
   const alternatives = [...(analysis?.alternatives ?? [])].sort(
     (a, b) => a.rank - b.rank,
   );
 
-  const [inspectedId, setInspectedId] = useState<string>('');
+  // Unified picking state across all sources (replaces duplicate AudioCompare block)
+  const groups =
+    sources.map((source) => ({
+      id: source.alternative_id,
+      name: source.title,
+      analysis: phase.by_source?.[source.alternative_id] ?? null,
+    })) ?? [];
+  const activeGroups = groups.length
+    ? groups
+    : [
+        {
+          id: 'single',
+          name: contentPhase.selection?.title ?? 'Montaggio',
+          analysis: phase.analysis,
+        },
+      ];
+  const savedList =
+    phase.selection?.video_sources ?? (phase.selection ? [phase.selection] : []);
+  const initialPicked = Object.fromEntries(
+    savedList.map((s) => [s.analysis_id, s.alternative_id]),
+  );
 
+  const [picked, setPicked] = useState<Record<string, string>>(initialPicked);
+  const [note, setNote] = useState(phase.selection?.reason ?? '');
+  const [inspectedId, setInspectedId] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<string>('edges');
+  const quickAudio = useQuickAudio(workflow.session);
+
+  useEffect(() => {
+    setPicked(
+      Object.fromEntries(
+        savedList.map((s) => [s.analysis_id, s.alternative_id]),
+      ),
+    );
+    setNote(phase.selection?.reason ?? '');
+  }, [workflow.session, workflow.variant, phase.selection?.selection_id]);
 
   useEffect(() => {
     if (!alternatives.length) {
@@ -134,6 +183,17 @@ export function AudioWorkspace({
         }
       : inspectedSummary;
 
+  const choices: AudioChoice[] = activeGroups.flatMap(({ analysis: gAna }) => {
+    if (!gAna) return [];
+    const altId = picked[gAna.analysis_id];
+    return gAna.alternatives.some((a) => a.alternative_id === altId)
+      ? [{ analysis_id: gAna.analysis_id, alternative_id: altId }]
+      : [];
+  });
+  const unchanged =
+    choices.length === savedList.length &&
+    choices.every((c) => initialPicked[c.analysis_id] === c.alternative_id);
+
   if (!contentSel) {
     return (
       <div className="wf-empty">
@@ -158,13 +218,24 @@ export function AudioWorkspace({
     <div className="wf-workspace">
       <div className="wf-context-bar">
         {sources.length > 1 ? (
-          <div className="wf-source-tabs" role="group" aria-label="Montaggi in confronto">
+          <div
+            className="wf-source-tabs"
+            role="group"
+            aria-label="Montaggi in confronto"
+          >
             {sources.map(({ alternative_id: id, title }) => {
+              const gAna = phase.by_source?.[id];
               const isCurrent = current?.alternative_id === id;
+              const isPickedHere = Boolean(gAna && picked[gAna.analysis_id]);
               const isChosen =
-                phase.selection?.video_sources?.some((s) => s.content_alternative_id === id) ||
-                phase.selection?.content_alternative_id === id;
-              const statusLabel = isChosen ? 'Scelta' : phase.by_source?.[id] ? 'Pronta' : 'Da analizzare';
+                phase.selection?.video_sources?.some(
+                  (s) => s.content_alternative_id === id,
+                ) || phase.selection?.content_alternative_id === id;
+              const statusLabel = isPickedHere || isChosen
+                ? 'Scelto'
+                : gAna
+                  ? 'Pronta'
+                  : 'Da analizzare';
               return (
                 <button
                   key={id}
@@ -174,14 +245,18 @@ export function AudioWorkspace({
                   onClick={() => setTab(id)}
                 >
                   <span className="wf-source-pill-title">{title}</span>
-                  <span className={`pill ${isChosen || phase.by_source?.[id] ? 'pill-selected' : 'pill-muted'}`}>
+                  <span
+                    className={`pill ${isPickedHere || isChosen ? 'pill-selected' : gAna ? 'pill-accent' : 'pill-muted'}`}
+                  >
                     {statusLabel}
                   </span>
                 </button>
               );
             })}
           </div>
-        ) : <div />}
+        ) : (
+          <div />
+        )}
 
         <div className="wf-context-meta">
           <span>
@@ -206,65 +281,116 @@ export function AudioWorkspace({
           Confronta <em>ritmo, pause e raccordi</em>
         </h1>
         {analysis?.summary ? (
-          <p className="wf-secondary wf-phase-summary">
-            {analysis.summary}
-          </p>
+          <p className="wf-secondary wf-phase-summary">{analysis.summary}</p>
         ) : null}
       </div>
 
-      <AudioCompare
-        key={workflow.session + workflow.variant + workflow.workflow_version}
-        workflow={workflow}
-        busy={selecting}
-        onSave={onSelectAlternative}
-      />
-
       {phase.stale_reason ? (
-        <div className="wf-banner wf-banner-warn" role="alert">
+        <div className="wf-banner wf-banner-warn wf-banner-compact" role="alert">
           <span className="wf-banner-text">
             <strong>Da rivalutare:</strong> {phase.stale_reason}
           </span>
         </div>
       ) : null}
 
+      {quickAudio.message ? (
+        <div className="wf-banner wf-banner-info wf-banner-compact" role="status">
+          <span className="wf-banner-text">{quickAudio.message}</span>
+        </div>
+      ) : null}
+
+      {/* Layer 1: single compact save bar replacing duplicate AudioCompare */}
+      {activeGroups.some((g) => g.analysis) ? (
+        <fieldset className="wf-selection-bar" disabled={selecting}>
+          <div className="wf-selection-bar-main">
+            <span className="wf-secondary" style={{ fontSize: '12.5px' }}>
+              Spunta un ritmo per ogni montaggio ({choices.length}/
+              {activeGroups.filter((g) => g.analysis).length} scelti) e usa{' '}
+              <strong>Ascolta</strong> per valutare i raccordi senza effetti.
+            </span>
+            <div className="wf-selection-bar-actions">
+              <input
+                className="wf-input wf-selection-note"
+                aria-label="Nota sulla scelta audio"
+                placeholder="Nota opzionale…"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!choices.length || unchanged || selecting}
+                onClick={() =>
+                  onSelectAlternative(
+                    choices[0].analysis_id,
+                    choices[0].alternative_id,
+                    note.trim() || 'Ritmi audio selezionati',
+                    sources.length > 0 ? choices : undefined,
+                  )
+                }
+              >
+                {unchanged && choices.length
+                  ? 'Ritmi salvati ✓'
+                  : `Porta in Video (${choices.length})`}
+              </button>
+            </div>
+          </div>
+          {videoPhase.analysis && !unchanged ? (
+            <p className="wf-selection-warn" role="alert">
+              Cambiando i ritmi dovrai aggiornare le direzioni Video.
+            </p>
+          ) : null}
+        </fieldset>
+      ) : null}
+
       {!analysis || alternatives.length === 0 ? (
         <div className="wf-empty">
           <h2>In attesa delle alternative di ritmo audio</h2>
           <p>
-            Chiedi a ChatGPT o Claude di valutare le pause e la protezione
-            delle parole per ciascun montaggio selezionato e di salvare fino a
-            4 profili audio per montaggio tramite{' '}
-            <span className="wf-code-inline">
-              pausio_save_editorial_analysis
-            </span>
+            Chiedi a ChatGPT o Claude di valutare le pause e la protezione delle
+            parole per ciascun montaggio selezionato e di salvare fino a 4
+            profili audio tramite{' '}
+            <span className="wf-code-inline">pausio_save_editorial_analysis</span>
             .
           </p>
         </div>
       ) : (
         <div className="wf-split">
-          <div className="wf-alt-list" role="listbox" aria-label="Alternative audio">
+          {/* Layer 1: unified card list with inline Pick + Quick Listen */}
+          <div
+            className="wf-alt-list"
+            role="listbox"
+            aria-label="Alternative audio"
+          >
             {alternatives.map((alt) => {
               const isInspected = alt.alternative_id === inspectedId;
-              const isLocked =
-                selection?.analysis_id === analysis.analysis_id &&
-                selection?.alternative_id === alt.alternative_id;
-              const duration =
-                alt.duration_ms ?? sumClipDurationMs(alt.clips);
+              const isPicked =
+                picked[analysis.analysis_id] === alt.alternative_id;
+              const playKey = `${analysis.analysis_id}/${alt.alternative_id}`;
+              const isPlaying = quickAudio.activeKey === playKey;
+              const duration = alt.duration_ms ?? sumClipDurationMs(alt.clips);
 
               return (
-                <button
+                <div
                   key={alt.alternative_id}
-                  type="button"
                   role="option"
                   aria-selected={isInspected}
+                  tabIndex={0}
                   className={[
                     'wf-alt-card',
+                    'wf-audio-card',
                     isInspected ? 'is-inspected' : '',
-                    isLocked ? 'is-locked' : '',
+                    isPicked ? 'is-locked' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                   onClick={() => setInspectedId(alt.alternative_id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setInspectedId(alt.alternative_id);
+                    }
+                  }}
                 >
                   <div className="wf-alt-top">
                     <div className="wf-alt-badges">
@@ -272,18 +398,16 @@ export function AudioWorkspace({
                       {alt.rank === 1 ? (
                         <span className="pill pill-accent">Consigliata</span>
                       ) : null}
-                      {isLocked ? (
-                        <span className="pill pill-selected">Scelta ✓</span>
-                      ) : null}
                       <span
                         className={`pill ${alt.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
                       >
-                        {alt.protected_words_ok
-                          ? 'Tempi ASR OK'
-                          : 'Da verificare'}
+                        {alt.protected_words_ok ? 'ASR OK' : 'Da verificare'}
                       </span>
                     </div>
-                    <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}>
+                    <span
+                      className="mono"
+                      style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}
+                    >
                       {formatMs(duration)}
                     </span>
                   </div>
@@ -296,36 +420,80 @@ export function AudioWorkspace({
                     <span>VAD: {alt.vad_profile || '—'}</span>
                   </div>
 
-                  {alt.identical_to ? (
-                    <span className="pill pill-muted" style={{ alignSelf: 'flex-start' }}>
-                      Identica a {alt.identical_to}
-                    </span>
-                  ) : null}
+                  <div
+                    className="wf-audio-card-actions"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <label
+                      className={`wf-select-chip${isPicked ? ' is-checked' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isPicked}
+                        onChange={() =>
+                          setPicked((prev) => ({
+                            ...prev,
+                            [analysis.analysis_id]:
+                              prev[analysis.analysis_id] === alt.alternative_id
+                                ? ''
+                                : alt.alternative_id,
+                          }))
+                        }
+                      />
+                      <span className="wf-select-chip-check" aria-hidden="true">
+                        {isPicked ? '✓' : '+'}
+                      </span>
+                      <span>{isPicked ? 'Selezionato' : 'Scegli'}</span>
+                    </label>
 
-                  {alt.rationale ? (
-                    <p className="wf-alt-copy">{alt.rationale}</p>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${isPlaying ? 'btn-primary' : 'btn-outline'}`}
+                      onClick={() =>
+                        isPlaying
+                          ? quickAudio.stop()
+                          : void quickAudio.play(playKey, alt.clips)
+                      }
+                    >
+                      {isPlaying ? 'Stop' : 'Ascolta'}
+                    </button>
+                  </div>
+
+                  {isPlaying ? (
+                    <div
+                      className="wf-audio-progress"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(1, duration)}
+                        value={Math.min(quickAudio.elapsed, duration)}
+                        aria-label="Posizione ascolto audio"
+                        onChange={(e) =>
+                          void quickAudio.play(
+                            playKey,
+                            alt.clips,
+                            Number(e.target.value),
+                          )
+                        }
+                      />
+                      <span className="wf-audio-elapsed mono tabular">
+                        {formatMs(quickAudio.elapsed)}
+                      </span>
+                    </div>
                   ) : null}
-                </button>
+                </div>
               );
             })}
           </div>
 
+          {/* Layer 2 (Video-first hero stage + side inspector with tabs) */}
           {detail ? (
-            <article className="wf-detail-pane" aria-label="Dettaglio ritmo audio">
-              <div className="wf-card-header" style={{ marginBottom: 0 }}>
-                <div>
-                  <p className="wf-eyebrow">Alternativa #{detail.rank}</p>
-                  <h2 className="wf-card-title">{detail.title}</h2>
-                </div>
-                <span
-                  className={`pill ${detail.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
-                >
-                  {detail.protected_words_ok
-                    ? 'Tempi ASR OK'
-                    : 'Da verificare'}
-                </span>
-              </div>
-
+            <article
+              className="wf-detail-pane"
+              aria-label="Dettaglio ritmo audio"
+            >
               <div className="wf-detail-with-preview">
                 <AlternativePreview
                   session={workflow.session}
@@ -335,13 +503,30 @@ export function AudioWorkspace({
                   analysisId={analysis.analysis_id}
                   alternativeId={detail.alternative_id}
                   initialToken={detailQuery.data?.preview_token}
+                  durationLabel={formatMs(
+                    detail.duration_ms ?? sumClipDurationMs(detail.clips),
+                  )}
                 />
                 <div className="wf-detail-body">
+                  <div className="wf-card-header" style={{ marginBottom: 0 }}>
+                    <div>
+                      <p className="wf-eyebrow">Alternativa #{detail.rank}</p>
+                      <h2 className="wf-card-title">{detail.title}</h2>
+                    </div>
+                    <span
+                      className={`pill ${detail.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
+                    >
+                      {detail.protected_words_ok ? 'Tempi ASR OK' : 'Da verificare'}
+                    </span>
+                  </div>
+
                   <div className="wf-metrics-grid">
                     <div className="wf-metric-box">
-                      <div className="wf-metric-label">Durata risultante</div>
+                      <div className="wf-metric-label">Durata</div>
                       <div className="wf-metric-value mono">
-                        {formatMs(detail.duration_ms ?? sumClipDurationMs(detail.clips))}
+                        {formatMs(
+                          detail.duration_ms ?? sumClipDurationMs(detail.clips),
+                        )}
                       </div>
                     </div>
                     <div className="wf-metric-box">
@@ -366,91 +551,143 @@ export function AudioWorkspace({
 
                   {detail.rationale ? (
                     <div className="wf-detail-section">
-                      <h3 className="wf-section-label">Motivazione</h3>
-                      <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
+                      <h3 className="wf-section-label">Perché sceglierlo</h3>
+                      <p className="wf-secondary" style={{ margin: 0 }}>
+                        {detail.rationale}
+                      </p>
                     </div>
                   ) : null}
 
                   {detail.tradeoffs ? (
                     <div className="wf-detail-section">
                       <h3 className="wf-section-label">Compromessi</h3>
-                      <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
+                      <p className="wf-muted" style={{ margin: 0 }}>
+                        {detail.tradeoffs}
+                      </p>
                     </div>
                   ) : null}
-                </div>
-              </div>
 
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">
-                  Bordi da ascoltare ({detail.uncertain_edges?.length ?? 0})
-                </h3>
-                {detail.uncertain_edges?.length ? (
-                  <div className="wf-item-list">
-                    {detail.uncertain_edges.map((edge, idx) => (
-                      <div
-                        key={`edge-${edge.output_ms}-${idx}`}
-                        className="wf-list-row"
-                      >
-                        <div className="wf-list-row-main">
-                          <div className="wf-list-row-title mono">
-                            {formatMs(edge.output_ms)}
-                          </div>
-                          <div className="wf-list-row-reason">
-                            {edge.reason}
-                          </div>
-                        </div>
-                        <span className={edgePillClass(edge.status)}>
-                          {EDGE_STATUS_LABELS[edge.status] || edge.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="wf-muted" style={{ margin: 0 }}>
-                    Nessun bordo incerto segnalato da questa proposta.
-                  </p>
-                )}
-              </div>
+                  <DetailTabs
+                    ariaLabel="Ispezione ritmo audio"
+                    active={activeTab}
+                    onChange={setActiveTab}
+                    tabs={[
+                      {
+                        id: 'edges',
+                        label: 'Bordi da ascoltare',
+                        count: detail.uncertain_edges?.length ?? 0,
+                      },
+                      {
+                        id: 'clips',
+                        label: 'Clip risultanti',
+                        count: detail.clips?.length ?? 0,
+                      },
+                      { id: 'notes', label: 'Dettagli VAD e limiti' },
+                    ]}
+                  />
 
-              {detail.clips?.length ? (
-                <div className="wf-detail-section">
-                  <h3 className="wf-section-label">
-                    Clip dopo il taglio pause ({detail.clips.length})
-                  </h3>
-                  <div className="wf-item-list">
-                    {detail.clips.map((clip, idx) => (
-                      <div
-                        key={`ac-${clip.asset_id}-${clip.start_ms}-${idx}`}
-                        className="wf-list-row"
-                      >
-                        <div className="wf-list-row-main">
-                          <div className="wf-list-row-title">
-                            {resolveTakeLabel(clip.asset_id, takes)}
-                          </div>
-                          {clip.reason ? (
-                            <div className="wf-list-row-reason">
-                              {clip.reason}
+                  <div className="wf-tab-panel" role="tabpanel">
+                {activeTab === 'edges' ? (
+                  detail.uncertain_edges?.length ? (
+                    <div className="wf-item-list">
+                      {detail.uncertain_edges.map((edge, idx) => (
+                        <div
+                          key={`edge-${edge.output_ms}-${idx}`}
+                          className="wf-list-row"
+                        >
+                          <div className="wf-list-row-main">
+                            <div className="wf-list-row-title mono">
+                              {formatMs(edge.output_ms)}
                             </div>
-                          ) : null}
+                            <div className="wf-list-row-reason">
+                              {edge.reason}
+                            </div>
+                          </div>
+                          <span className={edgePillClass(edge.status)}>
+                            {EDGE_STATUS_LABELS[edge.status] || edge.status}
+                          </span>
                         </div>
-                        <span className="wf-list-row-time mono">
-                          {formatMs(clip.start_ms)} – {formatMs(clip.end_ms)}
-                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="wf-muted" style={{ margin: 0 }}>
+                      Nessun bordo incerto segnalato da questa proposta.
+                    </p>
+                  )
+                ) : null}
+
+                {activeTab === 'clips' ? (
+                  detail.clips?.length ? (
+                    <div className="wf-item-list">
+                      {detail.clips.map((clip, idx) => (
+                        <div
+                          key={`ac-${clip.asset_id}-${clip.start_ms}-${idx}`}
+                          className="wf-list-row"
+                        >
+                          <div className="wf-list-row-main">
+                            <div className="wf-list-row-title">
+                              {resolveTakeLabel(clip.asset_id, takes)}
+                            </div>
+                            {clip.reason ? (
+                              <div className="wf-list-row-reason">
+                                {clip.reason}
+                              </div>
+                            ) : null}
+                          </div>
+                          <span className="wf-list-row-time mono">
+                            {formatMs(clip.start_ms)} – {formatMs(clip.end_ms)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="wf-muted" style={{ margin: 0 }}>
+                      Nessuna clip presente.
+                    </p>
+                  )
+                ) : null}
+
+                {activeTab === 'notes' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">Profilo VAD</h3>
+                      <p className="wf-secondary" style={{ margin: 0 }}>
+                        {detail.vad_profile || 'Non specificato'}
+                      </p>
+                    </div>
+                    {detail.identical_to ? (
+                      <div className="wf-detail-section">
+                        <h3 className="wf-section-label">Equivalenza</h3>
+                        <p className="wf-muted" style={{ margin: 0 }}>
+                          Identica a {detail.identical_to}
+                        </p>
                       </div>
-                    ))}
+                    ) : null}
+                    {detail.limitations ? (
+                      <div className="wf-detail-section">
+                        <h3 className="wf-section-label">Limiti dichiarati</h3>
+                        <p className="wf-muted" style={{ margin: 0 }}>
+                          {detail.limitations}
+                        </p>
+                      </div>
+                    ) : null}
+                    {detail.evidence_refs?.length ? (
+                      <div className="wf-detail-section">
+                        <h3 className="wf-section-label">Evidenze</h3>
+                        <div className="wf-ref-list">
+                          {detail.evidence_refs.map((ref, idx) => (
+                            <span key={`${ref}-${idx}`} className="wf-ref-chip">
+                              {ref}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                   </div>
                 </div>
-              ) : null}
-
-              {detail.limitations ? (
-                <div className="wf-detail-section">
-                  <h3 className="wf-section-label">Limiti dichiarati</h3>
-                  <p className="wf-muted" style={{ margin: 0 }}>
-                    {detail.limitations}
-                  </p>
-                </div>
-              ) : null}
-
+              </div>
             </article>
           ) : null}
         </div>

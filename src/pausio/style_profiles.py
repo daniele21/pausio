@@ -161,6 +161,11 @@ BUILTINS: dict[tuple[str, int], dict[str, Any]] = {
         },
     },
 }
+_ivory = copy.deepcopy(BUILTINS[("moltisanti_signature", 1)])
+_ivory.update(label="04 · Ibrida Avorio", intent="Titoli animati in alto, dimostrazioni avorio e sottotitoli C2 con accento menta.")
+_ivory["tokens"]["palette"]["primary"] = "#F6F4ED"
+_ivory["tokens"]["density"]["max_graphics_per_minute"] = 6
+BUILTINS[("ibrida_avorio", 1)] = _ivory
 PROFILE_IDS = tuple(sorted({ident for ident, _ in BUILTINS}))
 MAX_VERSION = max(version for _, version in BUILTINS)
 # Token -> renderer mapping used for NEW applications (1 = SP-03, 2 = SP-04).

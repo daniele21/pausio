@@ -333,7 +333,7 @@ Per confrontare il contenuto salva tre schede natural/balanced/tight dopo paper 
 In Video apri **Stile del brand · tutte le proposte Video** e scegli **Applica a tutte e rigenera**.
 Lo stesso comando MCP è `pausio_apply_editorial_brand`. Richiede AI Director completo,
 tutti i take e i valori correnti di `scope`, `variant`, `revision`, `workflow_version` e
-`profile_id`. Usa `moltisanti_signature` per C2 A. Le alternative Video devono essere
+`profile_id`. Usa `ibrida_avorio` per la 04 con titoli e inserti oppure `moltisanti_signature` per il solo C2 A. Le alternative Video devono essere
 aggiornate e ancora aperte. La scelta vale per tutti i ritmi del montaggio e per le
 nuove proposte Video dello stesso montaggio. Altri progetti restano invariati.
 

@@ -10,7 +10,7 @@
 function createLibraryStyleUI({element,button,post,scope,command,report}){
   const $=id=>document.getElementById(id);
   const root=$('style-panel');
-  const NAMES={moltisanti_signature:['Moltisanti Signature','C2 · Inter Bold, riquadro progressivo e parole chiave in menta.'],clean_tech:['Pulito tecnico','Parla la persona: testo sobrio con contorno, un solo colore per le parole chiave, schede rare in alto.'],
+  const NAMES={ibrida_avorio:['04 · Ibrida Avorio','Titoli in alto, inserti avorio e sottotitoli C2.'],moltisanti_signature:['Moltisanti Signature','C2 · Inter Bold, riquadro progressivo e parole chiave in menta.'],clean_tech:['Pulito tecnico','Parla la persona: testo sobrio con contorno, un solo colore per le parole chiave, schede rare in alto.'],
     editorial_explainer:['Editoriale','Brevi schede con fonti e numeri: sottotitoli in riquadro, parole chiave calde, schede in alto a sinistra.'],
     editorial_tech:['Editorial Tech','Divulgazione tecnologica: antracite e ciano, sottotitoli bianchi sobri con parole chiave in ciano, grafiche modulari pulite in alto.'],
     dynamic_social:['Social dinamico','Gancio più forte: testo grande e animato (impulso solo con tempi parola verificati), accento acceso. Non a ogni taglio.']};
@@ -170,7 +170,7 @@ function createLibraryStyleUI({element,button,post,scope,command,report}){
     drawChoices();
     if(key!==context){
       context=key;previewed=null;result.replaceChildren();
-      chosen=p.style_profile?.profile_id&&catalog.profiles.some(x=>x.profile_id===p.style_profile.profile_id)?p.style_profile.profile_id:(catalog.profiles.find(x=>x.profile_id==='moltisanti_signature')||catalog.profiles[0]).profile_id;
+      chosen=p.style_profile?.profile_id&&catalog.profiles.some(x=>x.profile_id===p.style_profile.profile_id)?p.style_profile.profile_id:(catalog.profiles.find(x=>x.profile_id==='ibrida_avorio')||catalog.profiles[0]).profile_id;
       fill();
       // Show the active profile's stored overrides as the starting draft.
       const o=p.style_profile?.profile_id===chosen?p.style_profile.overrides:{};

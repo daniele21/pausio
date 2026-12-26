@@ -225,6 +225,7 @@ export interface WorkflowState {
 export interface AlternativeDetail {
   review?: {clip_texts:string[]; cuts:(CutItem & {insert_at:number | null})[]; edges:UncertainEdge[]; verified_timing:boolean};
   preview_token?: string | null;
+  rendered_visuals?: VisualBeat[];
   analysis_id: string;
   alternative_id: string;
   phase: EditablePhaseKey;
@@ -333,7 +334,7 @@ export interface ProjectSummary {
 }
 
 export interface JobState {
-  status: 'idle' | 'running' | 'done' | 'error';
+  status: 'idle' | 'running' | 'queued' | 'done' | 'error';
   kind: string | null;
   done: number;
   total: number;
@@ -341,6 +342,24 @@ export interface JobState {
   failed?: number;
   token?: string;
   reused?: boolean;
+  position?: number;
+}
+
+export interface PreviewQueueEntry {
+  token: string;
+  phase: EditablePhaseKey;
+  analysis_id: string;
+  alternative_id: string;
+  revision: number;
+  status: 'queued' | 'running' | 'done' | 'error';
+  position?: number;
+  error?: string | null;
+}
+
+export interface PreviewQueueState {
+  active: PreviewQueueEntry | null;
+  queued: PreviewQueueEntry[];
+  recent: PreviewQueueEntry[];
 }
 
 export interface McpAccessSummary {
@@ -368,4 +387,5 @@ export interface LibraryState {
   project: ProjectSummary | null;
   max_asset_bytes?: number;
   job: JobState;
+  preview_queue?: PreviewQueueState;
 }

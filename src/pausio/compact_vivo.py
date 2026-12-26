@@ -94,10 +94,13 @@ def strip(rows, now, end, config):
     return image
 
 
-def stage(folder, cues, config, first, stop):
+def stage(folder, cues, config, first, stop, *, ivory=False):
     """Private image2 input. Share identical adjacent frames without copying pixels."""
     if stop-first > 18000:
         raise ValueError("C2: massimo 10 minuti per render.")
+    if ivory:
+        from .avorio import plan, composite
+        beats = plan(cues)
     ordered = iter(sorted(cues, key=lambda c: c["start_ms"]))
     cue = next(ordered, None)
     prepared = last = previous = None
@@ -111,6 +114,8 @@ def stage(folder, cues, config, first, stop):
             if prepared is None:
                 prepared = layout(cue, config)
             image = strip(prepared, now, cue["end_ms"], config)
+        if ivory:
+            image = composite(image, now, beats, config)
         path = folder / f"c2-{frame-first:06d}.png"
         if image == last:
             path.hardlink_to(previous)

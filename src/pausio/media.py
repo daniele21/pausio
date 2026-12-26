@@ -311,6 +311,7 @@ def render(
     audio_report: dict | None = None,
     range_window: tuple[int, int] | None = None,
     graphic_style: dict | None = None,
+    ivory_brand: bool = False,
     range_audio: dict | None = None,
 ) -> list[str]:
     """Render ordered intervals in one re-encode; preserve aspect ratio with padding.
@@ -458,6 +459,8 @@ def render(
                                          else default_caption_config(caption_style))
         if config.get("behavior", config["preset"]) == "compact_vivo":
             c2 = config
+    ivory = bool(c2 and ivory_brand and
+                 not (scene_templates or graphic_overlays or image_overlays or video_overlays))
     # Process transforms BEFORE concat and captions; this maintains stable
     # subtitle/safe-zone coordinates and source-time mapping.
     try:
@@ -617,8 +620,8 @@ def render(
                 c2_frames = path.parent / "c2-%06d.png"
                 index = (piece_count if clip_sources is not None else 1) + len(audible_fx) + len(overlays)
                 filters.append(f"[{index}:v]settb=1/30,setpts=PTS+{frame_offset},"
-                               f"scale={size[0]}:{round(size[1]*220/768)},format=rgba[c2ink]")
-                y = round(size[1]*((520 + (c2["y_pct"]-68)*7.68 - 110)/768))
+                               f"scale={size[0]}:{size[1] if ivory else round(size[1]*220/768)},format=rgba[c2ink]")
+                y = 0 if ivory else round(size[1]*((520 + (c2["y_pct"]-68)*7.68 - 110)/768))
                 filters.append(f"[basev]ass=filename={path.as_posix()}[c2base]")
                 filters.append(f"[c2base][c2ink]overlay=0:{y}:eof_action=pass:repeatlast=0[outv]")
             else:
@@ -728,7 +731,7 @@ def render(
                     stop_ms = sum(plan["window"]) if plan else output_ms
                     try:
                         stage(subtitle_file.parent, captions, c2, frame_offset,
-                              (stop_ms * 30 + 999)//1000)
+                              (stop_ms * 30 + 999)//1000, ivory=ivory)
                     except (ValueError, OSError) as exc:
                         raise MediaError(f"Rendering C2: {exc}") from exc
                 subtitle_file.write_text(
