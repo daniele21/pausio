@@ -32,7 +32,7 @@ def audio_wav(path: Path, start_ms: int, duration_ms: int, *, library_input: boo
         require_binary("ffmpeg"), "-hide_banner", "-loglevel", "error",
         "-nostdin", "-ss", f"{start_ms/1000:.3f}", *(_INPUT_FLAGS if library_input else []), "-i", str(path),
         "-t", f"{duration_ms/1000:.3f}", "-map", "0:a:0", "-vn",
-        "-af", f"aresample={SAMPLE_RATE},atrim=end_sample={max_samples}",
+        "-af", f"aresample={SAMPLE_RATE}:async=1:first_pts=0,atrim=end_sample={max_samples}",
         "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
         "-f", "s16le", "pipe:1",
     ]

@@ -22,6 +22,7 @@ import unicodedata
 # (regular, bold) advance per class as a fraction of the ASS font size.
 _CLASSES = ("narrow", "wide", "upper", "lower", "digit", "space", "other")
 _TABLE: dict[str, tuple[tuple[float, ...], tuple[float, ...]]] = {
+    "Inter": ((.222, .665, .505, .391, .423, .186, .355), (.241, .675, .510, .412, .435, .195, .377)),
     "Arial": ((.230, .777, .618, .479, .496, .250, .410), (.265, .789, .627, .519, .496, .250, .430)),
     "Helvetica Neue": ((.224, .743, .578, .469, .476, .238, .395), (.236, .752, .588, .485, .469, .234, .406)),
     "Avenir Next": ((.200, .626, .487, .407, .422, .184, .349), (.231, .671, .512, .435, .473, .184, .379)),

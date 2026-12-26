@@ -523,6 +523,7 @@
                     "minimal",
                     "boxed",
                     "kinetic",
+                    "compact_vivo",
                     "word_focus"
                   ]
                 }
@@ -634,6 +635,7 @@
                     "minimal",
                     "boxed",
                     "kinetic",
+                    "compact_vivo",
                     "word_focus"
                   ]
                 }
@@ -709,6 +711,7 @@
                         "boxed",
                         "custom",
                         "kinetic",
+                        "compact_vivo",
                         "word_focus"
                       ]
                     },
@@ -747,9 +750,11 @@
                     "background": {
                       "type": "boolean"
                     },
+                    "behavior": {"enum": ["compact_vivo"]},
                     "font_family": {
                       "type": "string",
                       "enum": [
+                        "Inter",
                         "Arial",
                         "Helvetica Neue",
                         "Avenir Next",

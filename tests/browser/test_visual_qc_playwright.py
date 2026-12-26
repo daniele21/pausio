@@ -82,7 +82,7 @@ class VisualQCAudit(unittest.TestCase):
                     # Contact sheet: collapsed in the review flow, disabled without a current preview.
                     contact = page.locator('#contact-options')
                     self.assertFalse(contact.evaluate('el => el.open'))
-                    self.assertEqual(contact.evaluate('el => el.parentElement.id'), 'project-actions')
+                    self.assertEqual(contact.evaluate("el => el.closest('[data-workspace-group]').dataset.workspaceGroup"), 'review')
                     page.locator('#contact-options > summary').click()
                     self.assertTrue(page.locator('#contact-make').is_disabled())
                     self.assertIn('Genera prima', page.locator('#contact-status').inner_text())

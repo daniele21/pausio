@@ -104,6 +104,14 @@ class StyleProfileUI(unittest.TestCase):
                     self.assertEqual(project()["caption_config"], legacy_config)
                     page.locator("#redo").click()
                     wait_until(page, "() => document.querySelector('#style-status').textContent.includes('Social dinamico')")
+                    page.locator("#style-profile-moltisanti_signature").check()
+                    page.locator("#style-preview").click()
+                    wait_until(page, "() => !document.querySelector('#style-apply').disabled")
+                    page.locator("#style-apply").click()
+                    wait_until(page, "() => document.querySelector('#style-status').textContent.includes('Moltisanti Signature')")
+                    config = project()["caption_config"]
+                    self.assertEqual((config["behavior"], config["emphasis_color"], config["font_family"]),
+                                     ("compact_vivo", "#4BF6CB", "Inter"))
                     self.assertEqual(errors, [])
                     browser.close()
             finally:

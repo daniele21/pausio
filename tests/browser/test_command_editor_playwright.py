@@ -74,6 +74,7 @@ class CommandEditorAudit(unittest.TestCase):
                         page.locator('#command-editor-fields').screenshot(path=str(ARTIFACTS/f'command-editor-form-{kind}-320.png'))
                         page.set_viewport_size({'width':1440,'height':900})
                     if page.locator('#command-editor-rows > li').count():page.get_by_role('button',name='Svuota lotto').click()
+                    wait_until(page, "() => !document.querySelector('#command-editor-rows > li')")
                     self.assertEqual(page.locator('#command-editor-rows > li').count(),0)
                     # 1) clip.audio.gain from the generated form, prefilled with a real clip ID.
                     page.locator('#command-editor-type').select_option('clip.audio.gain')
@@ -131,6 +132,7 @@ class CommandEditorAudit(unittest.TestCase):
                     self.assertEqual(after['duration_ms'],projected)
                     self.assertEqual(after['clips'][0]['clip_id'],clip_a)
                     self.assertEqual((after['clips'][1]['start_ms'],after['clips'][1]['end_ms']),(200,1500))
+                    wait_until(page, "() => !document.querySelector('#command-editor-rows > li')")
                     self.assertEqual(page.locator('#command-editor-rows > li').count(),0)
                     self.assertIn('command-dry-run',requests);self.assertIn('command-batch',requests)
                     # 5) Undo stays available (one history step per command).

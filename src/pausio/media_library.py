@@ -35,7 +35,7 @@ DISK_RESERVE_BYTES = 256 * 1024**2
 CHUNK_BYTES = 1024**2
 SCHEMA_VERSION = 3
 MAX_BATCH = 32
-ASR_CACHE_VERSION = 1
+ASR_CACHE_VERSION = 2
 MAX_ASR_DURATION_MS = 30 * 60 * 1000
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _HASH = re.compile(r"[0-9a-f]{64}")
@@ -302,6 +302,10 @@ class MediaLibrary:
             sha = row["sha256"]
             records = []
             for item in self.db.execute("SELECT * FROM derived WHERE asset_id=? ORDER BY kind,cache_key", (sha,)):
+                # Legacy ASR clocks are relative to the first audio sample. Keep the
+                # files for replay but never offer them for new clip decisions.
+                if item["kind"] == "transcript" and json.loads(item["metadata"]).get("version") != ASR_CACHE_VERSION:
+                    continue
                 path = self._derived_path(sha, item["kind"], item["cache_key"])
                 records.append({"kind": item["kind"], "cache_key": item["cache_key"],
                                 "size_bytes": item["size_bytes"], "metadata": json.loads(item["metadata"]),

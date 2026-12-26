@@ -17,7 +17,7 @@ def decode(path, start, end):
     args = [require_binary("ffmpeg"), "-nostdin", "-v", "error", "-protocol_whitelist",
             "file", "-format_whitelist", "mov,matroska,webm", "-ss", f"{start/1000:.3f}",
             "-i", str(path), "-t", f"{(end-start)/1000:.3f}", "-map", "0:a:0",
-            "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"]
+            "-af", "aresample=16000:async=1:first_pts=0", "-ac", "1", "-ar", "16000", "-f", "s16le", "pipe:1"]
     return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                          timeout=180, check=True).stdout
 

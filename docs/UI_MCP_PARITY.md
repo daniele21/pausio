@@ -1083,3 +1083,13 @@ prima scelta per nuove bozze. L'azione Applica stile equivale a `caption.style`.
 La sezione Stile usa `style.profile.apply` anche per le grafiche. Genera prima i
 sottotitoli e applica poi eventuali personalizzazioni. Il renderer C2 usa Inter Bold
 con riquadro, anche quando il font manca sul sistema. Segui next_cursor per i cataloghi.
+
+### Sincronizzazione C2
+
+Le nuove trascrizioni locali includono il silenzio iniziale sui take con audio ritardato.
+Studio e MCP elencano la cache ASR v2. Le precedenti restano su disco per il replay.
+Rigenerare le trascrizioni e verificare i tagli prima di riutilizzare vecchie bozze.
+Il test sintetico usa AAC ritardato di 500 ms e confronta il primo frame dei sottotitoli
+in anteprima completa e di intervallo. La stima degli ingombri usa le righe C2.
+I tempi parola restano una stima del modello. Controllare il labiale nella preview renderizzata.
+Il limite C2 è 10 minuti. Solo il rendering FFmpeg mostra il movimento definitivo.
