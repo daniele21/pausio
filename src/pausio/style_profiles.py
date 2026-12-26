@@ -66,6 +66,24 @@ ANCHOR_POSITIONS = {"upper_left": (30, 18), "upper_center": (50, 18),
 
 _BASE_AUDIO = {"target_lufs": -14, "true_peak_tenths": -10}
 BUILTINS: dict[tuple[str, int], dict[str, Any]] = {
+    ("moltisanti_signature", 1): {
+        "label": "Moltisanti Signature",
+         "intent": "C2 · Sottotitoli progressivi Inter Bold, riquadri compatti e accento menta.",
+        "tokens": {
+            "palette": {"primary": "#1E293B", "secondary": "#64748B", "accent": "#4BF6CB",
+                        "text": "#FFFFFF", "background": "#081529"},
+            "type": {"primary_family": "Inter", "primary_weight": 700,
+                     "secondary_family": "Inter", "secondary_weight": 500},
+            "caption": {"behavior": "compact_vivo", "treatment": "box", "font_size": 68,
+                        "outline_size": 0, "outline_color": "#081529", "y_pct": 68},
+            "safe_area": {"top_pct": 8, "bottom_pct": 14, "side_pct": 6},
+            "graphics": {"anchor": "upper_center", "font_size": 56},
+            "layout": {"spacing_px": 16, "corner_radius_px": 12},
+            "motion": {"easing": "ease_out", "duration_ms": 220},
+            "density": {"max_graphics_per_minute": 2, "max_emphasis_per_cue": 1},
+            "audio": dict(_BASE_AUDIO),
+        },
+    },
     ("clean_tech", 1): {
         "label": "Clean Tech",
         "intent": "Speaker-led and minimal: understated sans type, outline captions, one accent "

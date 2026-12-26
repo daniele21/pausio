@@ -517,6 +517,7 @@
                       "minimal",
                       "boxed",
                       "kinetic",
+                      "compact_vivo",
                       "word_focus"
                     ]
                   }
@@ -742,6 +743,7 @@
                       "minimal",
                       "boxed",
                       "kinetic",
+                      "compact_vivo",
                       "word_focus"
                     ]
                   }
@@ -794,6 +796,7 @@
                           "boxed",
                           "custom",
                           "kinetic",
+                          "compact_vivo",
                           "word_focus"
                         ]
                       },
@@ -835,6 +838,7 @@
                       "font_family": {
                         "type": "string",
                         "enum": [
+                          "Inter",
                           "Arial",
                           "Helvetica Neue",
                           "Avenir Next",
@@ -850,6 +854,7 @@
                         "enum": [
                           "static",
                           "kinetic",
+                          "compact_vivo",
                           "word_focus"
                         ]
                       },
@@ -958,6 +963,7 @@
                       "type.primary_family": {
                         "type": "string",
                         "enum": [
+                          "Inter",
                           "Arial",
                           "Helvetica Neue",
                           "Avenir Next",
@@ -981,6 +987,7 @@
                       "type.secondary_family": {
                         "type": "string",
                         "enum": [
+                          "Inter",
                           "Arial",
                           "Helvetica Neue",
                           "Avenir Next",
@@ -1006,6 +1013,7 @@
                         "enum": [
                           "static",
                           "kinetic",
+                          "compact_vivo",
                           "word_focus"
                         ]
                       },
@@ -3138,6 +3146,7 @@
             "primary_family": {
               "type": "string",
               "enum": [
+                "Inter",
                 "Arial",
                 "Helvetica Neue",
                 "Avenir Next",
@@ -3161,6 +3170,7 @@
             "secondary_family": {
               "type": "string",
               "enum": [
+                "Inter",
                 "Arial",
                 "Helvetica Neue",
                 "Avenir Next",
@@ -3200,6 +3210,7 @@
               "enum": [
                 "static",
                 "kinetic",
+                "compact_vivo",
                 "word_focus"
               ]
             },

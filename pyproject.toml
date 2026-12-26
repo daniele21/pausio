@@ -7,7 +7,7 @@ name = "pausio"
 version = "0.1.0"
 description = "Local-first, reviewable editing plans for natural talking-head videos"
 readme = "README.md"
-dependencies = ["webrtcvad-wheels==2.0.14"]
+dependencies = ["webrtcvad-wheels==2.0.14", "Pillow>=11.3,<14"]
 requires-python = ">=3.11"
 authors = [{name = "Daniele Moltisanti"}]
 keywords = ["video", "editing", "ffmpeg", "shorts", "local-first"]
@@ -33,7 +33,7 @@ pausio = "pausio.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pausio = ["studio_static/*.html", "studio_static/*.css", "studio_static/*.js", "studio_static/*.svg", "studio_static/workflow/*.html", "studio_static/workflow/assets/*"]
+pausio = ["fonts/*.ttf", "fonts/*.txt", "studio_static/*.html", "studio_static/*.css", "studio_static/*.js", "studio_static/*.svg", "studio_static/workflow/*.html", "studio_static/workflow/assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

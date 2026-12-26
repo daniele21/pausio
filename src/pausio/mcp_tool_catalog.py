@@ -546,6 +546,7 @@ FEATURE_FLAGS = {
     "publication_readiness": {"available": True, "requires": ["studio_grant"]},
     "draft_comparison": {"available": True, "requires": ["studio_grant.edit"]},
     "experiment_log": {"available": True, "requires": ["studio_grant.edit"]},
+    # Includes moltisanti_signature v1 through shared command discovery.
     "style_profiles": {"available": True, "requires": ["studio_grant.edit"]},
     "final_approval_export": {"available": False, "requires": ["human_in_studio"]},
 }
