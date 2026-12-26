@@ -100,6 +100,9 @@ def _compute_state(
     # Alias `revision` for callers expecting the same field name as legacy endpoints,
     # and expose a human-readable `stale_reason` string alongside `stale_reasons`.
     state["revision"] = tape.revision
+    row = lib.db.execute("SELECT profile_id FROM editorial_brand_v2 WHERE session=? AND variant=?",
+                         (session, variant)).fetchone()
+    state["brand_profile"] = row[0] if row else None
     _reason_labels = {
         "brief_missing": "Brief editoriale mancante.",
         "brief_changed": "Brief aggiornato rispetto a questa analisi.",
@@ -161,6 +164,81 @@ def save_brief(studio: Any, args: dict[str, Any], access: Any | None = None) -> 
             brief_fp=brief_fp,
         )
         return _compute_state(studio, lib, session, variant, tape, takes)
+
+
+def branded(payload, profile):
+    """Replace presentation only. Keep source cues, emphasis, cuts and direction."""
+    from . import style_profiles
+    try:
+        config = style_profiles.caption_config(style_profiles.resolve(profile, 1, {}))
+    except style_profiles.StyleProfileError as exc:
+        raise LibraryError(str(exc)) from exc
+    result = deepcopy(payload)
+    if not isinstance(result.get("alternatives"), list):
+        raise LibraryError("Elenco proposte non valido.")
+    for alt in result["alternatives"]:
+        if not isinstance(alt, dict) or not isinstance(alt.get("commands", []), list):
+            raise LibraryError("Proposta video non valida.")
+        commands = wf._validate_commands(alt.get("commands", []), phase="video")
+        commands = [c for c in commands if c["type"] not in
+                    ("style.profile.apply", "caption.configure", "caption.style")]
+        commands.append({"type": "style.profile.apply",
+                         "payload": {"profile_id": profile, "version": 1, "overrides": {}}})
+        alt.update(commands=commands, style_profile=profile, caption_settings=config)
+    return result
+
+
+def apply_brand(studio, args, access=None):
+    key = "scope" if access is not None else "session"
+    studio._keys(args, (key, "variant", "revision", "workflow_version", "profile_id"))
+    with studio.mutation():
+        with studio.library() as lib, lib._write():
+            session, variant, tape, actor, takes, durations = _resolve_context(
+                studio, lib, args, access, key=key)
+            _check_revision(tape, args["revision"])
+            if access is not None:
+                access.limit(access.montage.experiment_writes, 12)
+            state = _compute_state(studio, lib, session, variant, tape, takes)
+            version = state["workflow_version"]
+            if type(args["workflow_version"]) is not int or args["workflow_version"] != version:
+                raise store.ConflictError("Workflow aggiornato. Ricarica le proposte.")
+            video = state["phases"]["video"]
+            lock = state["locks"].get("audio")
+            if not lock or video["stale"] or not video.get("by_source") or state["locks"].get("video"):
+                raise LibraryError("Servono proposte Video aggiornate e non bloccate.")
+            profile = args["profile_id"]
+            items = []
+            for origin, analysis in video["by_source"].items():
+                if analysis["parent_selection_id"] != lock["selection_id"]:
+                    raise LibraryError("Selezione Audio cambiata.")
+                payload = branded({k: analysis[k] for k in ("summary", "alternatives")}, profile)
+                try:
+                    normalized = wf.validate_analysis("video", payload, durations=durations,
+                        parent_selection=lock, parent_clips=None, take_ids=set(durations))
+                except wf.WorkflowValidationError as exc:
+                    raise LibraryError(str(exc)) from exc
+                normalized["content_alternative_id"] = origin
+                ident = analysis["analysis_id"]
+                if normalized["alternatives"] != analysis["alternatives"] or state["brand_profile"] != profile:
+                    ident = f"ana-video-{uuid.uuid4().hex[:16]}"
+                    store.save_analysis(lib.db, session, variant, expected_version=version, analysis_id=ident,
+                        phase="video", payload=normalized, actor=actor, brief_fp=state["brief_fingerprint"],
+                        takes_fp=state["takes_fingerprint"], parent_selection_id=lock["selection_id"])
+                    version += 1
+                for alt in normalized["alternatives"]:
+                    candidate, _ = build_candidate_tape(studio, lib, session, variant, tape, state,
+                                                        "video", ident, alt["alternative_id"])
+                    if not candidate.view.clips or sum(c["end_ms"] - c["start_ms"]
+                            for c in candidate.view.clips) > 180000:
+                        raise LibraryError("Anteprima Video limitata a 3 minuti.")
+                    items.append((ident, alt["alternative_id"]))
+            if not 1 <= len(items) <= 16:
+                raise LibraryError("Seleziona da 1 a 16 proposte video.")
+            lib.db.execute("INSERT OR REPLACE INTO editorial_brand_v2 VALUES (?, ?, ?)",
+                           (session, variant, profile))
+        return studio.start_job(dict(kind="brand-previews", session=session, variant=variant,
+            revision=tape.revision, workflow_version=version),
+            request_scope=access.scope if access is not None else None, brand_items=items)
 
 
 def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
@@ -243,6 +321,8 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                 for item in alternatives:
                     item.pop("duration_ms", None)
                 payload.update(alternatives=alternatives, take_coverage=analysis["take_coverage"])
+            if phase == "video" and state["brand_profile"]:
+                payload = branded(payload, state["brand_profile"])
             normalized = wf.validate_analysis(
                 phase,
                 payload,

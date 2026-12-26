@@ -455,6 +455,50 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertGreaterEqual(len(stale["archived_selections"]), 3)
 
     def test_multiple_sources(self):
+        base, params, videos = self._video_sources()
+        status, _, raw = self._http("POST", "/api/library/workflow-select", dict(
+            base, workflow_version=9, phase="video", analysis_id=videos["alt2"]["analysis_id"],
+            alternative_id="clean", reason="Test"))
+        self.assertEqual(status, 200, raw.decode())
+        state = json.loads(raw)
+        self.assertEqual(state["locks"]["video"]["content_alternative_id"], "alt2")
+        status, _, raw = self._http("POST", "/api/library/workflow-apply", dict(
+            base, workflow_version=10, phase="video"))
+        self.assertEqual(status, 200, raw.decode())
+        self.assertEqual(self.service.state("shoot", "draft-a")["project"]["duration_ms"], 2000)
+
+    def test_brand_across_sources(self):
+        base, params, videos = self._video_sources()
+        request = dict(params, workflow_version=9, profile_id="moltisanti_signature")
+        job = call_tool("pausio_apply_editorial_brand", request, self.client)
+        self.assertEqual(job["total"], 2)
+        self.service.worker.join(30)
+        self.assertEqual(self.service.job["status"], "done", self.service.job)
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_apply_editorial_brand", request, self.client)
+        state = call_tool("pausio_get_editorial_workflow", {k: params[k] for k in ("scope", "variant")}, self.client)
+        self.assertEqual(state["workflow_version"], 11)
+        self.assertEqual(state["revision"], 0)
+        for analysis in state["phases"]["video"]["by_source"].values():
+            alt = analysis["alternatives"][0]
+            self.assertEqual(alt["commands"][-1]["payload"]["profile_id"], "moltisanti_signature")
+        status, _, raw = self._http("POST", "/api/library/workflow-brand",
+            dict(base, workflow_version=11, profile_id="clean_tech"))
+        self.assertEqual(status, 200, raw.decode())
+        self.service.worker.join(30)
+        self.assertEqual(self.service.job["done"], 2, self.service.job)
+
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", dict(
+            base, workflow_version=13, phase="video", content_alternative_id="alt1",
+            summary="Nuova proposta", alternatives=[dict(alternative_id="new", rank=1,
+            title="New", rationale="Test", tradeoffs="Test", direction_label="Clean")]))
+        self.assertEqual(status, 200, raw.decode())
+        state = json.loads(raw)
+        fresh = state["phases"]["video"]["by_source"]["alt1"]["alternatives"][0]
+        self.assertEqual(fresh["style_profile"], "clean_tech")
+        self.assertEqual(fresh["commands"][-1]["type"], "style.profile.apply")
+
+    def _video_sources(self):
         scope = self._grant_full_director()
         base = dict(session="shoot", variant="draft-a", revision=0)
         status, _, _ = self._http("POST", "/api/library/workflow-brief",
@@ -514,20 +558,14 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         with self.assertRaises(MCPToolError):
             call_tool("pausio_save_editorial_analysis", dict(video, workflow_version=7), self.client)
         for version, source in enumerate(["alt2", "alt1"], start=7):
-            state = call_tool("pausio_save_editorial_analysis", dict(
-                video, workflow_version=version, content_alternative_id=source), self.client)
+            data = dict(video, workflow_version=version, content_alternative_id=source)
+            data.pop("scope")
+            status, _, raw = self._http("POST", "/api/library/workflow-analysis", dict(data, **base))
+            self.assertEqual(status, 200, raw.decode())
+            state = json.loads(raw)
         videos = state["phases"]["video"]["by_source"]
         self.assertEqual(set(videos), {"alt1", "alt2"})
-        status, _, raw = self._http("POST", "/api/library/workflow-select", dict(
-            base, workflow_version=9, phase="video", analysis_id=videos["alt2"]["analysis_id"],
-            alternative_id="clean", reason="Test"))
-        self.assertEqual(status, 200, raw.decode())
-        state = json.loads(raw)
-        self.assertEqual(state["locks"]["video"]["content_alternative_id"], "alt2")
-        status, _, raw = self._http("POST", "/api/library/workflow-apply", dict(
-            base, workflow_version=10, phase="video"))
-        self.assertEqual(status, 200, raw.decode())
-        self.assertEqual(self.service.state("shoot", "draft-a")["project"]["duration_ms"], 2000)
+        return base, params, videos
 
     def test_restore_review_cut(self):
         scope = self._grant_full_director()

@@ -653,7 +653,7 @@ class SessionStudio:
             return {k: self.job[k] for k in ("kind","status","done","total","failed","reused")
                     if k in self.job} if self.job.get("id") else {"status":"idle"}
 
-    def start_job(self, body, *, resume_id=None, request_scope=None):
+    def start_job(self, body, *, resume_id=None, request_scope=None, brand_items=None):
         with self.mutation(), self.library() as lib:
             if not isinstance(body, dict):
                 raise LibraryError("Job non valido.")
@@ -745,6 +745,9 @@ class SessionStudio:
                 from .editorial_trials import baseline
                 baseline(self, lib, body)
                 total = 3
+            elif kind == "brand-previews" and brand_items:
+                body = {**body, "items": brand_items}
+                total = len(brand_items)
             elif kind == "workflow-preview":
                 from . import editorial_workflow_service as wf_svc
                 self._keys(body, ("kind", "session", "variant", "revision", "phase", "analysis_id", "alternative_id"))
@@ -998,58 +1001,64 @@ class SessionStudio:
                     from .editorial_trials import run
                     with lib._write():
                         run(self, lib, body)
-                elif kind == "workflow-preview":
+                elif kind in ("workflow-preview", "brand-previews"):
                     from . import editorial_workflow_service as wf_svc
                     variant = body["variant"]
-                    with lib._write():
-                        tape = self._tape(lib, session, variant)
-                        if tape.revision != body["revision"]:
-                            raise LibraryError("Il montaggio è cambiato; aggiorna lo stato e riprova.")
-                        takes = lib.list_media(session)
-                        state = wf_svc._compute_state(self, lib, session, variant, tape, takes)
-                        candidate, token = wf_svc.build_candidate_tape(
-                            self,
-                            lib,
-                            session,
-                            variant,
-                            tape,
-                            state,
-                            body["phase"],
-                            body["analysis_id"],
-                            body["alternative_id"],
-                        )
-                        paths = self._check_sources(lib, session, candidate, verify=True)
-                        clips = candidate.view.clips
-                        duration = sum(c["end_ms"] - c["start_ms"] for c in clips)
-                        out = wf_svc.preview_path(self, lib, session, variant, tape, token)
-                        lib._space(64 * 1024**2)
-                        size = (360, 640)
-                        with tempfile.TemporaryDirectory(prefix=".wfprev-", dir=out.parent) as tmp:
-                            staged = Path(tmp) / "preview.mp4"
-                            segments, inputs, options = self._render_inputs(candidate, paths)
-                            render(inputs[0][0], staged, segments, size=size, **options)
-                            if staged.stat().st_size > 64 * 1024**2:
-                                raise LibraryError("Anteprima oltre 64 MiB.")
-                            info = probe(staged)
-                            if (
-                                abs(info.duration_ms - duration) > max(150, len(clips) * 50)
-                                or (info.width, info.height) != size
-                                or info.has_audio != (any(a for _, a in inputs) or bool(candidate.view.audio_clips))
-                            ):
-                                raise LibraryError("Verifica anteprima fallita.")
-                            staged.chmod(0o600)
-                            staged.replace(out)
-                        previews = [
-                            p
-                            for p in out.parent.glob("wf-preview-*.mp4")
-                            if re.fullmatch(r"wf-preview-[0-9a-f]{64}\.mp4", p.name)
-                            and p.is_file()
-                            and not p.is_symlink()
-                        ]
-                        previews.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-                        for old in previews[16:]:
-                            old.unlink(missing_ok=True)
-                        self.job = {**self.job, "done": 1, "token": token}
+                    items = body.get("items") or [(body["analysis_id"], body["alternative_id"])]
+                    for index, (analysis_id, alternative_id) in enumerate(items, 1):
+                        if self.closed:
+                            raise LibraryError("Studio chiuso.")
+                        with lib._write():
+                            tape = self._tape(lib, session, variant)
+                            if tape.revision != body["revision"]:
+                                raise LibraryError("Il montaggio è cambiato; aggiorna lo stato e riprova.")
+                            takes = lib.list_media(session)
+                            state = wf_svc._compute_state(self, lib, session, variant, tape, takes)
+                            if kind == "brand-previews" and state["workflow_version"] != body["workflow_version"]:
+                                raise LibraryError("Workflow cambiato. Ripeti la generazione.")
+                            candidate, token = wf_svc.build_candidate_tape(
+                                self,
+                                lib,
+                                session,
+                                variant,
+                                tape,
+                                state,
+                                body.get("phase", "video"),
+                                analysis_id,
+                                alternative_id,
+                            )
+                            paths = self._check_sources(lib, session, candidate, verify=True)
+                            clips = candidate.view.clips
+                            duration = sum(c["end_ms"] - c["start_ms"] for c in clips)
+                            out = wf_svc.preview_path(self, lib, session, variant, tape, token)
+                            lib._space(64 * 1024**2)
+                            size = (360, 640)
+                            with tempfile.TemporaryDirectory(prefix=".wfprev-", dir=out.parent) as tmp:
+                                staged = Path(tmp) / "preview.mp4"
+                                segments, inputs, options = self._render_inputs(candidate, paths)
+                                render(inputs[0][0], staged, segments, size=size, **options)
+                                if staged.stat().st_size > 64 * 1024**2:
+                                    raise LibraryError("Anteprima oltre 64 MiB.")
+                                info = probe(staged)
+                                if (
+                                    abs(info.duration_ms - duration) > max(150, len(clips) * 50)
+                                    or (info.width, info.height) != size
+                                    or info.has_audio != (any(a for _, a in inputs) or bool(candidate.view.audio_clips))
+                                ):
+                                    raise LibraryError("Verifica anteprima fallita.")
+                                staged.chmod(0o600)
+                                staged.replace(out)
+                            previews = [
+                                p
+                                for p in out.parent.glob("wf-preview-*.mp4")
+                                if re.fullmatch(r"wf-preview-[0-9a-f]{64}\.mp4", p.name)
+                                and p.is_file()
+                                and not p.is_symlink()
+                            ]
+                            previews.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                            for old in previews[16:]:
+                                old.unlink(missing_ok=True)
+                            self.job = {**self.job, "done": index, "token": token}
                 elif kind == "range":
                     result = montage_range.run(self, lib, body)
                     self.job = {**self.job, "done": 1, "range": result}

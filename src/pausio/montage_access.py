@@ -56,7 +56,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_get_montage_frame", "pausio_get_montage_audio", "pausio_import_montage_asset", "pausio_analyze_montage_face",
     "pausio_get_montage_readiness", "pausio_compare_montage_drafts", "pausio_record_montage_experiment",
     "pausio_generate_editorial_trials", "pausio_get_editorial_plan", "pausio_save_editorial_step",
-    "pausio_get_editorial_workflow", "pausio_save_editorial_brief", "pausio_save_editorial_analysis",
+    "pausio_get_editorial_workflow", "pausio_save_editorial_brief", "pausio_save_editorial_analysis", "pausio_apply_editorial_brand",
     "pausio_get_editorial_alternative", "pausio_select_editorial_alternative", "pausio_apply_editorial_selection",
     "pausio_generate_hyperframes_asset",
 })
@@ -284,6 +284,9 @@ class MontageAccess:
         if op == "pausio_save_editorial_brief":
             from . import editorial_workflow_service as wf_service
             return wf_service.save_brief(studio, args, access)
+        if op == "pausio_apply_editorial_brand":
+            from . import editorial_workflow_service as wf_service
+            return wf_service.apply_brand(studio, args, access)
         if op == "pausio_save_editorial_analysis":
             from . import editorial_workflow_service as wf_service
             return wf_service.save_analysis(studio, args, access)
@@ -362,9 +365,11 @@ class MontageAccess:
             with studio.library() as lib:
                 tape = self.bound(access, studio, lib, args)
             job = studio.job
-            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review", "range", "hyperframes", "editorial-trials"):
+            if studio.job_scope != access.scope or job["kind"] not in ("vad-benchmark", "pause-analysis", "face-reframe", "preview", "review", "range", "hyperframes", "editorial-trials", "brand-previews"):
                 return {"job": None}
             result = {k: job[k] for k in ("kind", "status", "done", "total")}
+            if job["kind"] == "brand-previews" and job["status"] == "error":
+                result["error"] = job.get("error")
             if job["kind"] == "range":
                 if job.get("window"):
                     result["window"] = job["window"]

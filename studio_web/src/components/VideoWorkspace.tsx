@@ -1,3 +1,4 @@
+import { BrandControl } from './BrandControl';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlternativePreview } from './AlternativePreview';
@@ -142,6 +143,7 @@ export function VideoWorkspace({
   return (
     <div className="wf-workspace">
       <div className="wf-context-bar">
+        <BrandControl key={workflow.session + "/" + workflow.variant} workflow={workflow} />
         {sources.length > 0 ? (
           <div className="wf-source-tabs" role="group" aria-label="Sorgenti audio per Video">
             {sources.map((source) => {
