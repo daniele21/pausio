@@ -264,8 +264,12 @@ class ExamplesReplayThroughRealStaging(unittest.TestCase):
         self.assertEqual(agent.view.caption_config["behavior"], "compact_vivo")
         payload = descriptor("caption.sources.generate")["example"]
         payload.pop("style")
-        self.assertEqual(stage("caption.sources.generate", payload).view.caption_style,
-                         "compact_vivo")
+        generated = stage("caption.sources.generate", payload).view
+        self.assertEqual(generated.style_profile["profile_id"], "ibrida_avorio")
+        self.assertEqual(generated.caption_config["behavior"], "compact_vivo")
+        self.assertEqual(generated.caption_style, "custom")
+        explicit = stage("caption.sources.generate", {**payload, "style": "compact_vivo"}).view
+        self.assertEqual(explicit.caption_style, "compact_vivo")
 
     def test_each_example_stages_on_a_synthetic_tape(self):
         for kind in COMMAND_TYPES:
