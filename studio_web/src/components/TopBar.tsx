@@ -1,11 +1,15 @@
 import { advancedEditorUrl } from '../api/client';
 import type { McpAccessSummary, SessionItem } from '../api/types';
 
+export type StudioArea = 'library' | 'workflow';
+
 interface TopBarProps {
   sessions: SessionItem[];
   variants: string[];
   session: string;
   variant: string;
+  activeArea: StudioArea;
+  onAreaChange: (area: StudioArea) => void;
   mcpAccess?: McpAccessSummary | null;
   canStartDirector: boolean;
   directorBusy: boolean;
@@ -21,6 +25,8 @@ export function TopBar({
   variants,
   session,
   variant,
+  activeArea,
+  onAreaChange,
   mcpAccess,
   canStartDirector,
   directorBusy,
@@ -54,6 +60,29 @@ export function TopBar({
             pausio<span className="wf-brand-dot">.</span>
           </span>
         </a>
+
+        <span className="wf-divider" aria-hidden="true" />
+
+        <div className="wf-area-tabs" role="tablist" aria-label="Area Studio">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeArea === 'library'}
+            className={`wf-area-tab${activeArea === 'library' ? ' is-active' : ''}`}
+            onClick={() => onAreaChange('library')}
+          >
+            Libreria
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeArea === 'workflow'}
+            className={`wf-area-tab${activeArea === 'workflow' ? ' is-active' : ''}`}
+            onClick={() => onAreaChange('workflow')}
+          >
+            Workflow
+          </button>
+        </div>
 
         <span className="wf-divider" aria-hidden="true" />
 
@@ -138,9 +167,6 @@ export function TopBar({
           href={advancedEditorUrl(session, variant)}
         >
           Editor avanzato
-        </a>
-        <a className="btn btn-ghost btn-sm" href="/">
-          Editor singolo
         </a>
       </div>
     </header>

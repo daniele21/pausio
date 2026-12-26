@@ -126,13 +126,17 @@ rendering, commands, observations, assets or preparation jobs.
   Agent proposals are revision- and variant-bound, validated atomically, clearly
   reviewed in Studio in proposal-only mode. An explicit, volatile AI Director
   grant authorizes direct atomic draft edits, never final approval/export.
-- Agent access is granted per selected take/variant. The v3 full AI Director
-  action includes all bounded working capabilities: text, preparation, source/
-  preview frame/audio observations, composition catalog and imports, edits and
-  previews. No per-feature approval or renewal. Full grants use process lifetime
-  and rolling hourly resource caps, with unchanged per-minute limits, local
-  revocation, replacement, final approval and shutdown. Legacy restricted and
-  proposal grants retain their independent permissions. Never share full source media.
+- Agent access is granted per selected take/variant. By explicit owner policy,
+  local loopback Studio (`/workflow`) auto-enables the v3 full AI Director
+  grant by default for the active unapproved variant until explicitly revoked
+  (`Revoca` disables auto-grant for that variant until manually restarted).
+  The v3 full AI Director action includes all bounded working capabilities:
+  text, preparation, source/preview frame/audio observations, composition
+  catalog and imports, edits and previews. No per-feature approval or renewal.
+  Full grants use process lifetime and rolling hourly resource caps, with
+  unchanged per-minute limits, local revocation, replacement, final approval
+  and shutdown. Legacy restricted and proposal grants retain their independent
+  permissions. Never share full source media.
 - An explicit agent edit allowlist and test must classify every v11 command.
   Do not auto-expose future commands or permit the agent to grant itself
   authorization, final approval, arbitrary paths or network access.

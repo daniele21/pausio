@@ -2128,6 +2128,144 @@ a {
   color: var(--muted);
 }
 
+/* TopBar Area Switcher (Libreria | Workflow) */
+.wf-area-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.wf-area-tab {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.wf-area-tab:hover {
+  color: var(--ink);
+}
+
+.wf-area-tab.is-active {
+  background: var(--accent-tint);
+  border-color: rgba(244, 173, 123, 0.42);
+  color: var(--accent);
+}
+
+/* Unified Media Library View inside /workflow */
+.wf-lib-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.wf-lib-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wf-lib-manage {
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 7px 12px;
+}
+
+.wf-lib-manage > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--ink-secondary);
+}
+
+.wf-lib-manage[open] > summary {
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+
+.wf-lib-manage-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.wf-lib-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 240px;
+  max-width: 380px;
+}
+
+.wf-lib-inline-form .wf-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 10px;
+}
+
+.wf-lib-variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wf-lib-split {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.wf-lib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: calc(100vh - 230px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.wf-lib-take-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.wf-lib-take-id {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+@media (max-width: 860px) {
+  .wf-lib-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wf-lib-list {
+    max-height: 280px;
+  }
+}
+
 .wf-saved-cut {
   width: min(100%, 720px);
   margin: 0 auto;

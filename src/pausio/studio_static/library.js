@@ -332,6 +332,9 @@
       setMonitorView(monitorView);
     }
   }
+  if (new URLSearchParams(window.location.search).get('mode') === 'edit') {
+    mode = 'edit';
+  }
   $('mode-videos').addEventListener('click',()=>setMode('videos'));
   $('mode-edit').addEventListener('click',()=>setMode('edit'));
   function drawTakes() {

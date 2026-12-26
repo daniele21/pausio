@@ -329,8 +329,9 @@ export function advancedEditorUrl(session: string, variant: string): string {
   const search = new URLSearchParams();
   if (session) search.set('session', session);
   if (variant) search.set('variant', variant);
+  search.set('mode', 'edit');
   const qs = search.toString();
-  return qs ? `/library?${qs}` : '/library';
+  return qs ? `/library?${qs}` : '/library?mode=edit';
 }
 
 export function applyBrand(w: WorkflowState, profile_id: string) {
