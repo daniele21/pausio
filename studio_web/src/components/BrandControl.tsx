@@ -5,7 +5,7 @@ import type { WorkflowState } from '../api/types';
 
 export function BrandControl({ workflow }: { workflow: WorkflowState }) {
   const cache = useQueryClient();
-  const [profile, setProfile] = useState(workflow.brand_profile ?? 'moltisanti_signature');
+  const [profile, setProfile] = useState(workflow.brand_profile ?? 'ibrida_avorio');
   const [progress, setProgress] = useState('');
   const update = useMutation({
     mutationFn: async () => {
@@ -27,9 +27,10 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
     <details>
       <summary>Stile del brand · tutte le proposte Video</summary>
       <p>Applica il profilo alle proposte attuali e future di questo montaggio.
-        Testi, enfasi e tagli restano invariati. Le anteprime vengono rigenerate.</p>
+        Testi, enfasi e tagli restano invariati. La 04 aggiunge titoli e inserti se non ci sono altri livelli grafici. Le anteprime vengono rigenerate.</p>
       <select aria-label="Profilo del brand" value={profile} disabled={update.isPending}
         onChange={event => setProfile(event.target.value)}>
+        <option value="ibrida_avorio">04 · Ibrida Avorio · C2 A</option>
         <option value="moltisanti_signature">Moltisanti Signature · C2 A</option>
         <option value="clean_tech">Clean Tech</option>
         <option value="editorial_explainer">Editorial Explainer</option>

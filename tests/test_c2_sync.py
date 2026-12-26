@@ -56,3 +56,22 @@ class SyncTest(unittest.TestCase):
             first = next(i for i in range(len(frames)//n)
                          if max(frames[i*n:(i+1)*n]) > 50)
             self.assertEqual(first, 12 if window else 24)
+
+    def test_ivory_inserts_share_the_output_clock(self):
+        if not ffmpeg_has_filter("ass"):
+            self.skipTest("libass unavailable")
+        from pausio import style_profiles as styles
+        from pausio.avorio import plan
+        self.assertEqual(plan([dict(text="Nessun esempio", start_ms=0)]), [])
+        cues = [dict(text="rimborsi", start_ms=300, end_ms=1200),
+                dict(text="Rattle e vincoli", start_ms=1200, end_ms=1920)]
+        config = styles.caption_config(styles.resolve("ibrida_avorio", 1, {}))
+        for window in (None, (400, 1000)):
+            out = self.root / "ivory.mp4"
+            render(self.source, out, (Interval(0,2000),), has_audio=True, overwrite=True,
+                   size=(360,640), clip_sources=((self.source, True),), range_window=window,
+                   caption_config=config, captions=cues, ivory_brand=True)
+            frames = subprocess.check_output(["ffmpeg","-v","error","-i",str(out),
+                "-vf","scale=90:160","-pix_fmt","gray","-f","rawvideo","-"], timeout=30)
+            first = next(i for i, pixel in enumerate(frames[::90*160]) if pixel > 200)
+            self.assertEqual(first, 0 if window else 9)
