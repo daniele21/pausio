@@ -225,6 +225,7 @@ export interface WorkflowState {
 export interface AlternativeDetail {
   review?: {clip_texts:string[]; cuts:(CutItem & {insert_at:number | null})[]; edges:UncertainEdge[]; verified_timing:boolean};
   preview_token?: string | null;
+  rendered_visuals?: VisualBeat[];
   analysis_id: string;
   alternative_id: string;
   phase: EditablePhaseKey;

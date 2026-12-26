@@ -1345,6 +1345,54 @@ class SessionStudio:
                         (tape.view.style_profile or {}).get("version") == 1,
             graphic_style=style_profiles.graphic_style(tape.view.style_profile))
 
+    def workflow_preview_frame(self, session, variant, revision, token, ms):
+        import subprocess
+        from .media import require_binary
+        from . import editorial_workflow_service as wf_svc
+
+        if not isinstance(ms, str) or not re.fullmatch(r"\d{1,6}", ms):
+            raise LibraryError("Timestamp frame non valido.")
+        pos_ms = int(ms)
+        if not 0 <= pos_ms <= 180_000:
+            raise LibraryError("Timestamp frame fuori intervallo.")
+        with self.library() as lib:
+            tape = self._tape(lib, session, variant)
+            if revision != str(tape.revision) or not token:
+                raise LibraryError("Anteprima configurazione superata.")
+            path = wf_svc.preview_path(self, lib, session, variant, tape, token)
+            if not path.is_file() or path.is_symlink():
+                raise LibraryError("Anteprima configurazione non disponibile.")
+        proc = subprocess.run(
+            [
+                require_binary("ffmpeg"),
+                "-hide_banner",
+                "-nostdin",
+                "-v",
+                "error",
+                "-ss",
+                f"{pos_ms / 1000:.3f}",
+                "-i",
+                str(path),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=144:256:force_original_aspect_ratio=decrease",
+                "-q:v",
+                "4",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "mjpeg",
+                "-",
+            ],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout or len(proc.stdout) > 512 * 1024:
+            raise LibraryError("Impossibile estrarre il frame di anteprima.")
+        return proc.stdout
+
     def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None,
                    start_ms=None, duration_ms=None, token=None):
         with self.library() as lib:

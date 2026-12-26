@@ -39,6 +39,8 @@ interface AlternativePreviewProps {
   alternativeId: string;
   initialToken?: string | null;
   durationLabel?: string;
+  seekRequest?: { ms: number; seq: number } | null;
+  onTokenChange?: (token: string | null) => void;
 }
 
 export function AlternativePreview({
@@ -50,9 +52,12 @@ export function AlternativePreview({
   alternativeId,
   initialToken,
   durationLabel,
+  seekRequest,
+  onTokenChange,
 }: AlternativePreviewProps) {
   const queue = useContext(PreviewQueueContext);
   const queryClient = useQueryClient();
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const [localToken, setLocalToken] = useState<string | null>(
     initialToken ?? null,
@@ -139,6 +144,26 @@ export function AlternativePreview({
         ? recentEntry.token
         : localToken;
 
+  useEffect(() => {
+    onTokenChange?.(effectiveToken);
+  }, [effectiveToken, onTokenChange]);
+
+  useEffect(() => {
+    if (!seekRequest || !videoRef.current) return;
+    const el = videoRef.current;
+    const targetS = Math.max(0, seekRequest.ms / 1000);
+    if (el.readyState >= 1) {
+      el.currentTime = targetS;
+    } else {
+      const onLoaded = () => {
+        el.currentTime = targetS;
+        el.removeEventListener('loadedmetadata', onLoaded);
+      };
+      el.addEventListener('loadedmetadata', onLoaded);
+      return () => el.removeEventListener('loadedmetadata', onLoaded);
+    }
+  }, [seekRequest?.seq, seekRequest?.ms]);
+
   const errorMessage =
     enqueueError ??
     (!isRunning && !queuedEntry && recentEntry?.status === 'error'
@@ -186,6 +211,7 @@ export function AlternativePreview({
       <div className="wf-alt-preview-box">
         {mediaUrl && !isRunning && !queuedEntry ? (
           <video
+            ref={videoRef}
             key={mediaUrl}
             controls
             playsInline

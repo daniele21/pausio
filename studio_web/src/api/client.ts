@@ -292,6 +292,24 @@ export function workflowPreviewMediaUrl(
   return `/api/library/media?${search.toString()}`;
 }
 
+export function workflowPreviewFrameUrl(
+  session: string,
+  variant: string,
+  revision: number,
+  token: string,
+  ms: number,
+): string {
+  const search = new URLSearchParams({
+    session,
+    variant,
+    kind: 'workflow-preview-frame',
+    revision: String(revision),
+    token,
+    ms: String(Math.max(0, Math.min(180000, Math.round(ms)))),
+  });
+  return `/api/library/media?${search.toString()}`;
+}
+
 export function mediaStreamUrl(
   session: string,
   variant: string,

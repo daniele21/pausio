@@ -1495,6 +1495,13 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Disposition", 'attachment; filename="pausio-multi.pausio.json"')
                 self.end_headers()
                 self.wfile.write(data)
+            elif action == "media" and not headers_only and set(args) == {"session", "variant", "kind", "revision", "token", "ms"} and args["kind"] == "workflow-preview-frame":
+                data = service.workflow_preview_frame(
+                    args["session"], args["variant"], args["revision"], args["token"], args["ms"]
+                )
+                self._headers(200, len(data), "image/jpeg")
+                self.end_headers()
+                self.wfile.write(data)
             elif action == "media" and (set(args) in ({"session", "asset"}, {"session", "asset", "proxy"}, {"session", "variant", "kind", "revision"})
                                         or (set(args) == {"session","variant","kind","revision","token"} and args["kind"] in ("natural","balanced","tight","workflow-preview"))
                                         or (set(args) == {"session", "variant", "kind", "revision", "start_ms", "duration_ms"} and args["kind"] == "range")):

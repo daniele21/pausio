@@ -1,7 +1,7 @@
 import { BrandControl } from './BrandControl';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { fetchWorkflowAlternative } from '../api/client';
+import { fetchWorkflowAlternative, workflowPreviewFrameUrl } from '../api/client';
 import type { VideoAlternative, WorkflowState } from '../api/types';
 import { formatMs, sumClipDurationMs } from '../utils/format';
 import { AlternativePreview } from './AlternativePreview';
@@ -74,6 +74,9 @@ export function VideoWorkspace({
   const [inspectedId, setInspectedId] = useState<string>('');
   const [reason, setReason] = useState<string>('');
   const [activeTab, setActiveTab] = useState<string>('beats');
+  const [beatFilter, setBeatFilter] = useState<'all' | 'visual' | 'camera'>('all');
+  const [previewToken, setPreviewToken] = useState<string | null>(null);
+  const [seekRequest, setSeekRequest] = useState<{ ms: number; seq: number } | null>(null);
 
   useEffect(() => {
     if (!alternatives.length) {
@@ -132,6 +135,32 @@ export function VideoWorkspace({
           ...(detailQuery.data.alternative as VideoAlternative),
         }
       : inspectedSummary;
+
+  const renderedVisuals =
+    detailQuery.data?.alternative_id === inspectedId
+      ? detailQuery.data.rendered_visuals ?? []
+      : [];
+  const mergedBeats = detail
+    ? [...renderedVisuals, ...(detail.visual_beats ?? [])].sort(
+        (a, b) => a.output_start_ms - b.output_start_ms,
+      )
+    : [];
+  const hasBuiltinVisuals =
+    renderedVisuals.length > 0 || detail?.style_profile === 'ibrida_avorio';
+  const isCameraBeat = (kind: string) => kind.toLowerCase() === 'camera';
+  const visualOnlyCount = mergedBeats.filter((b) => !isCameraBeat(b.kind)).length;
+  const cameraOnlyCount = mergedBeats.length - visualOnlyCount;
+  const visibleBeats =
+    beatFilter === 'visual'
+      ? mergedBeats.filter((b) => !isCameraBeat(b.kind))
+      : beatFilter === 'camera'
+        ? mergedBeats.filter((b) => isCameraBeat(b.kind))
+        : mergedBeats;
+  const activeToken =
+    previewToken ??
+    (detailQuery.data?.alternative_id === inspectedId
+      ? detailQuery.data.preview_token ?? null
+      : null);
 
   const isLockedSelection = Boolean(
     selection &&
@@ -321,6 +350,8 @@ export function VideoWorkspace({
                   alternativeId={detail.alternative_id}
                   initialToken={detailQuery.data?.preview_token}
                   durationLabel={formatMs(audioDurationMs)}
+                  seekRequest={seekRequest}
+                  onTokenChange={setPreviewToken}
                 />
                 <div className="wf-detail-body">
                   <div className="wf-card-header" style={{ marginBottom: 0 }}>
@@ -352,9 +383,9 @@ export function VideoWorkspace({
                       </div>
                     </div>
                     <div className="wf-metric-box">
-                      <div className="wf-metric-label">Beat visivi</div>
+                      <div className="wf-metric-label">Visual e beat</div>
                       <div className="wf-metric-value tabular">
-                        {detail.visual_beats?.length ?? 0}
+                        {mergedBeats.length}
                       </div>
                     </div>
                     <div className="wf-metric-box">
@@ -384,6 +415,7 @@ export function VideoWorkspace({
                   ) : null}
 
                   {(detail.visual_beats?.length ?? 0) > 0 &&
+                  !hasBuiltinVisuals &&
                   !(detail.commands ?? []).some((c) =>
                     GRAPHIC_CMD_PREFIXES.some((p) => c.type.startsWith(p)),
                   ) ? (
@@ -435,8 +467,8 @@ export function VideoWorkspace({
                     tabs={[
                       {
                         id: 'beats',
-                        label: 'Storyboard beat',
-                        count: detail.visual_beats?.length ?? 0,
+                        label: renderedVisuals.length ? 'Visual e beat' : 'Storyboard beat',
+                        count: mergedBeats.length,
                       },
                       {
                         id: 'commands',
@@ -449,43 +481,92 @@ export function VideoWorkspace({
 
                   <div className="wf-tab-panel" role="tabpanel">
                 {activeTab === 'beats' ? (
-                  detail.visual_beats?.length ? (
-                    <div className="wf-item-list">
-                      {detail.visual_beats.map((beat, idx) => (
-                        <div
-                          key={`beat-${beat.output_start_ms}-${idx}`}
-                          className="wf-beat-row"
-                        >
-                          <div>
-                            <div className="wf-beat-time mono">
-                              {formatMs(beat.output_start_ms)}
-                            </div>
-                            <div className="wf-beat-dur mono">
-                              {(beat.duration_ms / 1000).toFixed(2)} s
-                            </div>
-                          </div>
-                          <div style={{ minWidth: 0 }}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                gap: '6px',
-                                alignItems: 'center',
-                              }}
-                            >
-                              <strong style={{ fontSize: '13.5px' }}>
-                                {beat.label}
-                              </strong>
-                              <span className="pill">{beat.kind}</span>
-                            </div>
-                            {beat.reason ? (
-                              <div className="wf-list-row-reason">
-                                {beat.reason}
-                              </div>
-                            ) : null}
-                          </div>
+                  mergedBeats.length ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {visualOnlyCount > 0 && cameraOnlyCount > 0 ? (
+                        <div className="wf-beat-filter" role="group" aria-label="Filtra visual e beat">
+                          <button
+                            type="button"
+                            className={`wf-source-pill${beatFilter === 'all' ? ' is-active' : ''}`}
+                            onClick={() => setBeatFilter('all')}
+                          >
+                            Tutti ({mergedBeats.length})
+                          </button>
+                          <button
+                            type="button"
+                            className={`wf-source-pill${beatFilter === 'visual' ? ' is-active' : ''}`}
+                            onClick={() => setBeatFilter('visual')}
+                          >
+                            Visual ({visualOnlyCount})
+                          </button>
+                          <button
+                            type="button"
+                            className={`wf-source-pill${beatFilter === 'camera' ? ' is-active' : ''}`}
+                            onClick={() => setBeatFilter('camera')}
+                          >
+                            Camera ({cameraOnlyCount})
+                          </button>
                         </div>
-                      ))}
+                      ) : null}
+
+                      <div className="wf-visual-grid">
+                        {visibleBeats.map((beat, idx) => {
+                          const sampleMs =
+                            beat.output_start_ms +
+                            Math.min(Math.floor(beat.duration_ms / 2), 1200);
+                          const thumbUrl = activeToken
+                            ? workflowPreviewFrameUrl(
+                                workflow.session,
+                                workflow.variant,
+                                workflow.revision,
+                                activeToken,
+                                sampleMs,
+                              )
+                            : null;
+                          return (
+                            <button
+                              key={`beat-${beat.output_start_ms}-${beat.kind}-${idx}`}
+                              type="button"
+                              className="wf-visual-card"
+                              onClick={() =>
+                                setSeekRequest((prev) => ({
+                                  ms: sampleMs,
+                                  seq: (prev?.seq ?? 0) + 1,
+                                }))
+                              }
+                              title={`Vai a ${formatMs(sampleMs)} nel video`}
+                            >
+                              <div className="wf-visual-thumb">
+                                {thumbUrl ? (
+                                  <img
+                                    src={thumbUrl}
+                                    alt={beat.label}
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <span className="wf-visual-thumb-empty mono">
+                                    9:16
+                                  </span>
+                                )}
+                              </div>
+                              <div className="wf-visual-info">
+                                <div className="wf-visual-top">
+                                  <span className="wf-beat-time mono">
+                                    {formatMs(beat.output_start_ms)}
+                                  </span>
+                                  <span className="pill">{beat.kind}</span>
+                                </div>
+                                <strong className="wf-visual-title">
+                                  {beat.label}
+                                </strong>
+                                <span className="wf-visual-dur mono">
+                                  {(beat.duration_ms / 1000).toFixed(2)} s
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   ) : (
                     <p className="wf-muted" style={{ margin: 0 }}>

@@ -13,8 +13,10 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 
+from . import avorio
 from . import cut_review
 from . import style_profiles
+from .project_commands import ProjectFormatError, multi_output_captions
 from .speech_integrity import load_evidence
 from typing import Any
 
@@ -532,10 +534,11 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
             review = {"clip_texts": texts, "cuts": items,
                       "edges": edges, "verified_timing": checked}
         preview_token: str | None = None
+        rendered_visuals: list[dict[str, Any]] = []
         if analysis["phase"] in ("content", "audio", "video"):
             try:
                 state = _compute_state(studio, lib, session, variant, tape, takes)
-                _, candidate_token = build_candidate_tape(
+                candidate, candidate_token = build_candidate_tape(
                     studio,
                     lib,
                     session,
@@ -549,12 +552,37 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                 cached = preview_path(studio, lib, session, variant, tape, candidate_token)
                 if cached.is_file() and not cached.is_symlink():
                     preview_token = candidate_token
+                if (
+                    analysis["phase"] == "video"
+                    and (candidate.view.style_profile or {}).get("profile_id") == "ibrida_avorio"
+                ):
+                    cues = multi_output_captions(candidate)
+                    rendered_visuals = [
+                        {
+                            "output_start_ms": start,
+                            "duration_ms": max(100, stop - start),
+                            "kind": (
+                                f"avorio · {tag}"
+                                if tag in ("receipt", "code", "rules", "check")
+                                else "titolo animato"
+                            ),
+                            "label": title,
+                            "reason": (
+                                "Inserto avorio generato dal profilo ibrida_avorio"
+                                if tag in ("receipt", "code", "rules", "check")
+                                else f"Intestazione animata ({tag}) generata dal profilo ibrida_avorio"
+                            ),
+                        }
+                        for start, stop, tag, title in avorio.plan(cues)
+                    ]
             except (LibraryError, ProjectFormatError, OSError):
                 preview_token = None
+                rendered_visuals = []
         return {
             "alternative_id": alt["alternative_id"],
             "review": review,
             "preview_token": preview_token,
+            "rendered_visuals": rendered_visuals,
             "session": session,
             "variant": variant,
             "analysis_id": analysis["analysis_id"],

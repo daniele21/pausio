@@ -883,6 +883,24 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         )
         self.assertEqual(st, 400)
 
+        # Real JPEG thumbnail extraction from cached preview MP4
+        st, hdrs, jpg = self._http(
+            "GET",
+            f"/api/library/media?session=shoot&variant=draft-a&kind=workflow-preview-frame&revision=0&token={token}&ms=500",
+            headers={"X-Pausio-Client": "studio"},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("content-type") or hdrs.get("Content-Type"), "image/jpeg")
+        self.assertTrue(jpg.startswith(b"\xff\xd8\xff"))
+
+        # Out-of-range ms rejected
+        st, _, _ = self._http(
+            "GET",
+            f"/api/library/media?session=shoot&variant=draft-a&kind=workflow-preview-frame&revision=0&token={token}&ms=999999",
+            headers={"X-Pausio-Client": "studio"},
+        )
+        self.assertEqual(st, 400)
+
     def test_video_workflow_preview_renders_graphics_and_style_profile(self) -> None:
         from pausio.scene_templates import TEMPLATES
 
