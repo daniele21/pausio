@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { AlternativePreview } from './AlternativePreview';
 import { fetchWorkflowAlternative } from '../api/client';
 import type { VideoAlternative, WorkflowState } from '../api/types';
 import { formatMs, sumClipDurationMs } from '../utils/format';
@@ -139,38 +140,62 @@ export function VideoWorkspace({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {sources.map(source => {
-        const id = source.content_alternative_id;
-        const name = workflow.phases.content.selection?.audio_sources?.find(s => s.alternative_id === id)?.title;
-        return <button type="button" className={current === source ? 'btn btn-primary btn-wrap' : 'btn btn-ghost btn-wrap'}
-          key={id} aria-pressed={current === source} onClick={() => setTab(id)}>
-          {name} · {source.title} · {phase.by_source?.[id] ? 'Pronta' : 'Da analizzare'}
-        </button>;
-      })}
-      <div className="wf-locked-strip">
-        <span>
-          <strong>Audio bloccato ✓</strong> ·{' '}
-          <span className="tabular">{audioClipsCount} clip</span> ·{' '}
-          <span className="mono">{formatMs(audioDurationMs)}</span>
-          {!current && lockedAudioAlt?.title ? ` · ${lockedAudioAlt.title}` : ''}
-        </span>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={onGoToAudio}
-        >
-          Rivedi Audio
-        </button>
+    <div className="wf-workspace">
+      <div className="wf-context-bar">
+        {sources.length > 0 ? (
+          <div className="wf-source-tabs" role="group" aria-label="Sorgenti audio per Video">
+            {sources.map((source) => {
+              const id = source.content_alternative_id;
+              const name = workflow.phases.content.selection?.audio_sources?.find(
+                (s) => s.alternative_id === id,
+              )?.title;
+              const isCurrent = current === source;
+              const ready = Boolean(phase.by_source?.[id]);
+              return (
+                <button
+                  type="button"
+                  key={id}
+                  aria-pressed={isCurrent}
+                  className={`wf-source-pill${isCurrent ? ' is-active' : ''}`}
+                  onClick={() => setTab(id)}
+                >
+                  <span className="wf-source-pill-title">
+                    {name ? `${name} · ` : ''}
+                    {source.title}
+                  </span>
+                  <span className={`pill ${ready ? 'pill-selected' : 'pill-muted'}`}>
+                    {ready ? 'Pronta' : 'Da analizzare'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : <div />}
+
+        <div className="wf-context-meta">
+          <span>
+            <strong>Audio bloccato ✓</strong> ·{' '}
+            <span className="tabular">{audioClipsCount} clip</span> ·{' '}
+            <span className="mono">{formatMs(audioDurationMs)}</span>
+            {!current && lockedAudioAlt?.title ? ` · ${lockedAudioAlt.title}` : ''}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onGoToAudio}
+          >
+            Rivedi Audio
+          </button>
+        </div>
       </div>
 
-      <div>
+      <div className="wf-phase-head">
         <p className="wf-eyebrow">Fase 3 · Video</p>
         <h1 className="wf-page-title">
           Scegli la <em>direzione visiva</em>
         </h1>
         {analysis?.summary ? (
-          <p className="wf-secondary" style={{ marginTop: '6px', maxWidth: '780px' }}>
+          <p className="wf-secondary wf-phase-summary">
             {analysis.summary}
           </p>
         ) : null}
@@ -269,40 +294,53 @@ export function VideoWorkspace({
                 ) : null}
               </div>
 
-              <div className="wf-metrics-grid">
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Profilo stile</div>
-                  <div className="wf-metric-value" style={{ fontSize: '14px' }}>
-                    {detail.style_profile || '—'}
+              <div className="wf-detail-with-preview">
+                <AlternativePreview
+                  session={workflow.session}
+                  variant={workflow.variant}
+                  revision={workflow.revision}
+                  phase="video"
+                  analysisId={analysis.analysis_id}
+                  alternativeId={detail.alternative_id}
+                  initialToken={detailQuery.data?.preview_token}
+                />
+                <div className="wf-detail-body">
+                  <div className="wf-metrics-grid">
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Profilo stile</div>
+                      <div className="wf-metric-value" style={{ fontSize: '14px' }}>
+                        {detail.style_profile || '—'}
+                      </div>
+                    </div>
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Beat visivi</div>
+                      <div className="wf-metric-value tabular">
+                        {detail.visual_beats?.length ?? 0}
+                      </div>
+                    </div>
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Comandi tipizzati</div>
+                      <div className="wf-metric-value tabular">
+                        {detail.commands?.length ?? 0}
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Beat visivi</div>
-                  <div className="wf-metric-value tabular">
-                    {detail.visual_beats?.length ?? 0}
-                  </div>
-                </div>
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Comandi tipizzati</div>
-                  <div className="wf-metric-value tabular">
-                    {detail.commands?.length ?? 0}
-                  </div>
+
+                  {detail.rationale ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">Motivazione</h3>
+                      <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
+                    </div>
+                  ) : null}
+
+                  {detail.tradeoffs ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">Compromessi</h3>
+                      <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
+                    </div>
+                  ) : null}
                 </div>
               </div>
-
-              {detail.rationale ? (
-                <div className="wf-detail-section">
-                  <h3 className="wf-section-label">Motivazione</h3>
-                  <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
-                </div>
-              ) : null}
-
-              {detail.tradeoffs ? (
-                <div className="wf-detail-section">
-                  <h3 className="wf-section-label">Compromessi</h3>
-                  <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
-                </div>
-              ) : null}
 
               <div className="wf-detail-section">
                 <h3 className="wf-section-label">

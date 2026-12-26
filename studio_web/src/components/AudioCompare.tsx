@@ -98,43 +98,141 @@ export function AudioCompare({workflow, busy, onSave}: Props) {
   const unchanged = choices.length === saved.length &&
     choices.every(c => initial[c.analysis_id] === c.alternative_id);
   if (!groups.some(g => g.analysis)) return null;
-  return <section className="wf-action-box">
-    <strong>Confronta i ritmi</strong>
-    <p className="wf-muted">Ascolta i tagli senza effetti. Spunta al massimo un ritmo per montaggio. Ripremi la casella per escluderlo.</p>
-    {groups.map(({name, analysis}, i) => <fieldset key={i} style={{minWidth:0, border:'1px solid #79889566', borderRadius:10}}>
-      <legend>{name}</legend>
-      {!analysis && <span>Da analizzare</span>}
-      {analysis?.alternatives.map(alt => {
-        const id = analysis.analysis_id;
-        const key = id + '/' + alt.alternative_id;
-        const duration = sumClipDurationMs(alt.clips);
-        return <div key={key} style={{padding:'6px 0'}}>
-          <div style={{display:'flex', alignItems:'center', flexWrap:'wrap', gap:10}}>
-            <label style={{flex:'1 1 200px'}}>
-              <input type="checkbox" disabled={busy} checked={picked[id] === alt.alternative_id}
-                onChange={e => setPicked({...picked, [id]:e.target.checked ? alt.alternative_id : ''})}/> {alt.title}
-            </label>
-            <span className="mono">{formatMs(duration)}</span>
-            <button type="button" className="btn btn-ghost btn-sm" aria-label={(active === key ? 'Ferma ' : 'Ascolta ') + name + ' · ' + alt.title}
-              onClick={() => {
-                if (active === key) { stop.current(); setActive(''); setMessage(''); }
-                else void play(key, alt);
-              }}>{active === key ? 'Ferma' : 'Ascolta'}</button>
-          </div>
-          {active === key && <div>
-            <input aria-label="Posizione audio" style={{width:'100%'}} type="range" min={0} max={duration} value={elapsed}
-              disabled={!!message} onChange={e => void play(key, alt, Number(e.target.value))}/>
-            <span className="mono">{formatMs(elapsed)}</span>
-          </div>}
-        </div>;
-      })}
-    </fieldset>)}
-    <span role="status">{message}</span>
-    {video.analysis && !unchanged && <p role="alert">Cambiando selezione dovrai rivalutare il Video.</p>}
-    <input className="wf-input" aria-label="Nota sulla scelta" value={note} placeholder="Nota sulla scelta (opzionale)" onChange={e => setNote(e.target.value)}/>
-    <button className="btn btn-primary" disabled={busy || !choices.length || unchanged}
-      onClick={() => onSave(choices[0].analysis_id, choices[0].alternative_id, note.trim() || 'Scelta Audio', content.selection?.audio_sources ? choices : undefined)}>
-      {unchanged && choices.length ? 'Selezione salvata' : `Porta in Video (${choices.length})`}
-    </button>
-  </section>;
+  return (
+    <section className="wf-audio-compare" aria-label="Confronta i ritmi">
+      <div className="wf-audio-compare-head">
+        <div>
+          <strong>Confronta i ritmi</strong>
+          <p className="wf-muted" style={{ margin: '2px 0 0' }}>
+            Ascolta i tagli senza effetti. Scegli al massimo un ritmo per montaggio.
+          </p>
+        </div>
+        {message ? (
+          <span className="pill pill-muted" role="status">
+            {message}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="wf-audio-compare-grid">
+        {groups.map(({ name, analysis }, i) => (
+          <fieldset key={i} className="wf-audio-group">
+            <legend className="wf-audio-group-title">{name}</legend>
+            {!analysis ? (
+              <span className="wf-muted" style={{ fontSize: '12px' }}>
+                Da analizzare
+              </span>
+            ) : null}
+            {analysis?.alternatives.map((alt) => {
+              const id = analysis.analysis_id;
+              const key = id + '/' + alt.alternative_id;
+              const isPicked = picked[id] === alt.alternative_id;
+              const isPlaying = active === key;
+              const duration = sumClipDurationMs(alt.clips);
+              return (
+                <div
+                  key={key}
+                  className={`wf-audio-option${isPicked ? ' is-picked' : ''}${isPlaying ? ' is-playing' : ''}`}
+                >
+                  <div className="wf-audio-option-row">
+                    <label className="wf-audio-option-label">
+                      <input
+                        type="checkbox"
+                        disabled={busy}
+                        checked={isPicked}
+                        onChange={(e) =>
+                          setPicked({
+                            ...picked,
+                            [id]: e.target.checked ? alt.alternative_id : '',
+                          })
+                        }
+                      />
+                      <span className="wf-select-chip-check" aria-hidden="true">
+                        {isPicked ? '✓' : '+'}
+                      </span>
+                      <span className="wf-audio-option-title">{alt.title}</span>
+                    </label>
+                    <span className="mono wf-audio-duration">
+                      {formatMs(duration)}
+                    </span>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${isPlaying ? 'btn-primary' : 'btn-outline'}`}
+                      aria-label={
+                        (isPlaying ? 'Ferma ' : 'Ascolta ') +
+                        name +
+                        ' · ' +
+                        alt.title
+                      }
+                      onClick={() => {
+                        if (isPlaying) {
+                          stop.current();
+                          setActive('');
+                          setMessage('');
+                        } else {
+                          void play(key, alt);
+                        }
+                      }}
+                    >
+                      {isPlaying ? 'Ferma' : 'Ascolta'}
+                    </button>
+                  </div>
+                  {isPlaying ? (
+                    <div className="wf-audio-scrubber">
+                      <input
+                        aria-label="Posizione audio"
+                        type="range"
+                        min={0}
+                        max={duration}
+                        value={elapsed}
+                        disabled={!!message}
+                        onChange={(e) =>
+                          void play(key, alt, Number(e.target.value))
+                        }
+                      />
+                      <span className="mono wf-audio-elapsed">
+                        {formatMs(elapsed)}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </fieldset>
+        ))}
+      </div>
+
+      <div className="wf-selection-bar-actions wf-audio-compare-footer">
+        <input
+          className="wf-input wf-selection-note"
+          aria-label="Nota sulla scelta"
+          value={note}
+          placeholder="Nota opzionale…"
+          onChange={(e) => setNote(e.target.value)}
+        />
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || !choices.length || unchanged}
+          onClick={() =>
+            onSave(
+              choices[0].analysis_id,
+              choices[0].alternative_id,
+              note.trim() || 'Scelta Audio',
+              content.selection?.audio_sources ? choices : undefined,
+            )
+          }
+        >
+          {unchanged && choices.length
+            ? 'Selezione salvata ✓'
+            : `Porta in Video (${choices.length})`}
+        </button>
+      </div>
+      {video.analysis && !unchanged ? (
+        <p className="wf-selection-warn" role="alert">
+          Cambiando selezione dovrai rivalutare il Video.
+        </p>
+      ) : null}
+    </section>
+  );
 }

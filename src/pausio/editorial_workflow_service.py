@@ -6,8 +6,12 @@ materialization onto ``ProjectTape`` are identical for human and AI clients.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import re
 import uuid
 from copy import deepcopy
+from pathlib import Path
 
 from . import cut_review
 from .speech_integrity import load_evidence
@@ -284,6 +288,105 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
         return _compute_state(studio, lib, session, variant, tape, takes)
 
 
+_PREVIEW_TOKEN_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def preview_path(studio: Any, lib: Any, session: str, variant: str, tape: Any, token: str) -> Path:
+    if not isinstance(token, str) or not _PREVIEW_TOKEN_RE.fullmatch(token):
+        raise LibraryError("Token anteprima non valido.")
+    folder = studio._artifact(lib, session, variant, tape, "review").parent
+    path = folder / f"wf-preview-{token}.mp4"
+    if path.is_symlink():
+        raise LibraryError("Percorso anteprima non sicuro.")
+    return path
+
+
+def build_candidate_tape(
+    studio: Any,
+    lib: Any,
+    session: str,
+    variant: str,
+    tape: Any,
+    state: dict[str, Any],
+    phase: str,
+    analysis_id: str,
+    alternative_id: str,
+) -> tuple[Any, str]:
+    """Build an in-memory candidate ``ProjectTape`` and deterministic preview token.
+
+    Never saves to SQLite, never modifies ``tape``, and never allows
+    ``timeline.approve`` or commands outside ``MONTAGE_EDIT_TYPES``.
+    """
+    if phase not in ("content", "audio", "video"):
+        raise LibraryError(f"Fase non supportata per l'anteprima: {phase!r}.")
+    analysis = store.get_analysis(lib.db, session, variant, analysis_id)
+    if analysis is None or analysis.get("phase") != phase:
+        raise LibraryError("Analisi non trovata per questa fase.")
+    alt = _find_alternative(analysis, alternative_id)
+
+    proposed = tape
+
+    def _apply_cmd(cmd_type: str, cmd_payload: dict[str, Any]) -> None:
+        nonlocal proposed
+        if cmd_type == "timeline.approve" or cmd_type not in MONTAGE_EDIT_TYPES:
+            raise LibraryError(f"Comando non consentito nell'anteprima: {cmd_type!r}.")
+        try:
+            proposed = studio.edit_tape(lib, session, proposed, cmd_type, cmd_payload)
+        except ProjectFormatError as exc:
+            raise LibraryError(f"Comando {cmd_type} non valido: {exc}") from exc
+
+    if phase == "content":
+        applied_clips = _strip_clips(alt["clips"])
+        applied_cmds: list[dict[str, Any]] = []
+        _apply_cmd("clip.replace", {"clips": applied_clips})
+    elif phase == "audio":
+        applied_clips = _strip_clips(alt["clips"])
+        applied_cmds = list(alt.get("commands") or [])
+        _apply_cmd("clip.replace", {"clips": applied_clips})
+        for cmd in applied_cmds:
+            _apply_cmd(cmd["type"], cmd["payload"])
+    elif phase == "video":
+        audio_lock = state["locks"].get("audio")
+        if not audio_lock:
+            raise LibraryError("Selezione Audio bloccata richiesta per l'anteprima Video.")
+        if audio_lock.get("video_sources"):
+            origin = analysis.get("content_alternative_id")
+            audio_lock = next(
+                (
+                    source
+                    for source in audio_lock["video_sources"]
+                    if source["content_alternative_id"] == origin
+                ),
+                None,
+            )
+            if not audio_lock:
+                raise LibraryError("Ritmo Audio del Video non trovato.")
+        audio_ana = store.get_analysis(lib.db, session, variant, audio_lock["analysis_id"])
+        audio_alt = _find_alternative(audio_ana, audio_lock["alternative_id"])
+        applied_clips = _strip_clips(audio_alt["clips"])
+        applied_cmds = list(audio_alt.get("commands") or []) + list(alt.get("commands") or [])
+        _apply_cmd("clip.replace", {"clips": applied_clips})
+        for cmd in applied_cmds:
+            _apply_cmd(cmd["type"], cmd["payload"])
+
+    # Hash base tape digest + exact applied clips/commands (not random event_ids from edit_tape).
+    base_digest = chain(tape)[tape.history_cursor]
+    key_payload = json.dumps(
+        {
+            "v": 1,
+            "size": [360, 640],
+            "base": base_digest,
+            "clips": applied_clips,
+            "commands": applied_cmds,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    token = hashlib.sha256(key_payload).hexdigest()
+    return proposed, token
+
+
 def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
     key = "scope" if access is not None else "session"
     studio._keys(args, (key, "variant", "analysis_id", "alternative_id"))
@@ -310,9 +413,30 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                 budget -= len(texts[i])
             review = {"clip_texts": texts, "cuts": items,
                       "edges": edges, "verified_timing": checked}
+        preview_token: str | None = None
+        if analysis["phase"] in ("content", "audio", "video"):
+            try:
+                state = _compute_state(studio, lib, session, variant, tape, takes)
+                _, candidate_token = build_candidate_tape(
+                    studio,
+                    lib,
+                    session,
+                    variant,
+                    tape,
+                    state,
+                    analysis["phase"],
+                    analysis["analysis_id"],
+                    alt["alternative_id"],
+                )
+                cached = preview_path(studio, lib, session, variant, tape, candidate_token)
+                if cached.is_file() and not cached.is_symlink():
+                    preview_token = candidate_token
+            except (LibraryError, ProjectFormatError, OSError):
+                preview_token = None
         return {
             "alternative_id": alt["alternative_id"],
             "review": review,
+            "preview_token": preview_token,
             "session": session,
             "variant": variant,
             "analysis_id": analysis["analysis_id"],

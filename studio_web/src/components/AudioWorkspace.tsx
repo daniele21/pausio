@@ -1,3 +1,4 @@
+import { AlternativePreview } from './AlternativePreview';
 import { AudioCompare } from './AudioCompare';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -154,47 +155,69 @@ export function AudioWorkspace({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <AudioCompare key={workflow.session + workflow.variant + workflow.workflow_version}
-        workflow={workflow} busy={selecting} onSave={onSelectAlternative}/>
-      {sources.length > 1 && <div role="group" aria-label="Montaggi in confronto"
-        style={{display:'flex', flexWrap:'wrap', gap:8}}>
-        {sources.map(({alternative_id: id, title}) => (
-          <button key={id} type="button" aria-pressed={current?.alternative_id === id}
-            className={current?.alternative_id === id ? 'btn btn-primary btn-wrap' : 'btn btn-ghost btn-wrap'}
-            onClick={() => setTab(id)}>
-            {title} · {(phase.selection?.video_sources?.some(s => s.content_alternative_id === id) || phase.selection?.content_alternative_id === id) ? 'Scelta' :
-              phase.by_source?.[id] ? 'Pronta' : 'Da analizzare'}
+    <div className="wf-workspace">
+      <div className="wf-context-bar">
+        {sources.length > 1 ? (
+          <div className="wf-source-tabs" role="group" aria-label="Montaggi in confronto">
+            {sources.map(({ alternative_id: id, title }) => {
+              const isCurrent = current?.alternative_id === id;
+              const isChosen =
+                phase.selection?.video_sources?.some((s) => s.content_alternative_id === id) ||
+                phase.selection?.content_alternative_id === id;
+              const statusLabel = isChosen ? 'Scelta' : phase.by_source?.[id] ? 'Pronta' : 'Da analizzare';
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={isCurrent}
+                  className={`wf-source-pill${isCurrent ? ' is-active' : ''}`}
+                  onClick={() => setTab(id)}
+                >
+                  <span className="wf-source-pill-title">{title}</span>
+                  <span className={`pill ${isChosen || phase.by_source?.[id] ? 'pill-selected' : 'pill-muted'}`}>
+                    {statusLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : <div />}
+
+        <div className="wf-context-meta">
+          <span>
+            <strong>Contenuto bloccato ✓</strong> ·{' '}
+            <span className="tabular">{contentClipsCount} clip</span> ·{' '}
+            <span className="mono">{formatMs(contentDurationMs)}</span>
+            {lockedContentAlt?.title ? ` · ${lockedContentAlt.title}` : ''}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onGoToContent}
+          >
+            Rivedi Contenuto
           </button>
-        ))}
-      </div>}
-      <div className="wf-locked-strip">
-        <span>
-          <strong>Contenuto bloccato ✓</strong> ·{' '}
-          <span className="tabular">{contentClipsCount} clip</span> ·{' '}
-          <span className="mono">{formatMs(contentDurationMs)}</span>
-          {lockedContentAlt?.title ? ` · ${lockedContentAlt.title}` : ''}
-        </span>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={onGoToContent}
-        >
-          Rivedi Contenuto
-        </button>
+        </div>
       </div>
 
-      <div>
+      <div className="wf-phase-head">
         <p className="wf-eyebrow">Fase 2 · Audio</p>
         <h1 className="wf-page-title">
           Confronta <em>ritmo, pause e raccordi</em>
         </h1>
         {analysis?.summary ? (
-          <p className="wf-secondary" style={{ marginTop: '6px', maxWidth: '780px' }}>
+          <p className="wf-secondary wf-phase-summary">
             {analysis.summary}
           </p>
         ) : null}
       </div>
+
+      <AudioCompare
+        key={workflow.session + workflow.variant + workflow.workflow_version}
+        workflow={workflow}
+        busy={selecting}
+        onSave={onSelectAlternative}
+      />
 
       {phase.stale_reason ? (
         <div className="wf-banner wf-banner-warn" role="alert">
@@ -303,46 +326,59 @@ export function AudioWorkspace({
                 </span>
               </div>
 
-              <div className="wf-metrics-grid">
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Durata risultante</div>
-                  <div className="wf-metric-value mono">
-                    {formatMs(detail.duration_ms ?? sumClipDurationMs(detail.clips))}
+              <div className="wf-detail-with-preview">
+                <AlternativePreview
+                  session={workflow.session}
+                  variant={workflow.variant}
+                  revision={workflow.revision}
+                  phase="audio"
+                  analysisId={analysis.analysis_id}
+                  alternativeId={detail.alternative_id}
+                  initialToken={detailQuery.data?.preview_token}
+                />
+                <div className="wf-detail-body">
+                  <div className="wf-metrics-grid">
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Durata risultante</div>
+                      <div className="wf-metric-value mono">
+                        {formatMs(detail.duration_ms ?? sumClipDurationMs(detail.clips))}
+                      </div>
+                    </div>
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Pause rimosse</div>
+                      <div className="wf-metric-value mono">
+                        {formatRemovedSeconds(detail.pause_removed_ms)}
+                      </div>
+                    </div>
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Raccordi</div>
+                      <div className="wf-metric-value tabular">
+                        {detail.joins_count}
+                      </div>
+                    </div>
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Profilo VAD</div>
+                      <div className="wf-metric-value" style={{ fontSize: '14px' }}>
+                        {detail.vad_profile || '—'}
+                      </div>
+                    </div>
                   </div>
-                </div>
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Pause rimosse</div>
-                  <div className="wf-metric-value mono">
-                    {formatRemovedSeconds(detail.pause_removed_ms)}
-                  </div>
-                </div>
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Raccordi</div>
-                  <div className="wf-metric-value tabular">
-                    {detail.joins_count}
-                  </div>
-                </div>
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Profilo VAD</div>
-                  <div className="wf-metric-value" style={{ fontSize: '14px' }}>
-                    {detail.vad_profile || '—'}
-                  </div>
+
+                  {detail.rationale ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">Motivazione</h3>
+                      <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
+                    </div>
+                  ) : null}
+
+                  {detail.tradeoffs ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">Compromessi</h3>
+                      <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
+                    </div>
+                  ) : null}
                 </div>
               </div>
-
-              {detail.rationale ? (
-                <div className="wf-detail-section">
-                  <h3 className="wf-section-label">Motivazione</h3>
-                  <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
-                </div>
-              ) : null}
-
-              {detail.tradeoffs ? (
-                <div className="wf-detail-section">
-                  <h3 className="wf-section-label">Compromessi</h3>
-                  <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
-                </div>
-              ) : null}
 
               <div className="wf-detail-section">
                 <h3 className="wf-section-label">

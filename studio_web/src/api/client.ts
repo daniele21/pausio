@@ -1,5 +1,7 @@
 import type {
   AlternativeDetail,
+  EditablePhaseKey,
+  JobState,
   LibraryState,
   WorkflowAnalysisPayload,
   WorkflowApplyPayload,
@@ -253,6 +255,41 @@ export function uploadTakeFile(
 
     xhr.send(file);
   });
+}
+
+export function startWorkflowPreviewJob(
+  session: string,
+  variant: string,
+  revision: number,
+  phase: EditablePhaseKey,
+  analysisId: string,
+  alternativeId: string,
+): Promise<JobState> {
+  return apiPost<JobState>('/api/library/job', {
+    kind: 'workflow-preview',
+    session,
+    variant,
+    revision,
+    phase,
+    analysis_id: analysisId,
+    alternative_id: alternativeId,
+  });
+}
+
+export function workflowPreviewMediaUrl(
+  session: string,
+  variant: string,
+  revision: number,
+  token: string,
+): string {
+  const search = new URLSearchParams({
+    session,
+    variant,
+    kind: 'workflow-preview',
+    revision: String(revision),
+    token,
+  });
+  return `/api/library/media?${search.toString()}`;
 }
 
 export function mediaStreamUrl(

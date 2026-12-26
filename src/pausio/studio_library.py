@@ -743,6 +743,49 @@ class SessionStudio:
                 from .editorial_trials import baseline
                 baseline(self, lib, body)
                 total = 3
+            elif kind == "workflow-preview":
+                from . import editorial_workflow_service as wf_svc
+                self._keys(body, ("kind", "session", "variant", "revision", "phase", "analysis_id", "alternative_id"))
+                tape = self._tape(lib, body["session"], body["variant"])
+                if type(body["revision"]) is not int or tape.revision != body["revision"]:
+                    raise LibraryError("Versione non aggiornata.")
+                takes = lib.list_media(body["session"])
+                state = wf_svc._compute_state(
+                    self, lib, body["session"], body["variant"], tape, takes
+                )
+                candidate, token = wf_svc.build_candidate_tape(
+                    self,
+                    lib,
+                    body["session"],
+                    body["variant"],
+                    tape,
+                    state,
+                    body["phase"],
+                    body["analysis_id"],
+                    body["alternative_id"],
+                )
+                if not candidate.view.clips:
+                    raise LibraryError("Nessuna clip nella configurazione selezionata.")
+                duration_ms = sum(c["end_ms"] - c["start_ms"] for c in candidate.view.clips)
+                if duration_ms > 180_000:
+                    raise LibraryError("Anteprima configurazione limitata a 3 minuti.")
+                out = wf_svc.preview_path(self, lib, body["session"], body["variant"], tape, token)
+                if out.is_file() and not out.is_symlink():
+                    self.job_scope = request_scope
+                    self.job = {
+                        "status": "done",
+                        "kind": "workflow-preview",
+                        "done": 1,
+                        "total": 1,
+                        "reused": True,
+                        "error": None,
+                        "session": body["session"],
+                        "variant": body["variant"],
+                        "token": token,
+                    }
+                    return dict(self.job)
+                body = {**body, "token": token}
+                total = 1
             elif kind in {"preview", "review", "export"}:
                 self._keys(body, ("kind", "session", "variant", "revision"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -953,6 +996,58 @@ class SessionStudio:
                     from .editorial_trials import run
                     with lib._write():
                         run(self, lib, body)
+                elif kind == "workflow-preview":
+                    from . import editorial_workflow_service as wf_svc
+                    variant = body["variant"]
+                    with lib._write():
+                        tape = self._tape(lib, session, variant)
+                        if tape.revision != body["revision"]:
+                            raise LibraryError("Il montaggio è cambiato; aggiorna lo stato e riprova.")
+                        takes = lib.list_media(session)
+                        state = wf_svc._compute_state(self, lib, session, variant, tape, takes)
+                        candidate, token = wf_svc.build_candidate_tape(
+                            self,
+                            lib,
+                            session,
+                            variant,
+                            tape,
+                            state,
+                            body["phase"],
+                            body["analysis_id"],
+                            body["alternative_id"],
+                        )
+                        paths = self._check_sources(lib, session, candidate, verify=True)
+                        clips = candidate.view.clips
+                        duration = sum(c["end_ms"] - c["start_ms"] for c in clips)
+                        out = wf_svc.preview_path(self, lib, session, variant, tape, token)
+                        lib._space(64 * 1024**2)
+                        size = (360, 640)
+                        with tempfile.TemporaryDirectory(prefix=".wfprev-", dir=out.parent) as tmp:
+                            staged = Path(tmp) / "preview.mp4"
+                            segments, inputs, options = self._render_inputs(candidate, paths)
+                            render(inputs[0][0], staged, segments, size=size, **options)
+                            if staged.stat().st_size > 64 * 1024**2:
+                                raise LibraryError("Anteprima oltre 64 MiB.")
+                            info = probe(staged)
+                            if (
+                                abs(info.duration_ms - duration) > max(150, len(clips) * 50)
+                                or (info.width, info.height) != size
+                                or info.has_audio != (any(a for _, a in inputs) or bool(candidate.view.audio_clips))
+                            ):
+                                raise LibraryError("Verifica anteprima fallita.")
+                            staged.chmod(0o600)
+                            staged.replace(out)
+                        previews = [
+                            p
+                            for p in out.parent.glob("wf-preview-*.mp4")
+                            if re.fullmatch(r"wf-preview-[0-9a-f]{64}\.mp4", p.name)
+                            and p.is_file()
+                            and not p.is_symlink()
+                        ]
+                        previews.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                        for old in previews[16:]:
+                            old.unlink(missing_ok=True)
+                        self.job = {**self.job, "done": 1, "token": token}
                 elif kind == "range":
                     result = montage_range.run(self, lib, body)
                     self.job = {**self.job, "done": 1, "range": result}
@@ -1069,6 +1164,15 @@ class SessionStudio:
                 if revision != str(tape.revision) or not token:
                     raise LibraryError("Prova superata.")
                 return media(self,lib,session,variant,tape,kind,token)[0]
+            if kind == "workflow-preview":
+                from . import editorial_workflow_service as wf_svc
+                tape = self._tape(lib, session, variant)
+                if revision != str(tape.revision) or not token:
+                    raise LibraryError("Anteprima configurazione superata.")
+                path = wf_svc.preview_path(self, lib, session, variant, tape, token)
+                if not path.is_file() or path.is_symlink():
+                    raise LibraryError("Anteprima configurazione non disponibile.")
+                return path
             if kind == "range":
                 tape = self._tape(lib, session, variant)
                 if revision != str(tape.revision):

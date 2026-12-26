@@ -61,6 +61,25 @@ export function App() {
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const legacyDismissKey = `pausio:dismiss-v1:${session}:${variant}`;
+  const [legacyDismissed, setLegacyDismissed] = useState(false);
+
+  useEffect(() => {
+    try {
+      setLegacyDismissed(window.sessionStorage.getItem(legacyDismissKey) === '1');
+    } catch {
+      setLegacyDismissed(false);
+    }
+  }, [legacyDismissKey]);
+
+  const dismissLegacyBanner = () => {
+    setLegacyDismissed(true);
+    try {
+      window.sessionStorage.setItem(legacyDismissKey, '1');
+    } catch {
+      // sessionStorage may be unavailable in restricted contexts
+    }
+  };
 
   useEffect(() => {
     writeUrlSelection(session, variant);
@@ -522,20 +541,26 @@ export function App() {
           </div>
         ) : (
           <>
-            {workflow.legacy_v1?.present ? (
-              <div className="wf-banner wf-banner-info" role="note">
+            {workflow.legacy_v1?.present && !legacyDismissed ? (
+              <div className="wf-banner wf-banner-info wf-banner-compact" role="note">
                 <span className="wf-banner-text">
-                  Sono presenti note editoriali precedenti (v1,{' '}
-                  {workflow.legacy_v1.steps.length} passi): sono conservate come
-                  riferimento in{' '}
+                  Note v1 ({workflow.legacy_v1.steps.length} passi) conservate in{' '}
                   <a
                     href={advancedEditorUrl(session, variant)}
                     style={{ textDecoration: 'underline', color: 'var(--keep)' }}
                   >
                     Editor avanzato
-                  </a>{' '}
-                  senza bloccare automaticamente le fasi v2.
+                  </a>
+                  .
                 </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={dismissLegacyBanner}
+                  aria-label="Chiudi avviso note v1"
+                >
+                  Chiudi
+                </button>
               </div>
             ) : null}
 

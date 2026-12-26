@@ -1493,7 +1493,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
             elif action == "media" and (set(args) in ({"session", "asset"}, {"session", "asset", "proxy"}, {"session", "variant", "kind", "revision"})
-                                        or (set(args) == {"session","variant","kind","revision","token"} and args["kind"] in ("natural","balanced","tight"))
+                                        or (set(args) == {"session","variant","kind","revision","token"} and args["kind"] in ("natural","balanced","tight","workflow-preview"))
                                         or (set(args) == {"session", "variant", "kind", "revision", "start_ms", "duration_ms"} and args["kind"] == "range")):
                 path = service.media_path(**args)
                 self._stream_media(path, path.stat().st_size, headers_only, exported=args.get("kind") == "export")
@@ -1906,9 +1906,20 @@ def _serve_until_stop(server: StudioServer, stop_requested) -> None:
 def run_studio(
     *, port: int = 8765, open_browser: bool = True, data_dir: Path | None = None,
     workspace: StudioWorkspace | None = None, library_directory: Path | None = None,
+    dev: bool = False,
 ) -> None:
     if workspace is not None and data_dir is not None:
         raise ValueError("Provide either an existing workspace or a data directory.")
+    vite_cmd: list[str] | None = None
+    studio_web_dir: Path | None = None
+    if dev:
+        npm = shutil.which("npm")
+        studio_web_dir = Path(__file__).resolve().parents[2] / "studio_web"
+        if not npm or not (studio_web_dir / "node_modules").is_dir():
+            raise RuntimeError(
+                "Modalità --dev richiede npm e studio_web/node_modules (esegui `cd studio_web && npm install`)."
+            )
+        vite_cmd = [npm, "run", "dev"]
     workspace = workspace if workspace is not None else StudioWorkspace(data_dir=data_dir or default_studio_directory())
     try:
         server = create_server(port=port, workspace=workspace, library_directory=library_directory)
@@ -1916,6 +1927,7 @@ def run_studio(
         workspace.close()
         raise
     url = f"http://127.0.0.1:{server.server_port}"
+    dev_url = "http://127.0.0.1:5173/workflow/"
     if port != 0 and server.server_port != port:
         print(
             f"Porta {port} già occupata: avvio sulla prima porta libera "
@@ -1923,7 +1935,8 @@ def run_studio(
         )
     print(
         f"Pausio Studio • {url}\n"
-        f"Sessione salvata localmente in: {workspace.directory}\n"
+        + (f"Workflow dev (HMR) • {dev_url}\n" if dev else "")
+        + f"Sessione salvata localmente in: {workspace.directory}\n"
         "Per eliminare i media locali usa «Elimina dati locali»."
     )
     from pausio.service_discovery import publish
@@ -1931,6 +1944,7 @@ def run_studio(
     descriptor = None
     stopping = False
     previous_handlers = {}
+    vite_proc = None
 
     def request_stop(_signum, _frame):
         nonlocal stopping
@@ -1941,8 +1955,12 @@ def run_studio(
             for sig in (signal.SIGINT, signal.SIGTERM):
                 previous_handlers[sig] = signal.signal(sig, request_stop)
         descriptor = publish(workspace.directory, server.server_port)
+        if vite_cmd is not None and studio_web_dir is not None:
+            import subprocess
+            vite_env = {**os.environ, "PAUSIO_STUDIO_PORT": str(server.server_port)}
+            vite_proc = subprocess.Popen(vite_cmd, cwd=studio_web_dir, env=vite_env)
         if open_browser and not stopping:
-            webbrowser.open(url)
+            webbrowser.open(dev_url if dev else url)
         if previous_handlers:
             _serve_until_stop(server, lambda: stopping)
         else:
@@ -1951,6 +1969,12 @@ def run_studio(
     except KeyboardInterrupt:
         pass
     finally:
+        if vite_proc is not None and vite_proc.poll() is None:
+            vite_proc.terminate()
+            try:
+                vite_proc.wait(timeout=3)
+            except Exception:
+                vite_proc.kill()
         try:
             try:
                 if descriptor is not None:

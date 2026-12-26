@@ -1,3 +1,4 @@
+import { AlternativePreview } from './AlternativePreview';
 import { CutReview } from './CutReview';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -164,14 +165,14 @@ export function ContentWorkspace({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <div>
+    <div className="wf-workspace">
+      <div className="wf-phase-head">
         <p className="wf-eyebrow">Fase 1 · Contenuto</p>
         <h1 className="wf-page-title">
           Scegli la <em>struttura narrativa</em>
         </h1>
         {analysis.summary ? (
-          <p className="wf-secondary" style={{ marginTop: '6px', maxWidth: '780px' }}>
+          <p className="wf-secondary wf-phase-summary">
             {analysis.summary}
           </p>
         ) : null}
@@ -186,11 +187,21 @@ export function ContentWorkspace({
       ) : null}
 
       {takeCoverage.length > 0 ? (
-        <section className="wf-coverage-bar" aria-label="Copertura dei take">
-          <span className="wf-section-label">
-            Copertura take ({takeCoverage.length})
-          </span>
-          <div className="wf-coverage-list">
+        <details className="wf-coverage-details">
+          <summary className="wf-coverage-summary" aria-label="Copertura dei take">
+            <span className="wf-section-label" style={{ margin: 0 }}>
+              Copertura take ({takeCoverage.length})
+            </span>
+            <span className="wf-coverage-counts">
+              <span className="pill pill-selected tabular">
+                {takeCoverage.filter((t) => t.status === 'included').length} inclusi
+              </span>
+              <span className="pill pill-muted tabular">
+                {takeCoverage.filter((t) => t.status !== 'included').length} esclusi/altro
+              </span>
+            </span>
+          </summary>
+          <div className="wf-coverage-list" style={{ marginTop: '10px' }}>
             {takeCoverage.map((item) => (
               <div key={item.asset_id} className="wf-coverage-item">
                 <span className="wf-coverage-name">
@@ -207,31 +218,91 @@ export function ContentWorkspace({
               </div>
             ))}
           </div>
-        </section>
+        </details>
       ) : null}
 
-      <fieldset className="wf-action-box" disabled={selecting} style={{minWidth: 0}}>
-        <legend>Versioni per l’analisi Audio</legend>
-        {alternatives.map(({alternative_id: id, title}) => (
-          <label key={id} style={{display:'block', padding:'6px 0', cursor:'pointer'}}>
-            <input type="checkbox" checked={ids.includes(id)}
-              onChange={() => setIds(prev => prev.includes(id)
-                ? prev.filter(value => value !== id) : [...prev, id])} /> {title}
-          </label>
-        ))}
-        <button type="button" className="btn btn-ghost btn-sm"
-          onClick={() => setIds(ids.length === alternatives.length ? [] : alternatives.map(a => a.alternative_id))}>
-          {ids.length === alternatives.length ? 'Deseleziona tutte' : 'Seleziona tutte'}
-        </button>
-        {hasDownstreamProgress && !unchanged && (
-          <p role="alert">Cambiando selezione dovrai ripetere le analisi Audio e Video.</p>
-        )}
-        <input className="wf-input" aria-label="Nota sulla scelta" placeholder="Nota sulla scelta (opzionale)"
-          value={reason} onChange={event => setReason(event.target.value)} />
-        <button type="button" className="btn btn-primary" disabled={!ids.length || unchanged}
-          onClick={() => onSelectAlternative(analysis.analysis_id, ids[0], reason.trim() || 'Confronto audio', ids)}>
-          {unchanged && ids.length ? 'Selezione salvata' : `Porta in Audio (${ids.length})`}
-        </button>
+      <fieldset className="wf-selection-bar" disabled={selecting}>
+        <div className="wf-selection-bar-main">
+          <div className="wf-selection-bar-chips">
+            <span className="wf-section-label wf-selection-label">
+              Porta in Audio:
+            </span>
+            <div className="wf-chip-group" role="group" aria-label="Versioni per l’analisi Audio">
+              {alternatives.map(({ alternative_id: id, title, rank }) => {
+                const checked = ids.includes(id);
+                return (
+                  <label
+                    key={id}
+                    className={`wf-select-chip${checked ? ' is-checked' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setIds((prev) =>
+                          prev.includes(id)
+                            ? prev.filter((value) => value !== id)
+                            : [...prev, id],
+                        )
+                      }
+                    />
+                    <span className="wf-select-chip-check" aria-hidden="true">
+                      {checked ? '✓' : '+'}
+                    </span>
+                    <span className="wf-select-chip-text">
+                      #{rank} {title}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() =>
+                setIds(
+                  ids.length === alternatives.length
+                    ? []
+                    : alternatives.map((a) => a.alternative_id),
+                )
+              }
+            >
+              {ids.length === alternatives.length ? 'Nessuna' : 'Tutte'}
+            </button>
+          </div>
+
+          <div className="wf-selection-bar-actions">
+            <input
+              className="wf-input wf-selection-note"
+              aria-label="Nota sulla scelta"
+              placeholder="Nota opzionale…"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!ids.length || unchanged}
+              onClick={() =>
+                onSelectAlternative(
+                  analysis.analysis_id,
+                  ids[0],
+                  reason.trim() || 'Confronto audio',
+                  ids,
+                )
+              }
+            >
+              {unchanged && ids.length
+                ? 'Selezione salvata ✓'
+                : `Porta in Audio (${ids.length})`}
+            </button>
+          </div>
+        </div>
+        {hasDownstreamProgress && !unchanged ? (
+          <p className="wf-selection-warn" role="alert">
+            Cambiando selezione dovrai ripetere le analisi Audio e Video.
+          </p>
+        ) : null}
       </fieldset>
       <div className="wf-split">
         <div className="wf-alt-list" role="listbox" aria-label="Proposte narrative">
@@ -339,61 +410,75 @@ export function ContentWorkspace({
               </div>
             ) : null}
 
-            <div className="wf-metrics-grid">
-              <div className="wf-metric-box">
-                <div className="wf-metric-label">Durata stimata</div>
-                <div className="wf-metric-value mono">
-                  {formatMs(detail.duration_ms ?? sumClipDurationMs(detail.clips))}
-                </div>
-              </div>
-              <div className="wf-metric-box">
-                <div className="wf-metric-label">Clip incluse</div>
-                <div className="wf-metric-value tabular">
-                  {detail.clip_count ?? detail.clips?.length ?? 0}
-                </div>
-              </div>
-              <div className="wf-metric-box">
-                <div className="wf-metric-label">Esclusioni</div>
-                <div className="wf-metric-value tabular">
-                  {detail.exclusions?.length ?? 0}
-                </div>
-              </div>
-              {detail.editorial_removed_ms !== undefined ? (
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Tagli editoriali</div>
-                  <div className="wf-metric-value mono">
-                    -{(detail.editorial_removed_ms / 1000).toFixed(3)} s
+            <div className="wf-detail-with-preview">
+              <AlternativePreview
+                session={workflow.session}
+                variant={workflow.variant}
+                revision={workflow.revision}
+                phase="content"
+                analysisId={analysis.analysis_id}
+                alternativeId={detail.alternative_id}
+                initialToken={detailQuery.data?.preview_token}
+              />
+              <div className="wf-detail-body">
+                <div className="wf-metrics-grid">
+                  <div className="wf-metric-box">
+                    <div className="wf-metric-label">Durata stimata</div>
+                    <div className="wf-metric-value mono">
+                      {formatMs(detail.duration_ms ?? sumClipDurationMs(detail.clips))}
+                    </div>
                   </div>
-                </div>
-              ) : null}
-              {detail.acoustic_removed_ms !== undefined ? (
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Pause rimosse</div>
-                  <div className="wf-metric-value mono">
-                    -{(detail.acoustic_removed_ms / 1000).toFixed(3)} s
+                  <div className="wf-metric-box">
+                    <div className="wf-metric-label">Clip incluse</div>
+                    <div className="wf-metric-value tabular">
+                      {detail.clip_count ?? detail.clips?.length ?? 0}
+                    </div>
                   </div>
-                </div>
-              ) : null}
-              {detail.joins_count !== undefined ? (
-                <div className="wf-metric-box">
-                  <div className="wf-metric-label">Giunzioni</div>
-                  <div className="wf-metric-value tabular">
-                    {detail.joins_count}
+                  <div className="wf-metric-box">
+                    <div className="wf-metric-label">Esclusioni</div>
+                    <div className="wf-metric-value tabular">
+                      {detail.exclusions?.length ?? 0}
+                    </div>
                   </div>
+                  {detail.editorial_removed_ms !== undefined ? (
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Tagli editoriali</div>
+                      <div className="wf-metric-value mono">
+                        -{(detail.editorial_removed_ms / 1000).toFixed(3)} s
+                      </div>
+                    </div>
+                  ) : null}
+                  {detail.acoustic_removed_ms !== undefined ? (
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Pause rimosse</div>
+                      <div className="wf-metric-value mono">
+                        -{(detail.acoustic_removed_ms / 1000).toFixed(3)} s
+                      </div>
+                    </div>
+                  ) : null}
+                  {detail.joins_count !== undefined ? (
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Giunzioni</div>
+                      <div className="wf-metric-value tabular">
+                        {detail.joins_count}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
+
+                {detail.rationale ? (
+                  <div className="wf-detail-section">
+                    <h3 className="wf-section-label">Motivazione</h3>
+                    <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             {detail.clips?.length && analysis ? (
               <CutReview key={analysis.analysis_id + ':' + detail.alternative_id}
                 workflow={workflow} detail={detail} review={detailQuery.data?.review}
                 disabled={selecting || phase.status === 'stale'} />
-            ) : null}
-            {detail.rationale ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">Motivazione</h3>
-                <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
-              </div>
             ) : null}
 
             {detail.tradeoffs ? (

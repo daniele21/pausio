@@ -643,6 +643,164 @@ class EditorialWorkflowParityTests(unittest.TestCase):
                 self.client,
             )
 
+    def test_workflow_preview_renders_caches_and_preserves_tape(self) -> None:
+        # Save brief and one content analysis with two distinct alternatives
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-brief",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": 0,
+                "revision": 0,
+                "brief": {"audience": "Dev", "thesis": "Preview test"},
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-analysis",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": wf["revision"],
+                "phase": "content",
+                "summary": "Due tagli per anteprima",
+                "take_coverage": [
+                    {"asset_id": self.asset1, "status": "included", "reason": "ok"},
+                    {"asset_id": self.asset2, "status": "included", "reason": "ok"},
+                ],
+                "alternatives": [
+                    {
+                        "alternative_id": "prev-1",
+                        "rank": 1,
+                        "title": "Breve",
+                        "rationale": "Solo 1.5s",
+                        "tradeoffs": "Corta",
+                        "clips": [
+                            {"asset_id": self.asset1, "start_ms": 0, "end_ms": 1500, "reason": "cut"}
+                        ],
+                    },
+                    {
+                        "alternative_id": "prev-2",
+                        "rank": 2,
+                        "title": "Estesa",
+                        "rationale": "Due take",
+                        "tradeoffs": "Lunga",
+                        "clips": [
+                            {"asset_id": self.asset1, "start_ms": 0, "end_ms": 2000, "reason": "a"},
+                            {"asset_id": self.asset2, "start_ms": 0, "end_ms": 1000, "reason": "b"},
+                        ],
+                    },
+                ],
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+        analysis_id = wf["phases"]["content"]["analysis"]["analysis_id"]
+
+        # Before rendering, preview_token is None
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-alternative",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "analysis_id": analysis_id,
+                "alternative_id": "prev-1",
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        self.assertIsNone(json.loads(raw)["preview_token"])
+
+        # Start workflow-preview job
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/job",
+            {
+                "kind": "workflow-preview",
+                "session": "shoot",
+                "variant": "draft-a",
+                "revision": 0,
+                "phase": "content",
+                "analysis_id": analysis_id,
+                "alternative_id": "prev-1",
+            },
+        )
+        self.assertEqual(st, 202, raw)
+        if self.service.worker:
+            self.service.worker.join(timeout=30)
+
+        st, _, raw = self._http(
+            "GET",
+            "/api/library/state?session=shoot&variant=draft-a",
+            headers={"X-Pausio-Client": "studio"},
+        )
+        self.assertEqual(st, 200, raw)
+        state = json.loads(raw)
+        self.assertEqual(state["job"]["status"], "done", state["job"])
+        self.assertEqual(state["job"]["kind"], "workflow-preview")
+        token = state["job"]["token"]
+        self.assertRegex(token, r"^[0-9a-f]{64}$")
+        # Saved ProjectTape was never mutated
+        self.assertEqual(state["project"]["revision"], 0)
+        self.assertEqual(state["project"]["clips"], [])
+
+        # workflow-alternative now reports cached preview_token
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-alternative",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "analysis_id": analysis_id,
+                "alternative_id": "prev-1",
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        self.assertEqual(json.loads(raw)["preview_token"], token)
+
+        # Second job request reuses cached MP4 immediately
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/job",
+            {
+                "kind": "workflow-preview",
+                "session": "shoot",
+                "variant": "draft-a",
+                "revision": 0,
+                "phase": "content",
+                "analysis_id": analysis_id,
+                "alternative_id": "prev-1",
+            },
+        )
+        self.assertEqual(st, 202, raw)
+        reused = json.loads(raw)
+        self.assertEqual(reused["status"], "done")
+        self.assertTrue(reused["reused"])
+        self.assertEqual(reused["token"], token)
+
+        # Media endpoint serves the rendered MP4
+        st, hdrs, mp4 = self._http(
+            "GET",
+            f"/api/library/media?session=shoot&variant=draft-a&kind=workflow-preview&revision=0&token={token}",
+            headers={"X-Pausio-Client": "studio"},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("content-type") or hdrs.get("Content-Type"), "video/mp4")
+        self.assertGreater(len(mp4), 1000)
+
+        # Invalid/traversal token rejected
+        st, _, _ = self._http(
+            "GET",
+            "/api/library/media?session=shoot&variant=draft-a&kind=workflow-preview&revision=0&token=../secret",
+            headers={"X-Pausio-Client": "studio"},
+        )
+        self.assertEqual(st, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

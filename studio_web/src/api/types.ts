@@ -223,6 +223,7 @@ export interface WorkflowState {
 
 export interface AlternativeDetail {
   review?: {clip_texts:string[]; cuts:(CutItem & {insert_at:number | null})[]; edges:UncertainEdge[]; verified_timing:boolean};
+  preview_token?: string | null;
   analysis_id: string;
   alternative_id: string;
   phase: EditablePhaseKey;
@@ -337,6 +338,8 @@ export interface JobState {
   total: number;
   error: string | null;
   failed?: number;
+  token?: string;
+  reused?: boolean;
 }
 
 export interface McpAccessSummary {
