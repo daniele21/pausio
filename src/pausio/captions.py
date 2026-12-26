@@ -14,16 +14,20 @@ from typing import Any
 from pausio.domain import Interval
 from pausio.word_alignment import complete_words
 
-CAPTION_STYLES = ("social", "minimal", "boxed", "kinetic", "word_focus")
+CAPTION_STYLES = ("social", "minimal", "boxed", "kinetic", "word_focus", "compact_vivo")
 # Explicit allowlist is shared by the Studio UI and ASS renderer. Model/ASR
 # cannot inject arbitrary ASS font-name delimiters or escape sequences.
 # FFmpeg/libass resolves these families from fonts installed on the device.
 CAPTION_FONTS = (
-    "Arial", "Helvetica Neue", "Avenir Next", "Verdana",
+    "Inter", "Arial", "Helvetica Neue", "Avenir Next", "Verdana",
     "Georgia", "Courier New", "Impact", "Times New Roman",
 )
 DEFAULT_CAPTION_FONT = "Arial"
 CAPTION_PRESETS = {
+    "compact_vivo": {"preset": "compact_vivo", "x_pct": 50, "y_pct": 68,
+                     "font_size": 68, "font_family": "Inter", "text_color": "#FFFFFF",
+                     "outline_color": "#081529", "outline_size": 0,
+                     "background": True, "background_color": "#081529"},
     "social": {"preset": "social", "x_pct": 50, "y_pct": 80, "font_size": 64,
                "font_family": DEFAULT_CAPTION_FONT,
                "text_color": "#FFFFFF", "outline_color": "#000000",
@@ -54,7 +58,7 @@ _COLOR_RE = re.compile(r"^#[0-9A-F]{6}$")
 # Opt-in keys (SP-03 style profiles), accepted only with preset "custom".
 # Absent keys keep the legacy rendering exactly: behaviour from the preset,
 # fixed key-term colour, bold (700) caption weight.
-CAPTION_BEHAVIORS = ("static", "kinetic", "word_focus")
+CAPTION_BEHAVIORS = ("static", "kinetic", "word_focus", "compact_vivo")
 CAPTION_WEIGHTS = (400, 500, 600, 700, 800)
 CAPTION_OPTIONAL_FIELDS = frozenset({"behavior", "emphasis_color", "font_weight"})
 

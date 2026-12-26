@@ -1073,3 +1073,6 @@ Salva la sequenza paper dopo la scelta narrativa. Con AI Director completo usa `
 Natural riproduce lo storyboard. Balanced e tight accorciano silenzi interni confermati da audio QC e parole complete mantenendo 240 o 140 ms per lato. Prepara prima trascrizioni e analisi audio. Le lacune di allineamento conservano le frasi. Limiti di 180 secondi e 24 clip per prova. Le selezioni identiche condividono il render a 360 × 640. Confronta durata misurata, raccordi e bordi incerti. Usa render natural, balanced o tight nei tool frame/audio della variante con i consensi esistenti. Ascolta i raccordi prima della scelta. Per applicare la selezione verifica la proposta clip.replace senza reason e conferma la scelta creativa. Export manuale.
 
 Per confrontare il contenuto salva tre schede natural/balanced/tight dopo paper e invoca pausio_generate_editorial_trials con mode semantic (o auto) e vad silero/energy/none. Studio espone gli stessi controlli. Verifica tre selezioni e tre durate quando differiscono, motivazioni persistenti, conteggio pause distinto e revisioni invariate. Non sostituire l'ascolto con i punteggi. Vedi docs/EDITORIAL_WORKFLOW.md.
+
+## C2 · Moltisanti Signature v1
+Studio e MCP risolvono lo stesso profilo moltisanti_signature@1 con style.profile.apply. Il progetto conserva i token risolti. Inter è distribuito con la licenza OFL.
