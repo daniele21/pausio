@@ -1,5 +1,5 @@
 import type { AudioChoice } from './api/types';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   applyWorkflowPhase,
@@ -20,10 +20,11 @@ import { AudioWorkspace } from './components/AudioWorkspace';
 import { BriefDrawer } from './components/BriefDrawer';
 import { PreviewQueueProvider } from './components/AlternativePreview';
 import { ContentWorkspace } from './components/ContentWorkspace';
+import { LibraryView } from './components/LibraryView';
 import { PhaseNav } from './components/PhaseNav';
 import { ProjectsEmpty } from './components/ProjectsEmpty';
 import { ReviewWorkspace } from './components/ReviewWorkspace';
-import { TopBar } from './components/TopBar';
+import { TopBar, type StudioArea } from './components/TopBar';
 import { VideoWorkspace } from './components/VideoWorkspace';
 import { advancedEditorUrl } from './api/client';
 
@@ -53,6 +54,10 @@ export function App() {
   const [session, setSession] = useState(initial.session);
   const [variant, setVariant] = useState(initial.variant);
   const [viewingPhase, setViewingPhase] = useState<PhaseKey>('content');
+  const [activeArea, setActiveArea] = useState<StudioArea>(() => {
+    const view = new URLSearchParams(window.location.search).get('view');
+    return view === 'library' ? 'library' : 'workflow';
+  });
   const [syncedVariantKey, setSyncedVariantKey] = useState('');
   const [briefOpen, setBriefOpen] = useState(false);
   const [notice, setNotice] = useState<{
@@ -62,6 +67,8 @@ export function App() {
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const autoGrantedRef = useRef<Set<string>>(new Set());
+  const userRevokedRef = useRef<Set<string>>(new Set());
   const legacyDismissKey = `pausio:dismiss-v1:${session}:${variant}`;
   const [legacyDismissed, setLegacyDismissed] = useState(false);
 
@@ -186,7 +193,8 @@ export function App() {
   });
 
   const grantDirectorMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: ({ silent = false }: { silent?: boolean } = {}) => {
+      void silent;
       const assets = takes.filter((t) => t.present).map((t) => t.asset_id);
       if (!assets.length) {
         throw new Error('Carica almeno un video disponibile prima di avviare AI Director.');
@@ -194,22 +202,30 @@ export function App() {
       if (assets.length > 32) {
         throw new Error('Seleziona fino a 32 video per sessione.');
       }
+      userRevokedRef.current.delete(`${session}:${variant}`);
       return grantFullDirector(session, variant, assets);
     },
-    onSuccess: () => {
-      setNotice({
-        kind: 'success',
-        text: 'AI Director attivo su questa variante.',
-      });
+    onSuccess: (_data, vars) => {
+      if (!vars?.silent) {
+        setNotice({
+          kind: 'success',
+          text: 'AI Director attivo su questa variante.',
+        });
+      }
       invalidateAll();
     },
-    onError: (err: Error) => {
-      setNotice({ kind: 'error', text: err.message });
+    onError: (err: Error, vars) => {
+      if (!vars?.silent) {
+        setNotice({ kind: 'error', text: err.message });
+      }
     },
   });
 
   const revokeDirectorMutation = useMutation({
-    mutationFn: () => revokeSessionGrant(),
+    mutationFn: () => {
+      userRevokedRef.current.add(`${session}:${variant}`);
+      return revokeSessionGrant();
+    },
     onSuccess: () => {
       setNotice({ kind: 'info', text: 'Accesso AI Director revocato.' });
       invalidateAll();
@@ -403,6 +419,34 @@ export function App() {
       mcpAccess.variant === variant &&
       mcpAccess.director,
   );
+
+  // Auto-enable full AI Director grant by default on the active unapproved variant
+  // (unless explicitly revoked by the user for this session:variant).
+  const activeKey = session && variant ? `${session}:${variant}` : '';
+  useEffect(() => {
+    if (
+      !activeKey ||
+      !hasValidVariant ||
+      !readyAssetsCount ||
+      readyAssetsCount > 32 ||
+      project?.approved ||
+      directorActiveHere ||
+      grantDirectorMutation.isPending ||
+      userRevokedRef.current.has(activeKey) ||
+      autoGrantedRef.current.has(activeKey)
+    ) {
+      return;
+    }
+    autoGrantedRef.current.add(activeKey);
+    grantDirectorMutation.mutate({ silent: true });
+  }, [
+    activeKey,
+    hasValidVariant,
+    readyAssetsCount,
+    project?.approved,
+    directorActiveHere,
+    grantDirectorMutation.isPending,
+  ]);
   const canStartDirector = Boolean(
     hasValidVariant &&
       readyAssetsCount >= 1 &&
@@ -436,6 +480,8 @@ export function App() {
         variants={variants}
         session={session}
         variant={variant}
+        activeArea={activeArea}
+        onAreaChange={setActiveArea}
         mcpAccess={mcpAccess}
         canStartDirector={canStartDirector}
         directorBusy={
@@ -444,11 +490,11 @@ export function App() {
         directorHint={directorHint}
         onSessionChange={handleSessionChange}
         onVariantChange={handleVariantChange}
-        onStartDirector={() => grantDirectorMutation.mutate()}
+        onStartDirector={() => grantDirectorMutation.mutate({})}
         onRevokeDirector={() => revokeDirectorMutation.mutate()}
       />
 
-      {workflow ? (
+      {activeArea === 'workflow' && workflow ? (
         <PhaseNav
           workflow={workflow}
           viewingPhase={viewingPhase}
@@ -493,7 +539,29 @@ export function App() {
           </div>
         ) : null}
 
-        {libraryQuery.isLoading ? (
+        {activeArea === 'library' && session ? (
+          <LibraryView
+            sessions={sessions}
+            session={session}
+            variant={variant}
+            variants={variants}
+            takes={takes}
+            busy={anyBusy}
+            uploading={uploading}
+            uploadProgress={uploadProgress}
+            uploadStatus={uploadStatus}
+            onSelectSession={handleSessionChange}
+            onSelectVariant={handleVariantChange}
+            onCreateSession={(id, title) =>
+              createSessionMutation.mutate({ id, title })
+            }
+            onCreateVariant={(nextVariant) =>
+              createVariantMutation.mutate(nextVariant)
+            }
+            onUploadFiles={(files) => void handleUploadFiles(Array.from(files))}
+            onOpenWorkflow={() => setActiveArea('workflow')}
+          />
+        ) : libraryQuery.isLoading ? (
           <div className="wf-empty">
             <span className="wf-spinner" aria-hidden="true" />
             <p>Caricamento sessioni locali…</p>
@@ -516,7 +584,7 @@ export function App() {
             onCreateVariant={(nextVariant) =>
               createVariantMutation.mutate(nextVariant)
             }
-            onUploadFiles={(files) => void handleUploadFiles(files)}
+            onUploadFiles={(files) => void handleUploadFiles(Array.from(files))}
           />
         ) : workflowQuery.isLoading ? (
           <div className="wf-empty">
@@ -581,7 +649,7 @@ export function App() {
                 directorActive={directorActiveHere}
                 onStartDirector={
                   canStartDirector
-                    ? () => grantDirectorMutation.mutate()
+                    ? () => grantDirectorMutation.mutate({})
                     : undefined
                 }
                 onSelectAlternative={(analysisId, alternativeId, reason, alternativeIds) =>
