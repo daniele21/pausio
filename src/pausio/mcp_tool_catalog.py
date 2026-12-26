@@ -75,7 +75,7 @@ SESSION_TOOLS = [
     _tool("pausio_prepare_take_proxies", "Prepare authorized takes at a selected Studio proxy resolution.",
           _object(scope=_SCOPE, assets={"type":"array","items":_ASSET,"minItems":1,"maxItems":32,"uniqueItems":True},
                   profile={"type":"string","enum":["360p","720p"]}), read_only=False),
-    _tool("pausio_prepare_take_transcripts", "Prepare authorized take transcripts in the selected language using an offline cached model; never download.",
+    _tool("pausio_prepare_take_transcripts", "Prepare authorized take transcripts in the selected language on the media clock (v2, including delayed audio) using an offline cached model; never download.",
           _object(scope=_SCOPE, assets={"type":"array","items":_ASSET,"minItems":1,"maxItems":32,"uniqueItems":True},
                   model={"type":"string","enum":list(ASR_MODELS)}, language={"type":"string","enum":sorted(LANGUAGES)}), read_only=False),
     _tool("pausio_prepare_samples", "Prepare local frames or audio from source windows of 500–6000 ms. Sharing requires separate Studio consent.",

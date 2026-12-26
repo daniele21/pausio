@@ -86,7 +86,7 @@ class ReadinessPanelAudit(unittest.TestCase):
                     # Collapsed by default, next to the preview/approval flow, no new primary panel.
                     details=page.locator('#readiness-options')
                     self.assertFalse(details.evaluate('el => el.open'))
-                    self.assertEqual(details.evaluate('el => el.parentElement.id'),'project-actions')
+                    self.assertEqual(details.evaluate("el => el.closest('[data-workspace-group]').dataset.workspaceGroup"),'review')
                     self.assertIn('fotogrammi neri',page.locator('#readiness-panel').text_content())
                     page.locator('#readiness-options > summary').click()
                     self.assertIn('conferma finale',page.locator('.library-readiness-manual').inner_text().lower())

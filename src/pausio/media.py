@@ -524,7 +524,7 @@ def render(
                                   + (f",adelay={delay}S:all=1" if delay else "") + f"[a{j}]")
             else:
                 components.append(
-                    f"[0:a:0]atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{j}]"
+                    f"[0:a:0]aresample=async=1:first_pts=0,atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS[a{j}]"
                 )
             concat_inputs.append(f"[a{j}]")
     piece_count = len(pieces)
@@ -614,12 +614,13 @@ def render(
             # placeholder for the dry-run command (nothing is executed).
             path = subtitle_file or Path("/tmp/pausio-ass-preview/captions.ass")
             if c2:
-                index = (len(pieces) if clip_sources is not None else 1) + len(audio_fx or []) + len(overlays)
+                c2_frames = path.parent / "c2-%06d.png"
+                index = (piece_count if clip_sources is not None else 1) + len(audible_fx) + len(overlays)
                 filters.append(f"[{index}:v]settb=1/30,setpts=PTS+{frame_offset},"
                                f"scale={size[0]}:{round(size[1]*220/768)},format=rgba[c2ink]")
                 y = round(size[1]*((520 + (c2["y_pct"]-68)*7.68 - 110)/768))
-                filters.append(f"[basev][c2ink]overlay=0:{y}:eof_action=pass:repeatlast=0[c2base]")
-                filters.append(f"[c2base]ass=filename={path.as_posix()}[outv]")
+                filters.append(f"[basev]ass=filename={path.as_posix()}[c2base]")
+                filters.append(f"[c2base][c2ink]overlay=0:{y}:eof_action=pass:repeatlast=0[outv]")
             else:
                 filters.append(f"[basev]ass=filename={path.as_posix()}[outv]")
 
@@ -682,7 +683,7 @@ def render(
         for path, _ in videos:
             args.extend(asset_input_options(path) + ["-i", str(path)])
         if c2:
-            args.extend(["-framerate", "30", "-threads", "1", "-i", str(path.parent / "c2-%06d.png")])
+            args.extend(["-framerate", "30", "-threads", "1", "-i", str(c2_frames)])
         audio_out = ("[outa]" if mixing or master_filter else "[joineda]") if has_audio or effects else None
         if plan:
             # Exact cut on the rendered preview clock: frames by absolute PTS,
@@ -825,7 +826,7 @@ def waveform_envelope(
         require_binary("ffmpeg"), "-hide_banner", "-nostdin", "-v", "error",
         "-i", str(source), "-t", f"{duration_ms / 1000:.3f}",
         "-map", "0:a:0", "-vn", "-ac", "1",
-        "-ar", "2000", "-f", "s16le", "-c:a", "pcm_s16le", "-",
+        "-af", "aresample=2000:async=1:first_pts=0", "-ar", "2000", "-f", "s16le", "-c:a", "pcm_s16le", "-",
     ]
     # 15 minutes at 2 kHz mono 16-bit PCM = under 4 MB of stdout.
     try:

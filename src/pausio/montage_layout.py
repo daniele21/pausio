@@ -98,9 +98,27 @@ def elements(tape, dims=None):
         if config is None:
             unknown.append({"kind": "caption", "id": cue["id"], "start": cue["start_ms"], "end": cue["end_ms"]})
             continue
-        rect, lines = _text_box(cue["text"], config["font_family"], config["font_size"],
-                                config["x_pct"] * CANVAS[0] / 100, config["y_pct"] * CANVAS[1] / 100,
-                                config["outline_size"], CAPTION_MARGIN_X, weight=config.get("font_weight", 700))
+        if config.get("behavior", config["preset"]) == "compact_vivo":
+            from .compact_vivo import layout
+            try:
+                boxes = layout(cue, config)
+                if not boxes:
+                    raise ValueError("Empty cue")
+            except ValueError:
+                unknown.append({"kind": "caption", "id": cue["id"],
+                                "start": cue["start_ms"], "end": cue["end_ms"]})
+                continue
+            lines = len(boxes)
+            left = min(row[0] for row in boxes) - 11
+            right = max(x + words[-1][3] + words[-1][4] + 11 for x, _, _, words in boxes)
+            y = 410 + (config["y_pct"] - 68) * 7.68
+            pad = round(25 * config["font_size"] / 68)
+            rect = tuple(v * 2.5 for v in (left, y + boxes[0][1] - pad,
+                                          right, y + boxes[-1][1] + pad))
+        else:
+            rect, lines = _text_box(cue["text"], config["font_family"], config["font_size"],
+                                    config["x_pct"] * CANVAS[0] / 100, config["y_pct"] * CANVAS[1] / 100,
+                                    config["outline_size"], CAPTION_MARGIN_X, weight=config.get("font_weight", 700))
         rows.append({"kind": "caption", "id": cue["id"], "start": cue["start_ms"], "end": cue["end_ms"],
                      "rect": rect, "layer": "ass_caption", "geometry": "estimated", "lines": lines})
     fonts = {"headline": ("Arial", 5), "stat": ("Impact", 10), "code": ("Courier New", 12), "tip": ("Avenir Next", 9)}

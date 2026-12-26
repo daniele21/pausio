@@ -61,10 +61,10 @@ class RangePreviewAudit(unittest.TestCase):
                         page.locator('#clip-start').fill(start); page.locator('#clip-end').fill(end); page.locator('#add-clip').click()
                         wait_until(page, f"() => document.querySelectorAll('.library-clip').length==={count} && !document.querySelector('#add-clip').disabled")
 
-                    # Collapsed under the preview action, no new primary panel.
+                    # Collapsed in the review workspace, no new primary panel.
                     details = page.locator('#range-options')
                     self.assertFalse(details.evaluate('el => el.open'))
-                    self.assertEqual(details.evaluate('el => el.parentElement.id'), 'project-actions')
+                    self.assertEqual(details.evaluate("el => el.closest('[data-workspace-group]').dataset.workspaceGroup"), 'review')
                     page.locator('#range-options > summary').click()
                     self.assertIn('Nessun intervallo', page.locator('#range-status').inner_text())
                     self.assertTrue(page.locator('#range-player').evaluate('el => el.hidden'))

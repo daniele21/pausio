@@ -241,6 +241,8 @@ def transcribe_video_local(
         _run([
             require_binary("ffmpeg"), "-hide_banner", "-nostdin", "-v", "error",
             "-y", "-i", str(source), "-map", "0:a:0", "-vn",
+            # Keep leading silence on the source clock, including delayed phone AAC.
+            "-af", "aresample=16000:async=1:first_pts=0", "-t", f"{info.duration_ms / 1000:.3f}",
             "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav),
         ], timeout_s=900)
         result = _mlx_transcribe(wav, model_path, language=language)

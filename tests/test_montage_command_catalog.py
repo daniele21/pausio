@@ -255,6 +255,18 @@ class DescriptorCoverage(unittest.TestCase):
 
 
 class ExamplesReplayThroughRealStaging(unittest.TestCase):
+    def test_c2_studio_and_mcp_resolve_the_same_profile(self):
+        params = {"profile_id": "moltisanti_signature", "version": 1, "overrides": {}}
+        agent = stage("style.profile.apply", params)
+        human = SyntheticStudio(None).edit_tape(None, "shoot", fixture([]),
+                                               "style.profile.apply", params)
+        self.assertEqual(agent.view.caption_config, human.view.caption_config)
+        self.assertEqual(agent.view.caption_config["behavior"], "compact_vivo")
+        payload = descriptor("caption.sources.generate")["example"]
+        payload.pop("style")
+        self.assertEqual(stage("caption.sources.generate", payload).view.caption_style,
+                         "compact_vivo")
+
     def test_each_example_stages_on_a_synthetic_tape(self):
         for kind in COMMAND_TYPES:
             with self.subTest(kind=kind):

@@ -103,7 +103,7 @@ class ComparePanelAudit(unittest.TestCase):
 
                     details=page.locator('#compare-options')
                     self.assertFalse(details.evaluate('el => el.open'))
-                    self.assertEqual(details.evaluate('el => el.parentElement.id'),'project-actions')
+                    self.assertEqual(details.evaluate("el => el.closest('[data-workspace-group]').dataset.workspaceGroup"),'review')
                     page.locator('#compare-options > summary').click()
                     wait_until(page,"() => document.querySelector('#compare-baseline').value.startsWith('3:') && document.querySelector('#compare-candidate').value.startsWith('4:')")
                     self.assertIn('(attiva)',page.locator('#compare-candidate option:checked').inner_text())
@@ -185,6 +185,7 @@ class ComparePanelAudit(unittest.TestCase):
                     old=page.evaluate("() => document.querySelector('#compare-candidate').value")
                     page.locator('#undo').click()
                     wait_until(page,"() => document.querySelectorAll('.library-clip').length===3")
+                    page.locator('#monitor-tab-source').click()
                     add('3','3.5',4)
                     wait_until(page,"() => document.querySelector('#compare-status').textContent.includes('non è più nella cronologia')")
                     values=page.evaluate("() => [...document.querySelectorAll('#compare-candidate option')].map(o=>o.value)")
