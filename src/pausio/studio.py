@@ -1417,6 +1417,9 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif action == "workflow-brief":
                 from pausio import editorial_workflow_service as wf_service
                 result = wf_service.save_brief(service, self._read_json())
+            elif action == "workflow-brand":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.apply_brand(service, self._read_json())
             elif action == "workflow-analysis":
                 from pausio import editorial_workflow_service as wf_service
                 result = wf_service.save_analysis(service, self._read_json())

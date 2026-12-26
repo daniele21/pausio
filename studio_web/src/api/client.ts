@@ -314,3 +314,10 @@ export function advancedEditorUrl(session: string, variant: string): string {
   const qs = search.toString();
   return qs ? `/library?${qs}` : '/library';
 }
+
+export function applyBrand(w: WorkflowState, profile_id: string) {
+  const { session, variant, revision, workflow_version } = w;
+  return apiPost<JobState>('/api/library/workflow-brand', {
+    session, variant, revision, workflow_version, profile_id,
+  });
+}

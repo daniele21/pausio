@@ -199,6 +199,7 @@ export interface ArchivedRecord {
 }
 
 export interface WorkflowState {
+  brand_profile?: string | null;
   schema_version: 2;
   session: string;
   variant: string;

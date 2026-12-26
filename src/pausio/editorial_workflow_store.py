@@ -23,6 +23,11 @@ class ConflictError(LibraryError):
 
 def ensure_tables(db: sqlite3.Connection) -> None:
     """Create editorial workflow v2 tables if they do not already exist."""
+    db.execute("""CREATE TABLE IF NOT EXISTS editorial_brand_v2 (
+        session TEXT NOT NULL, variant TEXT NOT NULL, profile_id TEXT NOT NULL,
+        PRIMARY KEY(session, variant),
+        FOREIGN KEY(session, variant) REFERENCES assemblies(session_id, variant) ON DELETE CASCADE
+    )""")
     db.execute(
         """CREATE TABLE IF NOT EXISTS editorial_workflow_v2 (
             session TEXT NOT NULL,
