@@ -43,12 +43,13 @@ export function ReviewWorkspace({
     ? mediaStreamUrl(workflow.session, workflow.variant, 'export', revision)
     : '';
 
+  const origin = video.selection?.content_alternative_id ?? audio.selection?.content_alternative_id;
   const contentTitle =
     content.analysis?.alternatives.find(
-      (a) => a.alternative_id === content.selection?.alternative_id,
+      (a) => a.alternative_id === (origin ?? content.selection?.alternative_id),
     )?.title ?? content.selection?.title;
 
-  const audioTitle =
+  const audioTitle = audio.selection?.video_sources?.find(x => x.content_alternative_id === origin)?.title ??
     audio.analysis?.alternatives.find(
       (a) => a.alternative_id === audio.selection?.alternative_id,
     )?.title ?? audio.selection?.title;

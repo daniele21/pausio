@@ -370,6 +370,9 @@ class DirectorProductionContract(unittest.TestCase):
         choices = schemas["pausio_select_editorial_alternative"]["properties"]["alternative_ids"]
         self.assertEqual(choices["maxItems"], 4)
         self.assertTrue(choices["uniqueItems"])
+        audio_choices = schemas["pausio_select_editorial_alternative"]["properties"]["audio_choices"]
+        self.assertEqual(audio_choices["maxItems"], 4)
+        self.assertEqual(audio_choices["items"]["required"], ["analysis_id", "alternative_id"])
         self.assertIn("content_alternative_id", schemas["pausio_save_editorial_analysis"]["properties"])
         # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness,
         # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history),

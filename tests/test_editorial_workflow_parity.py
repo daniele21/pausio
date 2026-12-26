@@ -486,6 +486,8 @@ class EditorialWorkflowParityTests(unittest.TestCase):
             with self.assertRaises(MCPToolError):
                 call_tool("pausio_save_editorial_analysis", dict(request, **extra), self.client)
         for version, origin in enumerate(["alt1", "alt2"], start=3):
+            if origin == "alt2":
+                request["alternatives"][0].update(clips=[clip(1600, 3600)], pause_removed_ms=1200)
             state = call_tool("pausio_save_editorial_analysis", dict(
                 request, workflow_version=version, content_alternative_id=origin), self.client)
         results = state["phases"]["audio"]["by_source"]
@@ -495,6 +497,37 @@ class EditorialWorkflowParityTests(unittest.TestCase):
             alternative_id="natural", reason="Test"), self.client)
         self.assertEqual(state["locks"]["audio"]["content_alternative_id"], "alt1")
         self.assertEqual(state["phases"]["audio"]["analysis"]["analysis_id"], results["alt1"]["analysis_id"])
+
+        refs = [dict(analysis_id=results[key]["analysis_id"], alternative_id="natural")
+                for key in ("alt1", "alt2")]
+        selection = dict(params, workflow_version=6, phase="audio", **refs[0], reason="Confronto")
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_select_editorial_alternative",
+                      dict(selection, audio_choices=[refs[0], refs[0]]), self.client)
+        state = call_tool("pausio_select_editorial_alternative",
+                          dict(selection, audio_choices=refs), self.client)
+        lock = state["locks"]["audio"]
+        self.assertEqual([s["content_alternative_id"] for s in lock["video_sources"]], ["alt1", "alt2"])
+        video = dict(params, phase="video", summary="Video", parent_selection_id=lock["selection_id"],
+                     alternatives=[dict(alternative_id="clean", rank=1, title="Clean", rationale="Test",
+                                        tradeoffs="Test", direction_label="Minimale")])
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_save_editorial_analysis", dict(video, workflow_version=7), self.client)
+        for version, source in enumerate(["alt2", "alt1"], start=7):
+            state = call_tool("pausio_save_editorial_analysis", dict(
+                video, workflow_version=version, content_alternative_id=source), self.client)
+        videos = state["phases"]["video"]["by_source"]
+        self.assertEqual(set(videos), {"alt1", "alt2"})
+        status, _, raw = self._http("POST", "/api/library/workflow-select", dict(
+            base, workflow_version=9, phase="video", analysis_id=videos["alt2"]["analysis_id"],
+            alternative_id="clean", reason="Test"))
+        self.assertEqual(status, 200, raw.decode())
+        state = json.loads(raw)
+        self.assertEqual(state["locks"]["video"]["content_alternative_id"], "alt2")
+        status, _, raw = self._http("POST", "/api/library/workflow-apply", dict(
+            base, workflow_version=10, phase="video"))
+        self.assertEqual(status, 200, raw.decode())
+        self.assertEqual(self.service.state("shoot", "draft-a")["project"]["duration_ms"], 2000)
 
     def test_restore_review_cut(self):
         scope = self._grant_full_director()

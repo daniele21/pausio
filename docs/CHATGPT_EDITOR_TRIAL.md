@@ -337,5 +337,20 @@ Con MCP usa `alternative_ids` nella selezione Contenuto, con `alternative_id` ug
 Leggi `locks.content.audio_sources` e recupera le clip di ogni alternativa selezionata.
 Salva separatamente ogni analisi Audio con `content_alternative_id`, lo stesso
 `parent_selection_id` e la versione del workflow restituita dall'ultima operazione.
-Confronta i risultati in `phases.audio.by_source`. Solo la scelta di un risultato Audio
+Confronta i risultati in `phases.audio.by_source`. La conferma di uno o più ritmi Audio
 sblocca Video. La selezione singola precedente resta compatibile.
+
+### Confrontare i ritmi e portare più montaggi in Video
+
+In Audio, **Ascolta** riproduce le clip locali nell’ordine della proposta.
+Il browser decodifica i sorgenti in memoria. L’anteprima confronta pause e raccordi
+senza effetti di mixaggio. Spunta un ritmo per ciascun montaggio che vuoi tenere.
+Puoi escludere un montaggio deselezionando la casella. Conferma con **Porta in Video**.
+
+Con MCP invia in una sola selezione Audio `audio_choices`, da una a quattro coppie
+`analysis_id` e `alternative_id` prese da `phases.audio.by_source`. Riporta la prima
+coppia anche nei campi principali. Ogni montaggio può avere un solo ritmo.
+Leggi `locks.audio.video_sources`. Per ogni voce salva le proposte Video con
+il suo `content_alternative_id`, il blocco Audio e la versione aggiornata del workflow.
+I risultati sono distinti in `phases.video.by_source`. La scelta Video finale determina
+quali clip Audio applicare. Nessuna approvazione o esportazione automatica.
