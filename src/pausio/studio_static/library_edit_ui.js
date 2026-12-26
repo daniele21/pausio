@@ -121,7 +121,8 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
   $('montage-caption-clear').addEventListener('click',()=>{if(confirm('Rimuovere tutti i sottotitoli del montaggio? Puoi annullare.'))command('caption.clear');});
   $('montage-caption-config').addEventListener('submit',e=>{
     e.preventDefault();if(!e.target.reportValidity()||!project?.caption_config)return;
-    command('caption.configure',{config:{...project.caption_config,preset:'custom',font_family:$(inputs[0]).value,font_size:Number($(inputs[1]).value),x_pct:Number($(inputs[2]).value),y_pct:Number($(inputs[3]).value)}});
+    command('caption.configure',{config:{...project.caption_config,preset:'custom',
+      ...(project.caption_config.preset==='compact_vivo'?{behavior:'compact_vivo'}:{}),font_family:$(inputs[0]).value,font_size:Number($(inputs[1]).value),x_pct:Number($(inputs[2]).value),y_pct:Number($(inputs[3]).value)}});
   });
   function drawCaptions(){
     const area=$('montage-captions'), sources=sourceMap(), configured=!!project?.source_captions?.length;
@@ -145,11 +146,18 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
     $('montage-caption-status').textContent=missing.length?`${missing.length} take da trascrivere (Whisper locale, pesi in cache).`:configured?'Correggi testo e timing sorgente; le ripetizioni restano sincronizzate.':'Genera le bozze dai take trascritti.';
     const form=$('montage-caption-config');form.hidden=!configured;
     inputs.forEach(id=>$(id).disabled=busy);form.querySelector('button').disabled=busy;
+    if(configured && [project.caption_config?.preset,project.caption_config?.behavior].includes('compact_vivo')){
+      $(inputs[0]).disabled=true;
+    }
     const nextKey=JSON.stringify(scope())+':'+project?.revision;
     if(key!==nextKey){
       if(configured&&project.caption_config){
         const c=project.caption_config;$(inputs[0]).value=c.font_family;$(inputs[1]).value=c.font_size;$(inputs[2]).value=c.x_pct;$(inputs[3]).value=c.y_pct;
-        if(c.preset!=='custom')$('montage-caption-style').value=c.preset;
+        if(c.behavior==='compact_vivo'||c.preset==='compact_vivo'){
+          $('montage-caption-style').value='compact_vivo';
+        }else $('montage-caption-style').value=c.preset==='custom'?'social':c.preset;
+      }else if(!project?.style_profile){
+        $('montage-caption-style').value='compact_vivo';
       }
       key=nextKey;
     }

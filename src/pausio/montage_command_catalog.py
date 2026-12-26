@@ -31,7 +31,7 @@ from .visual_transitions import MAX_TRANSITIONS
 
 # Bump when descriptor shape or capability report keys change incompatibly.
 CAPABILITIES_PROTOCOL = "pausio.capabilities/2"
-DESCRIPTOR_PAGE_SIZE = 8
+DESCRIPTOR_PAGE_SIZE = 6
 MAX_LOOKUP_TYPES = 8
 
 # Placeholder identifiers used by examples; real values come from
@@ -296,10 +296,10 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                               bounds=["cues ordered, non-overlapping, inside the take", "no { } \\ or control chars",
                                       "words (optional) must join to text exactly", f"<= {MAX_CAPTIONS} cues total"],
                               notes="Replaces all captions; captions project onto every occurrence of the take."),
-    "caption.sources.generate": _d("none", _obj({"style": _STYLE, "transcripts": {
+    "caption.sources.generate": _d("none", _obj({"transcripts": {
                                        "type": "object", "description": "{take SHA-256: transcript cache_key} for every active audio take",
-                                       "additionalProperties": _SHA}}),
-                                   {"style": "social", "transcripts": {E["take_a"]: E["transcript"], E["take_b"]: E["transcript"]}},
+                                       "additionalProperties": _SHA}}, {"style": {**_STYLE, "default": "compact_vivo"}}),
+                                   {"style": "compact_vivo", "transcripts": {E["take_a"]: E["transcript"], E["take_b"]: E["transcript"]}},
                                    requires=(*_CLIPS, "cached_transcripts"), consent=("text",),
                                    notes="Server builds cues from real cached ASR timings; stored as caption.sources.set."),
     "caption.correct": _d("none", _obj({"caption_id": _ref("caption id"),
@@ -462,7 +462,7 @@ def discovery_summary() -> dict:
         "requirements": REQUIREMENTS, "consents": CONSENTS,
         "grant_state": "Not reported here; read pausio_list_sessions and pausio_get_montage for the active grant.",
         "example_ids": "Examples use placeholder IDs (aaaa…, 1111…); always substitute real IDs.",
-        "lookup": {"arguments": "command_types (1–8 types) or cursor ('0', '8', …)",
+        "lookup": {"arguments": "command_types (1–8 types) or cursor (start at 0, follow next_cursor)",
                    "page_size": DESCRIPTOR_PAGE_SIZE, "first_cursor": "0"},
         "index": command_index(),
         "style_profiles": style_profiles.discovery(),

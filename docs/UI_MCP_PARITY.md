@@ -1077,3 +1077,9 @@ Per confrontare il contenuto salva tre schede natural/balanced/tight dopo paper 
 ## C2 · Moltisanti Signature v1
 Studio e MCP risolvono lo stesso profilo moltisanti_signature@1 con style.profile.apply. Il progetto conserva i token risolti. Inter è distribuito con la licenza OFL.
 Il renderer C2 usa strisce RGBA locali e il medesimo grafo FFmpeg per anteprima, intervallo ed export. Senza tempi parola verificati appare la frase intera.
+
+Studio → Sottotitoli → C2 e MCP `caption.sources.generate` usano compact_vivo come
+prima scelta per nuove bozze. L'azione Applica stile equivale a `caption.style`.
+La sezione Stile usa `style.profile.apply` anche per le grafiche. Genera prima i
+sottotitoli e applica poi eventuali personalizzazioni. Il renderer C2 usa Inter Bold
+con riquadro, anche quando il font manca sul sistema. Segui next_cursor per i cataloghi.

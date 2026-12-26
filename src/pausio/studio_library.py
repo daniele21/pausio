@@ -437,6 +437,8 @@ class SessionStudio:
 
     def _caption_payload(self, lib, session, tape, body):
         """Generate draft edit cues, not raw ASR; cache choices are explicit."""
+        if isinstance(body, dict) and "style" not in body:
+            body = {**body, "style": "compact_vivo"}
         self._keys(body, ("style", "transcripts"))
         if body["style"] not in CAPTION_STYLES or not isinstance(body["transcripts"], dict):
             raise LibraryError("Parametri sottotitoli non validi.")

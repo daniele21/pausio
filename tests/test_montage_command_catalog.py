@@ -399,7 +399,7 @@ class CapabilityDiscovery(unittest.TestCase):
             seen += [d["type"] for d in page["command_descriptors"]]
             cursor, pages = page["next_cursor"], pages + 1
         self.assertEqual(seen, list(COMMAND_TYPES))
-        self.assertEqual(pages, 6)
+        self.assertEqual(pages, (len(COMMAND_TYPES) + DESCRIPTOR_PAGE_SIZE - 1) // DESCRIPTOR_PAGE_SIZE)
 
     def test_lookup_by_type_and_fail_closed_errors(self):
         page = call_tool("pausio_get_capabilities", {"command_types": ["caption.correct", "clip.split"]}, None)

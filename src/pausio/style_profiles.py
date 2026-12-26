@@ -221,6 +221,11 @@ def validate_tokens(raw: Any) -> dict:
             raise StyleProfileError(f"Profilo di stile: gruppo {group} incompleto o con campi sconosciuti.")
         out[group] = {key: _value(kind, values[key], f"{group}.{key}") for key, kind in fields.items()}
     caption, palette, safe = out["caption"], out["palette"], out["safe_area"]
+    if caption["behavior"] == "compact_vivo" and (
+        out["type"]["primary_family"] != "Inter" or out["type"]["primary_weight"] != 700
+        or caption["treatment"] != "box"
+    ):
+        raise StyleProfileError("C2 richiede Inter Bold e riquadro.")
     if caption["treatment"] == "outline" and caption["outline_size"] < 2:
         raise StyleProfileError("caption.outline_size: il contorno deve essere almeno 2 px per restare leggibile.")
     if caption["y_pct"] > 100 - safe["bottom_pct"]:
