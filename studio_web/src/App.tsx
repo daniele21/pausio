@@ -18,6 +18,7 @@ import {
 import type { Brief, PhaseKey, WorkflowState } from './api/types';
 import { AudioWorkspace } from './components/AudioWorkspace';
 import { BriefDrawer } from './components/BriefDrawer';
+import { PreviewQueueProvider } from './components/AlternativePreview';
 import { ContentWorkspace } from './components/ContentWorkspace';
 import { PhaseNav } from './components/PhaseNav';
 import { ProjectsEmpty } from './components/ProjectsEmpty';
@@ -88,8 +89,14 @@ export function App() {
   const libraryQuery = useQuery({
     queryKey: ['library-state', session, variant],
     queryFn: () => fetchLibraryState(session, variant),
-    refetchInterval: (query) =>
-      query.state.data?.job?.status === 'running' ? 1200 : false,
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      const queueBusy = Boolean(
+        data?.preview_queue?.active ||
+          (data?.preview_queue?.queued?.length ?? 0) > 0,
+      );
+      return data?.job?.status === 'running' || queueBusy ? 1200 : false;
+    },
   });
 
   const libraryData = libraryQuery.data;
@@ -445,6 +452,7 @@ export function App() {
         <PhaseNav
           workflow={workflow}
           viewingPhase={viewingPhase}
+          previewQueue={libraryData?.preview_queue ?? null}
           onSelectPhase={setViewingPhase}
           onOpenBrief={() => setBriefOpen(true)}
         />
@@ -564,7 +572,8 @@ export function App() {
               </div>
             ) : null}
 
-            {viewingPhase === 'content' ? (
+            <PreviewQueueProvider value={libraryData?.preview_queue ?? null}>
+              {viewingPhase === 'content' ? (
               <ContentWorkspace
                 workflow={workflow}
                 takes={takes}
@@ -634,6 +643,7 @@ export function App() {
                 onGoToPhase={(phase) => setViewingPhase(phase)}
               />
             ) : null}
+            </PreviewQueueProvider>
           </>
         )}
       </main>

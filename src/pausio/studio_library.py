@@ -5,7 +5,7 @@ Studio, SQLite serializes costly writers across other local Studio/CLI processes
 """
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from contextlib import contextmanager, nullcontext
 import hashlib
 import json
@@ -50,6 +50,8 @@ from .session_access import SessionAccess
 # Measured audio reports kept per variant and kind after their render is replaced (D4).
 MEASURE_KINDS = ("preview", "review")
 MEASURE_KEEP = 64
+MAX_PREVIEW_QUEUE = 8
+MAX_PREVIEW_RECENT = 24
 
 class SessionStudio:
     def __init__(self, directory: Path | None = None):
@@ -59,6 +61,10 @@ class SessionStudio:
         self.verified = OrderedDict()
         self.job = {"status": "idle", "kind": None, "done": 0, "total": 0, "error": None}
         self.worker: threading.Thread | None = None
+        self.preview_queue: deque[dict] = deque()
+        self.preview_active: dict | None = None
+        self.preview_recent: OrderedDict[str, dict] = OrderedDict()
+        self.preview_worker: threading.Thread | None = None
         self.pack: EvidencePack | None = None
         self.pack_timer: threading.Timer | None = None
         self.sharing = PackSharing()
@@ -166,6 +172,7 @@ class SessionStudio:
                 pending_proposal = self.access.montage.public(session, variant)
             result = {"director_ui_version": 3, "mcp_access": access, "agent_proposal": pending_proposal, "sessions": lib.list_sessions(), "takes": [], "variants": [], "project": None,
                       "max_asset_bytes": lib.max_asset_bytes, "job": dict(self.job),
+                      "preview_queue": self._preview_queue_summary(session, variant),
                       "evidence_pack": self.pack_summary(session)}
             if session:
                 result["batch"] = batches.summary(lib, session)
@@ -558,8 +565,219 @@ class SessionStudio:
         with self.lock:
             self.stop_batch.set()
             self.closed = True
+            self.preview_queue.clear()
             self.access.revoke()
             self._drop_pack()
+
+    def _preview_queue_summary(self, session=None, variant=None):
+        if not session or not variant:
+            return {"active": None, "queued": [], "recent": []}
+        fields = ("token", "phase", "analysis_id", "alternative_id", "revision", "status", "error")
+        with self.lock:
+            active = None
+            if (
+                self.preview_active
+                and self.preview_active["session"] == session
+                and self.preview_active["variant"] == variant
+            ):
+                active = {k: self.preview_active.get(k) for k in fields}
+            queued = []
+            pos = 0
+            for item in self.preview_queue:
+                if item["session"] == session and item["variant"] == variant:
+                    pos += 1
+                    queued.append({
+                        "token": item["token"],
+                        "phase": item["phase"],
+                        "analysis_id": item["analysis_id"],
+                        "alternative_id": item["alternative_id"],
+                        "revision": item["revision"],
+                        "status": "queued",
+                        "position": pos,
+                        "error": None,
+                    })
+            recent = [
+                {k: rec.get(k) for k in fields}
+                for rec in self.preview_recent.values()
+                if rec["session"] == session and rec["variant"] == variant
+            ]
+            return {"active": active, "queued": queued, "recent": recent}
+
+    def _enqueue_workflow_preview(self, body):
+        from . import editorial_workflow_service as wf_svc
+        self._keys(body, ("kind", "session", "variant", "revision", "phase", "analysis_id", "alternative_id"))
+        session, variant = body["session"], body["variant"]
+        with self.lock:
+            if self.closed:
+                raise LibraryError("Studio chiuso.")
+        with self.library() as lib:
+            tape = self._tape(lib, session, variant)
+            if type(body["revision"]) is not int or tape.revision != body["revision"]:
+                raise LibraryError("Versione non aggiornata.")
+            takes = lib.list_media(session)
+            state = wf_svc._compute_state(self, lib, session, variant, tape, takes)
+            candidate, token = wf_svc.build_candidate_tape(
+                self,
+                lib,
+                session,
+                variant,
+                tape,
+                state,
+                body["phase"],
+                body["analysis_id"],
+                body["alternative_id"],
+            )
+            if not candidate.view.clips:
+                raise LibraryError("Nessuna clip nella configurazione selezionata.")
+            duration_ms = sum(c["end_ms"] - c["start_ms"] for c in candidate.view.clips)
+            if duration_ms > 180_000:
+                raise LibraryError("Anteprima configurazione limitata a 3 minuti.")
+            out = wf_svc.preview_path(self, lib, session, variant, tape, token)
+            if out.is_file() and not out.is_symlink():
+                return {
+                    "status": "done",
+                    "kind": "workflow-preview",
+                    "done": 1,
+                    "total": 1,
+                    "reused": True,
+                    "error": None,
+                    "session": session,
+                    "variant": variant,
+                    "token": token,
+                }
+        item = {
+            "session": session,
+            "variant": variant,
+            "revision": body["revision"],
+            "phase": body["phase"],
+            "analysis_id": body["analysis_id"],
+            "alternative_id": body["alternative_id"],
+            "token": token,
+        }
+        with self.lock:
+            if self.closed:
+                raise LibraryError("Studio chiuso.")
+            if (
+                self.preview_active
+                and self.preview_active["session"] == session
+                and self.preview_active["variant"] == variant
+                and self.preview_active["token"] == token
+            ):
+                return {
+                    "status": "running",
+                    "kind": "workflow-preview",
+                    "token": token,
+                    "position": 0,
+                    "session": session,
+                    "variant": variant,
+                }
+            for idx, existing in enumerate(self.preview_queue, 1):
+                if (
+                    existing["session"] == session
+                    and existing["variant"] == variant
+                    and existing["token"] == token
+                ):
+                    return {
+                        "status": "queued",
+                        "kind": "workflow-preview",
+                        "token": token,
+                        "position": idx,
+                        "session": session,
+                        "variant": variant,
+                    }
+            if len(self.preview_queue) >= MAX_PREVIEW_QUEUE:
+                raise LibraryError("Coda anteprime piena (massimo 8 in attesa). Attendi il completamento.")
+            self.preview_recent.pop(token, None)
+            self.preview_queue.append(item)
+            running_now = self.preview_active is None and len(self.preview_queue) == 1
+            position = 0 if running_now else len(self.preview_queue)
+            if self.preview_worker is None or not self.preview_worker.is_alive():
+                self.preview_worker = threading.Thread(target=self._run_preview_queue, daemon=True)
+                self.preview_worker.start()
+            return {
+                "status": "running" if running_now else "queued",
+                "kind": "workflow-preview",
+                "token": token,
+                "position": position,
+                "session": session,
+                "variant": variant,
+            }
+
+    def _run_preview_queue(self):
+        from . import editorial_workflow_service as wf_svc
+        while True:
+            with self.lock:
+                if self.closed or not self.preview_queue:
+                    self.preview_active = None
+                    return
+                item = self.preview_queue.popleft()
+                self.preview_active = {**item, "status": "running", "error": None}
+            status, error = "error", "Anteprima non riuscita; riprova."
+            try:
+                session, variant = item["session"], item["variant"]
+                with self.library() as lib:
+                    tape = self._tape(lib, session, variant)
+                    if tape.revision != item["revision"]:
+                        raise LibraryError("Il montaggio è cambiato; aggiorna lo stato e riprova.")
+                    takes = lib.list_media(session)
+                    state = wf_svc._compute_state(self, lib, session, variant, tape, takes)
+                    candidate, token = wf_svc.build_candidate_tape(
+                        self,
+                        lib,
+                        session,
+                        variant,
+                        tape,
+                        state,
+                        item["phase"],
+                        item["analysis_id"],
+                        item["alternative_id"],
+                    )
+                    paths = self._check_sources(lib, session, candidate, verify=True)
+                    clips = candidate.view.clips
+                    duration = sum(c["end_ms"] - c["start_ms"] for c in clips)
+                    out = wf_svc.preview_path(self, lib, session, variant, tape, token)
+                    lib._space(64 * 1024**2)
+                    segments, inputs, options = self._render_inputs(candidate, paths)
+                size = (360, 640)
+                if not out.is_file() or out.is_symlink():
+                    with tempfile.TemporaryDirectory(prefix=".wfprev-", dir=out.parent) as tmp:
+                        staged = Path(tmp) / "preview.mp4"
+                        render(inputs[0][0], staged, segments, size=size, **options)
+                        if staged.stat().st_size > 64 * 1024**2:
+                            raise LibraryError("Anteprima oltre 64 MiB.")
+                        info = probe(staged)
+                        if (
+                            abs(info.duration_ms - duration) > max(150, len(clips) * 50)
+                            or (info.width, info.height) != size
+                            or info.has_audio != (any(a for _, a in inputs) or bool(candidate.view.audio_clips))
+                        ):
+                            raise LibraryError("Verifica anteprima fallita.")
+                        staged.chmod(0o600)
+                        staged.replace(out)
+                previews = [
+                    p
+                    for p in out.parent.glob("wf-preview-*.mp4")
+                    if re.fullmatch(r"wf-preview-[0-9a-f]{64}\.mp4", p.name)
+                    and p.is_file()
+                    and not p.is_symlink()
+                ]
+                previews.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                for old in previews[16:]:
+                    old.unlink(missing_ok=True)
+                status, error = "done", None
+            except Exception as exc:
+                status = "error"
+                error = (
+                    str(exc)[:180]
+                    if isinstance(exc, (LibraryError, ProjectFormatError))
+                    else "Anteprima non riuscita; originali e montaggio restano salvati."
+                )
+            with self.lock:
+                self.preview_recent[item["token"]] = {**item, "status": status, "error": error}
+                self.preview_recent.move_to_end(item["token"])
+                while len(self.preview_recent) > MAX_PREVIEW_RECENT:
+                    self.preview_recent.popitem(last=False)
+                self.preview_active = None
 
     def _publish_pack(self, pack):
         with self.lock:
@@ -654,6 +872,8 @@ class SessionStudio:
                     if k in self.job} if self.job.get("id") else {"status":"idle"}
 
     def start_job(self, body, *, resume_id=None, request_scope=None, brand_items=None):
+        if isinstance(body, dict) and body.get("kind") == "workflow-preview":
+            return self._enqueue_workflow_preview(body)
         with self.mutation(), self.library() as lib:
             if not isinstance(body, dict):
                 raise LibraryError("Job non valido.")
@@ -748,49 +968,6 @@ class SessionStudio:
             elif kind == "brand-previews" and brand_items:
                 body = {**body, "items": brand_items}
                 total = len(brand_items)
-            elif kind == "workflow-preview":
-                from . import editorial_workflow_service as wf_svc
-                self._keys(body, ("kind", "session", "variant", "revision", "phase", "analysis_id", "alternative_id"))
-                tape = self._tape(lib, body["session"], body["variant"])
-                if type(body["revision"]) is not int or tape.revision != body["revision"]:
-                    raise LibraryError("Versione non aggiornata.")
-                takes = lib.list_media(body["session"])
-                state = wf_svc._compute_state(
-                    self, lib, body["session"], body["variant"], tape, takes
-                )
-                candidate, token = wf_svc.build_candidate_tape(
-                    self,
-                    lib,
-                    body["session"],
-                    body["variant"],
-                    tape,
-                    state,
-                    body["phase"],
-                    body["analysis_id"],
-                    body["alternative_id"],
-                )
-                if not candidate.view.clips:
-                    raise LibraryError("Nessuna clip nella configurazione selezionata.")
-                duration_ms = sum(c["end_ms"] - c["start_ms"] for c in candidate.view.clips)
-                if duration_ms > 180_000:
-                    raise LibraryError("Anteprima configurazione limitata a 3 minuti.")
-                out = wf_svc.preview_path(self, lib, body["session"], body["variant"], tape, token)
-                if out.is_file() and not out.is_symlink():
-                    self.job_scope = request_scope
-                    self.job = {
-                        "status": "done",
-                        "kind": "workflow-preview",
-                        "done": 1,
-                        "total": 1,
-                        "reused": True,
-                        "error": None,
-                        "session": body["session"],
-                        "variant": body["variant"],
-                        "token": token,
-                    }
-                    return dict(self.job)
-                body = {**body, "token": token}
-                total = 1
             elif kind in {"preview", "review", "export"}:
                 self._keys(body, ("kind", "session", "variant", "revision"))
                 tape = self._tape(lib, body["session"], body["variant"])
@@ -1001,7 +1178,7 @@ class SessionStudio:
                     from .editorial_trials import run
                     with lib._write():
                         run(self, lib, body)
-                elif kind in ("workflow-preview", "brand-previews"):
+                elif kind == "brand-previews":
                     from . import editorial_workflow_service as wf_svc
                     variant = body["variant"]
                     items = body.get("items") or [(body["analysis_id"], body["alternative_id"])]
@@ -1014,7 +1191,7 @@ class SessionStudio:
                                 raise LibraryError("Il montaggio è cambiato; aggiorna lo stato e riprova.")
                             takes = lib.list_media(session)
                             state = wf_svc._compute_state(self, lib, session, variant, tape, takes)
-                            if kind == "brand-previews" and state["workflow_version"] != body["workflow_version"]:
+                            if state["workflow_version"] != body["workflow_version"]:
                                 raise LibraryError("Workflow cambiato. Ripeti la generazione.")
                             candidate, token = wf_svc.build_candidate_tape(
                                 self,

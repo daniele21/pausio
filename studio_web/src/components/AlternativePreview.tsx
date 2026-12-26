@@ -1,11 +1,34 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
-  fetchLibraryState,
-  fetchWorkflowAlternative,
   startWorkflowPreviewJob,
   workflowPreviewMediaUrl,
 } from '../api/client';
-import type { EditablePhaseKey } from '../api/types';
+import type {
+  EditablePhaseKey,
+  PreviewQueueEntry,
+  PreviewQueueState,
+} from '../api/types';
+
+const PreviewQueueContext = createContext<PreviewQueueState | null>(null);
+
+export const PreviewQueueProvider = PreviewQueueContext.Provider;
+
+function matchesEntry(
+  entry: PreviewQueueEntry | null | undefined,
+  phase: EditablePhaseKey,
+  analysisId: string,
+  alternativeId: string,
+  revision: number,
+): boolean {
+  return Boolean(
+    entry &&
+      entry.phase === phase &&
+      entry.analysis_id === analysisId &&
+      entry.alternative_id === alternativeId &&
+      entry.revision === revision,
+  );
+}
 
 interface AlternativePreviewProps {
   session: string;
@@ -15,6 +38,7 @@ interface AlternativePreviewProps {
   analysisId: string;
   alternativeId: string;
   initialToken?: string | null;
+  durationLabel?: string;
 }
 
 export function AlternativePreview({
@@ -25,43 +49,107 @@ export function AlternativePreview({
   analysisId,
   alternativeId,
   initialToken,
+  durationLabel,
 }: AlternativePreviewProps) {
-  const key = `${session}:${variant}:${revision}:${phase}:${analysisId}:${alternativeId}`;
-  const [token, setToken] = useState<string | null>(initialToken ?? null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const pollRef = useRef<number | null>(null);
-  const keyRef = useRef(key);
+  const queue = useContext(PreviewQueueContext);
+  const queryClient = useQueryClient();
 
-  const stopPolling = () => {
-    if (pollRef.current !== null) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  };
+  const [localToken, setLocalToken] = useState<string | null>(
+    initialToken ?? null,
+  );
+  const [enqueuing, setEnqueuing] = useState(false);
+  const [enqueueError, setEnqueueError] = useState<string | null>(null);
+  const prevStatusRef = useRef<string>('');
+
+  const key = `${session}:${variant}:${revision}:${phase}:${analysisId}:${alternativeId}`;
 
   useEffect(() => {
-    keyRef.current = key;
-    stopPolling();
-    setToken(initialToken ?? null);
-    setBusy(false);
-    setError(null);
-    return stopPolling;
+    setLocalToken(initialToken ?? null);
+    setEnqueueError(null);
+    prevStatusRef.current = '';
   }, [key]);
 
   useEffect(() => {
-    if (initialToken && !busy) {
-      setToken(initialToken);
+    if (initialToken) {
+      setLocalToken(initialToken);
     }
-  }, [initialToken, busy]);
+  }, [initialToken]);
+
+  const isRunning = matchesEntry(
+    queue?.active,
+    phase,
+    analysisId,
+    alternativeId,
+    revision,
+  );
+  const queuedEntry =
+    queue?.queued.find((entry) =>
+      matchesEntry(entry, phase, analysisId, alternativeId, revision),
+    ) ?? null;
+  const recentEntry =
+    queue?.recent
+      .slice()
+      .reverse()
+      .find((entry) =>
+        matchesEntry(entry, phase, analysisId, alternativeId, revision),
+      ) ?? null;
+
+  const queueStatus = isRunning
+    ? 'running'
+    : queuedEntry
+      ? 'queued'
+      : recentEntry?.status ?? '';
+
+  // Refresh cached detail metadata when background render finishes.
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = queueStatus;
+    if (
+      queueStatus === 'done' &&
+      recentEntry?.token &&
+      (prev === 'running' || prev === 'queued' || prev === '')
+    ) {
+      setLocalToken(recentEntry.token);
+      if (prev === 'running' || prev === 'queued') {
+        void queryClient.invalidateQueries({
+          queryKey: [
+            'workflow-alternative',
+            session,
+            variant,
+            analysisId,
+            alternativeId,
+          ],
+        });
+      }
+    }
+  }, [
+    queueStatus,
+    recentEntry?.token,
+    queryClient,
+    session,
+    variant,
+    analysisId,
+    alternativeId,
+  ]);
+
+  const effectiveToken =
+    isRunning || queuedEntry
+      ? localToken
+      : recentEntry?.status === 'done'
+        ? recentEntry.token
+        : localToken;
+
+  const errorMessage =
+    enqueueError ??
+    (!isRunning && !queuedEntry && recentEntry?.status === 'error'
+      ? recentEntry.error || 'Anteprima non riuscita.'
+      : null);
 
   const handleGenerate = async () => {
-    const activeKey = key;
-    stopPolling();
-    setBusy(true);
-    setError(null);
+    setEnqueuing(true);
+    setEnqueueError(null);
     try {
-      const started = await startWorkflowPreviewJob(
+      const result = await startWorkflowPreviewJob(
         session,
         variant,
         revision,
@@ -69,84 +157,34 @@ export function AlternativePreview({
         analysisId,
         alternativeId,
       );
-      if (keyRef.current !== activeKey) return;
-      if (started.status === 'done' && started.token) {
-        setToken(started.token);
-        setBusy(false);
-        return;
+      if (result.status === 'done' && result.token) {
+        setLocalToken(result.token);
+      } else if (result.status === 'error') {
+        setEnqueueError(result.error || 'Anteprima non riuscita.');
       }
-      if (started.status === 'error') {
-        setError(started.error || 'Anteprima non riuscita.');
-        setBusy(false);
-        return;
-      }
-      pollRef.current = window.setInterval(async () => {
-        try {
-          const lib = await fetchLibraryState(session, variant);
-          if (keyRef.current !== activeKey) {
-            stopPolling();
-            return;
-          }
-          const job = lib.job;
-          if (job?.kind === 'workflow-preview' && job.status === 'done') {
-            stopPolling();
-            if (job.token) {
-              setToken(job.token);
-            } else {
-              const detail = await fetchWorkflowAlternative(
-                session,
-                variant,
-                analysisId,
-                alternativeId,
-              );
-              if (keyRef.current === activeKey) {
-                setToken(detail.preview_token ?? null);
-                if (!detail.preview_token) {
-                  setError('Anteprima completata ma non trovata. Riprova.');
-                }
-              }
-            }
-            setBusy(false);
-          } else if (job?.kind === 'workflow-preview' && job.status === 'error') {
-            stopPolling();
-            setError(job.error || 'Anteprima non riuscita.');
-            setBusy(false);
-          } else if (job?.status === 'idle') {
-            stopPolling();
-            setBusy(false);
-          }
-        } catch (err) {
-          stopPolling();
-          if (keyRef.current === activeKey) {
-            setError(
-              err instanceof Error
-                ? err.message
-                : 'Errore nel controllo stato anteprima.',
-            );
-            setBusy(false);
-          }
-        }
-      }, 1000);
+      await queryClient.invalidateQueries({
+        queryKey: ['library-state', session, variant],
+      });
     } catch (err) {
-      if (keyRef.current === activeKey) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Impossibile avviare il render dell’anteprima.',
-        );
-        setBusy(false);
-      }
+      setEnqueueError(
+        err instanceof Error
+          ? err.message
+          : 'Impossibile mettere in coda l’anteprima.',
+      );
+    } finally {
+      setEnqueuing(false);
     }
   };
 
-  const mediaUrl = token
-    ? workflowPreviewMediaUrl(session, variant, revision, token)
+  const mediaUrl = effectiveToken
+    ? workflowPreviewMediaUrl(session, variant, revision, effectiveToken)
     : null;
+  const busy = enqueuing || isRunning || Boolean(queuedEntry);
 
   return (
     <aside className="wf-alt-preview" aria-label="Anteprima video configurazione">
       <div className="wf-alt-preview-box">
-        {mediaUrl ? (
+        {mediaUrl && !isRunning && !queuedEntry ? (
           <video
             key={mediaUrl}
             controls
@@ -160,7 +198,14 @@ export function AlternativePreview({
               <>
                 <span className="wf-spinner" aria-hidden="true" />
                 <span className="wf-alt-preview-hint">
-                  Render FFmpeg in corso…
+                  {isRunning
+                    ? 'Render FFmpeg in corso…'
+                    : queuedEntry
+                      ? `In coda (#${queuedEntry.position ?? 1})…`
+                      : 'Invio in coda…'}
+                </span>
+                <span className="wf-alt-preview-hint" style={{ opacity: 0.78 }}>
+                  Puoi cambiare schermata liberamente
                 </span>
               </>
             ) : (
@@ -169,12 +214,12 @@ export function AlternativePreview({
                 <button
                   type="button"
                   className="btn btn-primary btn-sm btn-wrap"
-                  onClick={handleGenerate}
+                  onClick={() => void handleGenerate()}
                 >
-                  Genera anteprima video
+                  {errorMessage ? 'Riprova anteprima' : 'Genera anteprima video'}
                 </button>
                 <span className="wf-alt-preview-hint">
-                  Render reale · non modifica la timeline
+                  In coda in background · non modifica la timeline
                 </span>
               </>
             )}
@@ -182,25 +227,25 @@ export function AlternativePreview({
         )}
       </div>
 
-      {mediaUrl ? (
+      {mediaUrl && !isRunning && !queuedEntry ? (
         <div className="wf-alt-preview-meta">
-          <span className="wf-muted" style={{ fontSize: '11.5px' }}>
-            360×640 · non applicata
+          <span className="wf-muted mono" style={{ fontSize: '11.5px', whiteSpace: 'nowrap' }}>
+            {durationLabel ? `${durationLabel} · ` : ''}360×640
           </span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             disabled={busy}
-            onClick={handleGenerate}
+            onClick={() => void handleGenerate()}
           >
-            {busy ? 'Aggiorno…' : 'Rigenera'}
+            Rigenera
           </button>
         </div>
       ) : null}
 
-      {error ? (
+      {errorMessage ? (
         <p className="wf-alt-preview-error" role="alert">
-          {error}
+          {errorMessage}
         </p>
       ) : null}
     </aside>

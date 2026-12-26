@@ -1,5 +1,3 @@
-import { AlternativePreview } from './AlternativePreview';
-import { CutReview } from './CutReview';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative } from '../api/client';
@@ -15,6 +13,9 @@ import {
   resolveTakeLabel,
   sumClipDurationMs,
 } from '../utils/format';
+import { AlternativePreview } from './AlternativePreview';
+import { CutReview } from './CutReview';
+import { DetailTabs } from './DetailTabs';
 
 interface ContentWorkspaceProps {
   workflow: WorkflowState;
@@ -61,6 +62,7 @@ export function ContentWorkspace({
 
   const [inspectedId, setInspectedId] = useState<string>('');
   const [reason, setReason] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<string>('transcript');
 
   useEffect(() => {
     if (!alternatives.length) {
@@ -81,16 +83,20 @@ export function ContentWorkspace({
     );
   }, [analysis?.analysis_id, selection?.alternative_id, alternatives.length]);
 
-  const lockedIds = selection && selection.analysis_id === analysis?.analysis_id
-    ? selection.audio_sources?.map(source => source.alternative_id) ?? [selection.alternative_id]
-    : [];
+  const lockedIds =
+    selection && selection.analysis_id === analysis?.analysis_id
+      ? selection.audio_sources?.map((source) => source.alternative_id) ?? [
+          selection.alternative_id,
+        ]
+      : [];
   const [ids, setIds] = useState<string[]>([]);
   useEffect(() => {
     setIds(lockedIds);
     setReason(selection?.reason ?? '');
   }, [analysis?.analysis_id, selection?.selection_id]);
-  const unchanged = ids.length === lockedIds.length && ids.every(id => lockedIds.includes(id));
-
+  const unchanged =
+    ids.length === lockedIds.length &&
+    ids.every((id) => lockedIds.includes(id));
 
   const inspectedSummary =
     alternatives.find((a) => a.alternative_id === inspectedId) ?? null;
@@ -142,7 +148,7 @@ export function ContentWorkspace({
   if (!analysis || alternatives.length === 0) {
     return (
       <div className="wf-empty">
-        <p className="wf-eyebrow">Fase 1 · Contenuto</p>
+        <p className="wf-eyebrow">Fase 1 · Montaggio</p>
         <h2>Nessuna proposta narrativa disponibile</h2>
         <p>
           {directorActive
@@ -164,70 +170,44 @@ export function ContentWorkspace({
     );
   }
 
+  const cutsCount = detailQuery.data?.review?.cuts?.length ?? 0;
+  const clipAndExclusionCount =
+    (detail?.clips?.length ?? 0) + (detail?.exclusions?.length ?? 0);
+
   return (
     <div className="wf-workspace">
-      <div className="wf-phase-head">
-        <p className="wf-eyebrow">Fase 1 · Contenuto</p>
-        <h1 className="wf-page-title">
-          Scegli la <em>struttura narrativa</em>
-        </h1>
-        {analysis.summary ? (
-          <p className="wf-secondary wf-phase-summary">
-            {analysis.summary}
-          </p>
-        ) : null}
+      <div className="wf-phase-head-row">
+        <div className="wf-phase-head">
+          <p className="wf-eyebrow">Fase 1 · Montaggio</p>
+          <h1 className="wf-page-title">
+            Scegli la <em>struttura narrativa</em>
+          </h1>
+          {analysis.summary ? (
+            <p className="wf-secondary wf-phase-summary">{analysis.summary}</p>
+          ) : null}
+        </div>
       </div>
 
       {phase.stale_reason ? (
-        <div className="wf-banner wf-banner-warn" role="alert">
+        <div className="wf-banner wf-banner-warn wf-banner-compact" role="alert">
           <span className="wf-banner-text">
             <strong>Da rivalutare:</strong> {phase.stale_reason}
           </span>
         </div>
       ) : null}
 
-      {takeCoverage.length > 0 ? (
-        <details className="wf-coverage-details">
-          <summary className="wf-coverage-summary" aria-label="Copertura dei take">
-            <span className="wf-section-label" style={{ margin: 0 }}>
-              Copertura take ({takeCoverage.length})
-            </span>
-            <span className="wf-coverage-counts">
-              <span className="pill pill-selected tabular">
-                {takeCoverage.filter((t) => t.status === 'included').length} inclusi
-              </span>
-              <span className="pill pill-muted tabular">
-                {takeCoverage.filter((t) => t.status !== 'included').length} esclusi/altro
-              </span>
-            </span>
-          </summary>
-          <div className="wf-coverage-list" style={{ marginTop: '10px' }}>
-            {takeCoverage.map((item) => (
-              <div key={item.asset_id} className="wf-coverage-item">
-                <span className="wf-coverage-name">
-                  {resolveTakeLabel(item.asset_id, takes)}
-                </span>
-                <span className={coveragePillClass(item.status)}>
-                  {TAKE_COVERAGE_LABELS[item.status] || item.status}
-                </span>
-                {item.reason ? (
-                  <span className="wf-muted" style={{ fontSize: '11.5px' }}>
-                    {item.reason}
-                  </span>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        </details>
-      ) : null}
-
+      {/* Layer 1: compact forwarding selection bar */}
       <fieldset className="wf-selection-bar" disabled={selecting}>
         <div className="wf-selection-bar-main">
           <div className="wf-selection-bar-chips">
             <span className="wf-section-label wf-selection-label">
               Porta in Audio:
             </span>
-            <div className="wf-chip-group" role="group" aria-label="Versioni per l’analisi Audio">
+            <div
+              className="wf-chip-group"
+              role="group"
+              aria-label="Versioni per l’analisi Audio"
+            >
               {alternatives.map(({ alternative_id: id, title, rank }) => {
                 const checked = ids.includes(id);
                 return (
@@ -281,7 +261,7 @@ export function ContentWorkspace({
             />
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               disabled={!ids.length || unchanged}
               onClick={() =>
                 onSelectAlternative(
@@ -304,15 +284,20 @@ export function ContentWorkspace({
           </p>
         ) : null}
       </fieldset>
+
       <div className="wf-split">
-        <div className="wf-alt-list" role="listbox" aria-label="Proposte narrative">
+        {/* Layer 1: minimal scannable comparison list */}
+        <div
+          className="wf-alt-list"
+          role="listbox"
+          aria-label="Proposte narrative"
+        >
           {alternatives.map((alt) => {
             const isInspected = alt.alternative_id === inspectedId;
             const isLocked =
               selection?.analysis_id === analysis.analysis_id &&
               lockedIds.includes(alt.alternative_id);
-            const duration =
-              alt.duration_ms ?? sumClipDurationMs(alt.clips);
+            const duration = alt.duration_ms ?? sumClipDurationMs(alt.clips);
             const clipCount = alt.clip_count ?? alt.clips?.length ?? 0;
 
             return (
@@ -341,13 +326,11 @@ export function ContentWorkspace({
                     {isLocked ? (
                       <span className="pill pill-selected">Scelta ✓</span>
                     ) : null}
-                    {alt.identical_to ? (
-                      <span className="pill pill-muted">
-                        Identica a {alt.identical_to}
-                      </span>
-                    ) : null}
                   </div>
-                  <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}>
+                  <span
+                    className="mono"
+                    style={{ fontSize: '12px', color: 'var(--ink-secondary)' }}
+                  >
                     {formatMs(duration)}
                   </span>
                 </div>
@@ -357,59 +340,32 @@ export function ContentWorkspace({
                 <div className="wf-alt-meta tabular">
                   <span>{clipCount} clip</span>
                   {alt.editorial_removed_ms ? (
-                    <span>Edit -{((alt.editorial_removed_ms || 0) / 1000).toFixed(1)}s</span>
+                    <span>
+                      Edit -{((alt.editorial_removed_ms || 0) / 1000).toFixed(1)}s
+                    </span>
                   ) : null}
                   {alt.acoustic_removed_ms ? (
-                    <span>Pause -{((alt.acoustic_removed_ms || 0) / 1000).toFixed(1)}s</span>
-                  ) : null}
-                  {alt.exclusions?.length ? (
-                    <span>{alt.exclusions.length} esclusioni</span>
+                    <span>
+                      Pause -{((alt.acoustic_removed_ms || 0) / 1000).toFixed(1)}s
+                    </span>
                   ) : null}
                   {alt.protected_words_ok === true ? (
-                    <span style={{ color: 'var(--keep)' }}>Tempi ASR OK</span>
+                    <span style={{ color: 'var(--keep)' }}>ASR OK</span>
                   ) : alt.protected_words_ok === false ? (
                     <span style={{ color: 'var(--danger)' }}>Da verificare</span>
                   ) : null}
                 </div>
-
-                {alt.rationale ? (
-                  <p className="wf-alt-copy">{alt.rationale}</p>
-                ) : null}
-
-                {alt.tradeoffs ? (
-                  <p className="wf-alt-copy" style={{ color: 'var(--ink-secondary)' }}>
-                    <strong>Compromessi:</strong> {alt.tradeoffs}
-                  </p>
-                ) : null}
               </button>
             );
           })}
         </div>
 
+        {/* Layer 2 (Video-first hero stage + side inspector with tabs) */}
         {detail ? (
-          <article className="wf-detail-pane" aria-label="Dettaglio proposta narrativa">
-            <div className="wf-card-header" style={{ marginBottom: 0 }}>
-              <div>
-                <p className="wf-eyebrow">Proposta #{detail.rank}</p>
-                <h2 className="wf-card-title">{detail.title}</h2>
-              </div>
-              <div className="wf-alt-badges">
-                {!detail.is_reference && detail.rank === 1 ? (
-                  <span className="pill pill-accent">Consigliata</span>
-                ) : null}
-                {isLockedSelection ? (
-                  <span className="pill pill-selected">Bloccata ✓</span>
-                ) : null}
-              </div>
-            </div>
-
-            {detailQuery.isFetching && !detail.assembled_text ? (
-              <div className="wf-muted" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="wf-spinner" aria-hidden="true" />
-                Caricamento dettagli della proposta…
-              </div>
-            ) : null}
-
+          <article
+            className="wf-detail-pane"
+            aria-label="Dettaglio proposta narrativa"
+          >
             <div className="wf-detail-with-preview">
               <AlternativePreview
                 session={workflow.session}
@@ -419,17 +375,45 @@ export function ContentWorkspace({
                 analysisId={analysis.analysis_id}
                 alternativeId={detail.alternative_id}
                 initialToken={detailQuery.data?.preview_token}
+                durationLabel={formatMs(
+                  detail.duration_ms ?? sumClipDurationMs(detail.clips),
+                )}
               />
               <div className="wf-detail-body">
+                <div className="wf-card-header" style={{ marginBottom: 0 }}>
+                  <div>
+                    <p className="wf-eyebrow">Proposta #{detail.rank}</p>
+                    <h2 className="wf-card-title">{detail.title}</h2>
+                  </div>
+                  <div className="wf-alt-badges">
+                    {!detail.is_reference && detail.rank === 1 ? (
+                      <span className="pill pill-accent">Consigliata</span>
+                    ) : null}
+                    {altStatusBadge(isLockedSelection, detail.identical_to)}
+                  </div>
+                </div>
+
+                {detailQuery.isFetching && !detail.assembled_text ? (
+                  <div
+                    className="wf-muted"
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+                  >
+                    <span className="wf-spinner" aria-hidden="true" />
+                    Caricamento dettagli…
+                  </div>
+                ) : null}
+
                 <div className="wf-metrics-grid">
                   <div className="wf-metric-box">
-                    <div className="wf-metric-label">Durata stimata</div>
+                    <div className="wf-metric-label">Durata</div>
                     <div className="wf-metric-value mono">
-                      {formatMs(detail.duration_ms ?? sumClipDurationMs(detail.clips))}
+                      {formatMs(
+                        detail.duration_ms ?? sumClipDurationMs(detail.clips),
+                      )}
                     </div>
                   </div>
                   <div className="wf-metric-box">
-                    <div className="wf-metric-label">Clip incluse</div>
+                    <div className="wf-metric-label">Clip</div>
                     <div className="wf-metric-value tabular">
                       {detail.clip_count ?? detail.clips?.length ?? 0}
                     </div>
@@ -440,22 +424,6 @@ export function ContentWorkspace({
                       {detail.exclusions?.length ?? 0}
                     </div>
                   </div>
-                  {detail.editorial_removed_ms !== undefined ? (
-                    <div className="wf-metric-box">
-                      <div className="wf-metric-label">Tagli editoriali</div>
-                      <div className="wf-metric-value mono">
-                        -{(detail.editorial_removed_ms / 1000).toFixed(3)} s
-                      </div>
-                    </div>
-                  ) : null}
-                  {detail.acoustic_removed_ms !== undefined ? (
-                    <div className="wf-metric-box">
-                      <div className="wf-metric-label">Pause rimosse</div>
-                      <div className="wf-metric-value mono">
-                        -{(detail.acoustic_removed_ms / 1000).toFixed(3)} s
-                      </div>
-                    </div>
-                  ) : null}
                   {detail.joins_count !== undefined ? (
                     <div className="wf-metric-box">
                       <div className="wf-metric-label">Giunzioni</div>
@@ -468,133 +436,215 @@ export function ContentWorkspace({
 
                 {detail.rationale ? (
                   <div className="wf-detail-section">
-                    <h3 className="wf-section-label">Motivazione</h3>
-                    <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
+                    <h3 className="wf-section-label">Perché sceglierla</h3>
+                    <p className="wf-secondary" style={{ margin: 0 }}>
+                      {detail.rationale}
+                    </p>
                   </div>
                 ) : null}
+
+                {detail.tradeoffs ? (
+                  <div className="wf-detail-section">
+                    <h3 className="wf-section-label">Compromessi</h3>
+                    <p className="wf-muted" style={{ margin: 0 }}>
+                      {detail.tradeoffs}
+                    </p>
+                  </div>
+                ) : null}
+
+                <DetailTabs
+                  ariaLabel="Ispezione proposta narrativa"
+                  active={activeTab}
+                  onChange={setActiveTab}
+                  tabs={[
+                    { id: 'transcript', label: 'Trascrizione' },
+                    { id: 'cuts', label: 'Tagli e ripristino', count: cutsCount },
+                    {
+                      id: 'clips',
+                      label: 'Clip ed esclusioni',
+                      count: clipAndExclusionCount,
+                    },
+                    {
+                      id: 'coverage',
+                      label: 'Copertura take e note',
+                      count: takeCoverage.length,
+                    },
+                  ]}
+                />
+
+                <div className="wf-tab-panel" role="tabpanel">
+              {activeTab === 'transcript' ? (
+                detail.assembled_text ? (
+                  <div className="wf-transcript-box">{detail.assembled_text}</div>
+                ) : (
+                  <p className="wf-muted" style={{ margin: 0 }}>
+                    Testo montato non disponibile per questa proposta.
+                  </p>
+                )
+              ) : null}
+
+              {activeTab === 'cuts' ? (
+                detail.clips?.length ? (
+                  <CutReview
+                    key={analysis.analysis_id + ':' + detail.alternative_id}
+                    workflow={workflow}
+                    detail={detail}
+                    review={detailQuery.data?.review}
+                    disabled={selecting || phase.status === 'stale'}
+                  />
+                ) : (
+                  <p className="wf-muted" style={{ margin: 0 }}>
+                    Nessuna clip da ispezionare.
+                  </p>
+                )
+              ) : null}
+
+              {activeTab === 'clips' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {detail.clips?.length ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">
+                        Sequenza clip sorgente ({detail.clips.length})
+                      </h3>
+                      <div className="wf-item-list">
+                        {detail.clips.map((clip, idx) => (
+                          <div
+                            key={`${clip.asset_id}-${clip.start_ms}-${clip.end_ms}-${idx}`}
+                            className="wf-list-row"
+                          >
+                            <div className="wf-list-row-main">
+                              <div className="wf-list-row-title">
+                                {resolveTakeLabel(clip.asset_id, takes)}
+                              </div>
+                              {clip.reason ? (
+                                <div className="wf-list-row-reason">
+                                  {clip.reason}
+                                </div>
+                              ) : null}
+                            </div>
+                            <span className="wf-list-row-time mono">
+                              {formatMs(clip.start_ms)} – {formatMs(clip.end_ms)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {detail.exclusions?.length ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">
+                        Esclusioni ({detail.exclusions.length})
+                      </h3>
+                      <div className="wf-item-list">
+                        {detail.exclusions.map((clip, idx) => (
+                          <div
+                            key={`ex-${clip.asset_id}-${clip.start_ms}-${idx}`}
+                            className="wf-list-row"
+                          >
+                            <div className="wf-list-row-main">
+                              <div className="wf-list-row-title">
+                                {resolveTakeLabel(clip.asset_id, takes)}
+                              </div>
+                              {clip.reason ? (
+                                <div className="wf-list-row-reason">
+                                  {clip.reason}
+                                </div>
+                              ) : null}
+                            </div>
+                            <span
+                              className="wf-list-row-time mono"
+                              style={{ color: 'var(--muted)' }}
+                            >
+                              {formatMs(clip.start_ms)} – {formatMs(clip.end_ms)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="wf-muted" style={{ margin: 0 }}>
+                      Nessuna esclusione registrata.
+                    </p>
+                  )}
+                </div>
+              ) : null}
+
+              {activeTab === 'coverage' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {takeCoverage.length > 0 ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">
+                        Copertura take ({takeCoverage.length})
+                      </h3>
+                      <div className="wf-coverage-list">
+                        {takeCoverage.map((item) => (
+                          <div key={item.asset_id} className="wf-coverage-item">
+                            <span className="wf-coverage-name">
+                              {resolveTakeLabel(item.asset_id, takes)}
+                            </span>
+                            <span className={coveragePillClass(item.status)}>
+                              {TAKE_COVERAGE_LABELS[item.status] || item.status}
+                            </span>
+                            {item.reason ? (
+                              <span
+                                className="wf-muted"
+                                style={{ fontSize: '11.5px' }}
+                              >
+                                {item.reason}
+                              </span>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {detail.evidence_refs?.length ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">Riferimenti ed evidenze</h3>
+                      <div className="wf-ref-list">
+                        {detail.evidence_refs.map((ref, idx) => (
+                          <span key={`${ref}-${idx}`} className="wf-ref-chip">
+                            {ref}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {detail.limitations ? (
+                    <div className="wf-detail-section">
+                      <h3 className="wf-section-label">Limiti dichiarati</h3>
+                      <p className="wf-muted" style={{ margin: 0 }}>
+                        {detail.limitations}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {!takeCoverage.length &&
+                  !detail.evidence_refs?.length &&
+                  !detail.limitations ? (
+                    <p className="wf-muted" style={{ margin: 0 }}>
+                      Nessuna nota aggiuntiva per questa proposta.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+                </div>
               </div>
             </div>
-
-            {detail.clips?.length && analysis ? (
-              <CutReview key={analysis.analysis_id + ':' + detail.alternative_id}
-                workflow={workflow} detail={detail} review={detailQuery.data?.review}
-                disabled={selecting || phase.status === 'stale'} />
-            ) : null}
-
-            {detail.tradeoffs ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">Compromessi</h3>
-                <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
-              </div>
-            ) : null}
-
-            {detail.uncertain_edges?.length ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">
-                  Giunzioni da verificare ({detail.uncertain_edges.length})
-                </h3>
-                <div className="wf-item-list">
-                  {detail.uncertain_edges.map((edge, idx) => (
-                    <div key={`${edge.output_ms}-${idx}`} className="wf-list-row">
-                      <div className="wf-list-row-main">
-                        <div className="wf-list-row-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span className="mono">{formatMs(edge.output_ms)}</span>
-                          <span className="pill pill-stale">{edge.status}</span>
-                        </div>
-                        <div className="wf-list-row-reason">{edge.reason}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {detail.assembled_text ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">Testo montato</h3>
-                <div className="wf-transcript-box">{detail.assembled_text}</div>
-              </div>
-            ) : null}
-
-            {detail.clips?.length ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">
-                  Sequenza clip sorgente ({detail.clips.length})
-                </h3>
-                <div className="wf-item-list">
-                  {detail.clips.map((clip, idx) => (
-                    <div
-                      key={`${clip.asset_id}-${clip.start_ms}-${clip.end_ms}-${idx}`}
-                      className="wf-list-row"
-                    >
-                      <div className="wf-list-row-main">
-                        <div className="wf-list-row-title">
-                          {resolveTakeLabel(clip.asset_id, takes)}
-                        </div>
-                        {clip.reason ? (
-                          <div className="wf-list-row-reason">{clip.reason}</div>
-                        ) : null}
-                      </div>
-                      <span className="wf-list-row-time mono">
-                        {formatMs(clip.start_ms)} – {formatMs(clip.end_ms)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {detail.exclusions?.length ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">
-                  Esclusioni ({detail.exclusions.length})
-                </h3>
-                <div className="wf-item-list">
-                  {detail.exclusions.map((clip, idx) => (
-                    <div
-                      key={`ex-${clip.asset_id}-${clip.start_ms}-${idx}`}
-                      className="wf-list-row"
-                    >
-                      <div className="wf-list-row-main">
-                        <div className="wf-list-row-title">
-                          {resolveTakeLabel(clip.asset_id, takes)}
-                        </div>
-                        {clip.reason ? (
-                          <div className="wf-list-row-reason">{clip.reason}</div>
-                        ) : null}
-                      </div>
-                      <span className="wf-list-row-time mono" style={{ color: 'var(--muted)' }}>
-                        {formatMs(clip.start_ms)} – {formatMs(clip.end_ms)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {detail.evidence_refs?.length ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">Riferimenti ed evidenze</h3>
-                <div className="wf-ref-list">
-                  {detail.evidence_refs.map((ref, idx) => (
-                    <span key={`${ref}-${idx}`} className="wf-ref-chip">
-                      {ref}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {detail.limitations ? (
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">Limiti dichiarati</h3>
-                <p className="wf-muted" style={{ margin: 0 }}>{detail.limitations}</p>
-              </div>
-            ) : null}
-
           </article>
         ) : null}
       </div>
     </div>
   );
+}
+
+function altStatusBadge(isLocked: boolean, identicalTo: string | null) {
+  if (isLocked) return <span className="pill pill-selected">Bloccata ✓</span>;
+  if (identicalTo) {
+    return <span className="pill pill-muted">Identica a {identicalTo}</span>;
+  }
+  return null;
 }
