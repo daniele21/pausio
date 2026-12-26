@@ -26,6 +26,7 @@ def test_saved_cut_workflow():
                     sessions=[dict(id="demo", title="Demo", take_count=1)],
                     variants=["a", "b", "pending", "empty"], takes=[],
                     project=dict(revision=7, duration_ms=4200,
+                                 style_profile=dict(profile_id='ibrida_avorio', version=1),
                                  clips=[] if name == "empty" else [{}],
                                  preview_ready=name in ("a", "b"))))
             if url.path == "/api/library/workflow-state":
@@ -45,6 +46,8 @@ def test_saved_cut_workflow():
                 page.get_by_label("Variante", exact=True).select_option(name)
             video = page.get_by_label("Anteprima " + name, exact=True)
             video.wait_for()
+            page.get_by_text("04 · Ibrida Avorio · C2 A", exact=True).wait_for()
+            page.get_by_role("button", name="Rigenera anteprima").wait_for()
             assert video.get_attribute("controls") is not None
             assert parse_qs(urlparse(video.get_attribute("src")).query) == {
                 "session": ["demo"], "variant": [name], "kind": ["preview"],

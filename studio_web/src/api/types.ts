@@ -330,7 +330,7 @@ export interface ProjectSummary {
   export_ready: boolean;
   review_ready?: boolean;
   caption_count?: number;
-  style_profile?: string | null;
+  style_profile?: string | { profile_id: string; version: number } | null;
 }
 
 export interface JobState {

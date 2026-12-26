@@ -115,7 +115,9 @@ function createLibraryEditUI({command,element,button,report,perform,post,time,se
   $('montage-caption-generate').addEventListener('click',()=>{
     if(project?.source_captions?.length&&!confirm('Sostituire le bozze dei sottotitoli, incluse le correzioni? Puoi annullare.'))return;
     const transcripts=Object.fromEntries(sourceMap().map(t=>[t.asset_id,selection(t)?.cache_key]));
-    command('caption.sources.generate',{style:$('montage-caption-style').value,transcripts});
+    const style=$('montage-caption-style').value;
+    command('caption.sources.generate',style==='compact_vivo'&&!project?.style_profile&&!project?.source_captions?.length
+      ? {transcripts} : {style,transcripts});
   });
   $('montage-caption-preset').addEventListener('click',()=>command('caption.style',{style:$('montage-caption-style').value}));
   $('montage-caption-clear').addEventListener('click',()=>{if(confirm('Rimuovere tutti i sottotitoli del montaggio? Puoi annullare.'))command('caption.clear');});

@@ -105,6 +105,8 @@ export function App() {
   const takes = libraryData?.takes ?? [];
   const variants = libraryData?.variants ?? [];
   const project = libraryData?.project ?? null;
+  const savedStyle = typeof project?.style_profile === 'string'
+    ? project.style_profile : project?.style_profile?.profile_id;
   const job = libraryData?.job ?? {
     status: 'idle' as const,
     kind: null,
@@ -579,6 +581,9 @@ export function App() {
                 <section className="wf-saved-cut" aria-label="Montaggio salvato">
                   <div className="wf-saved-cut-heading">
                     <h2>{variant}</h2>
+                    {savedStyle && <span className="pill pill-keep">
+                      {savedStyle === 'ibrida_avorio' ? '04 · Ibrida Avorio · C2 A' : savedStyle}
+                    </span>}
                     <span>{formatMs(project.duration_ms)} · {project.clips.length} clip</span>
                   </div>
                   {project.preview_ready ? (
@@ -590,13 +595,13 @@ export function App() {
                         src={mediaStreamUrl(session, variant, 'preview', project.revision)}
                       />
                     </div>
-                  ) : (
-                    <button className="btn btn-primary" type="button"
+                  ) : null}
+                  <button className="btn btn-primary" type="button"
                       disabled={anyBusy || job.status === 'running'}
                       onClick={() => jobMutation.mutate('preview')}>
-                      {job.status === 'running' ? 'Elaborazione in corso…' : 'Genera anteprima'}
-                    </button>
-                  )}
+                      {job.status === 'running' ? 'Elaborazione in corso…' :
+                        project.preview_ready ? 'Rigenera anteprima' : 'Genera anteprima'}
+                  </button>
                 </section>
               ) : viewingPhase === 'content' ? (
               <ContentWorkspace

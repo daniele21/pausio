@@ -28,7 +28,7 @@ def plan(cues):
         add(at(r"\bdue persone\b"), 2100, "02", "Due sviluppatori")
         add(refund, 1700, "receipt", "Rimborso")
         add(at(r"\b(primo parte|parte subito)\b"), 2900, "code", "Prima il codice")
-        add(at(r"\b(secondo invece|prima definisce)\b"), 2300, "B", "Prima le regole")
+        add(at(r"\b(secondo invece|secondo si prende|prima definisce)\b"), 2300, "B", "Prima le regole")
         add(at(r"\blinee guida\b"), 3800, "rules", "Prima le regole")
         add(at(r"\b(anthropic|antropi|antropic|rattle|rettel|retel)\b"), 2800, "AI", "Anthropic / Rattle")
         add(at(r"\bverificare le condizioni\b"), 3300, "check", "Due richieste?")
