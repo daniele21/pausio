@@ -59,6 +59,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_get_editorial_workflow", "pausio_save_editorial_brief", "pausio_save_editorial_analysis", "pausio_apply_editorial_brand",
     "pausio_get_editorial_alternative", "pausio_select_editorial_alternative", "pausio_apply_editorial_selection",
     "pausio_generate_hyperframes_asset",
+    "pausio_list_variants", "pausio_create_variant", "pausio_duplicate_variant",
 })
 
 

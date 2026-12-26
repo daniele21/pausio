@@ -379,9 +379,9 @@ class DirectorProductionContract(unittest.TestCase):
         # Explicit catalog size: 43 at the social-production baseline, +1 D2 validate, +1 D3 readiness,
         # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history),
         # +1 SP-06 experiment log write (its reads ride on compare's experiment_log),
-        # +6 sequential editorial workflow v2 tools.
+        # +6 sequential editorial workflow v2 tools, +3 variant list/create/duplicate.
         self.assertIn("ibrida_avorio", schemas["pausio_apply_editorial_brand"]["properties"]["profile_id"]["enum"])
-        self.assertEqual(len(TOOLS), 58)
+        self.assertEqual(len(TOOLS), 61)
         review = schemas["pausio_save_editorial_analysis"]["properties"]
         self.assertEqual(review["alternatives"]["maxItems"], 4)
         self.assertFalse(review["restore_cut"]["additionalProperties"])

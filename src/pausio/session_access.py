@@ -7,6 +7,7 @@ from . import library_jobs, composition_assets
 from .local_asr import DEFAULT_ASR_MODEL
 from .media_library import LibraryError
 from .montage_access import MontageAccess, MONTAGE_OPERATIONS
+from . import montage_variants
 
 
 class SessionAccess:
@@ -19,8 +20,13 @@ class SessionAccess:
         self.starts = deque()
         self.stages = deque()
         self.uploads = deque()
+        self.variant_writes = deque()
         self.montage = MontageAccess()
         self.full_director = False
+        self.edit = False
+        self.variant = None
+        self.variants = set()
+        self.agent_variants = set()
 
     def grant(self, studio, body):
         extended = isinstance(body, dict) and ("variant" in body or "edit" in body)
@@ -73,6 +79,10 @@ class SessionAccess:
         self.director_batches = 0
         self.director_usage = {k: deque() for k in self.DIRECTOR_LIMITS}
         self.variant = body.get("variant")
+        # Variants this grant may edit: the Studio choice plus, under full
+        # AI Director only, variants the agent creates during this grant.
+        self.variants = {self.variant} if extended else set()
+        self.agent_variants = set()
         self.composition = authorized
         self.asset_upload = upload
         self.assets = frozenset(body["assets"])
@@ -85,6 +95,7 @@ class SessionAccess:
         self.starts.clear()
         self.stages.clear()
         self.uploads.clear()
+        self.variant_writes.clear()
         return self.summary()
 
     def revoke(self):
@@ -98,7 +109,7 @@ class SessionAccess:
             return self.revoke()
         return {"active": True, "session": self.session, "count": len(self.assets),
                 "text": self.text, "prepare": self.prepare, "seconds": None if self.until is None else int(self.until-now),
-                **({"edit": True, "variant": self.variant, "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {}),
+                **({"edit": True, "variant": self.variant, "variants": sorted(self.variants), "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {}),
                 **({"director": dict(self.director), "director_batches": self.director_batches,
                     "director_reads": dict(self.director_reads), "until_revoked": self.until is None,
                     "full_director": self.full_director} if self.director is not None else {})}
@@ -156,7 +167,10 @@ class SessionAccess:
         if not self.scope or not isinstance(args, dict) or args.get("scope") != self.scope:
             raise LibraryError("Autorizza i take in Studio.")
         self.limit(self.reads, 60)
+        if op in montage_variants.VARIANT_OPERATIONS:
+            return montage_variants.handle(self, studio, op, args)
         if op in MONTAGE_OPERATIONS:
+            montage_variants.select(self, args)
             return self.montage.handle(self, studio, op, args)
         if op == "pausio_list_takes":
             studio._keys(args, ("scope",))

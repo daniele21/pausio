@@ -787,6 +787,30 @@ Supersedes only the mandatory 60-minute expiry of the earlier Director decision.
 The primary Studio action explicitly grants the bounded editing workflow (selected takes and draft, session composition catalog including later imports, text, preparation, frames/audio, direct edits and review renders) until revoke, replacement, final confirmation or process shutdown. No separate import/media/lifetime checkboxes and no per-operation consent. Keep legacy restricted/proposal grants for compatibility. A new exact `director: "full"` selection and `director_ui_version: 3` prevent silent reinterpretation of older restricted grants. Limits of 120 frames, 40 audio excerpts and 60 direct batches become rolling-hour caps in full mode so exhaustion does not require renewal. The same-origin grant, existing per-minute limits, file/job caps, scoped revision checks, authenticated tunnel and human-only final approval/export remain. No remote grant tool, new filesystem access or permission persistence.
 
 
+## Agent-created montages join the full AI Director grant
+
+**Context.** Editorial work often needs independent, comparable versions of a
+montage (an original and a tightened «Clean» cut). The full Director grant was
+bound to the single variant chosen in Studio, and neither Studio nor MCP could
+duplicate a montage, so a chat agent could not keep versions apart.
+
+**Decision.** `montage_variants.py` is the one service for listing, creating
+and duplicating montages, used by Studio (`variant`, `duplicate-variant`) and
+MCP (`pausio_list_variants`, `pausio_create_variant`,
+`pausio_duplicate_variant`). Under a full AI Director grant only, a variant the
+agent creates or duplicates during that grant is added to the grant's variant
+set; montage tools move the grant to any variant in that set via their existing
+`variant` argument. This is a deliberate, owner-approved widening of the
+variant binding: it adds no take, asset, text, media, network or path access
+(a duplicate source must use only granted takes), and every copy is an
+unapproved draft because `timeline.approve` events are dropped. Final approval
+and export stay human-only. Human-created montages, including Studio copies,
+still require a Studio grant. The set is volatile and is cleared by a new
+grant, revocation, final confirmation or shutdown. Writes are limited to
+6/min and 100 montages per session. The agent chooses what a duplicate copies
+(`history` full/active, editorial notebook, brand); renders, range previews,
+experiment log and workflow v2 analyses are never copied.
+
 ### Native HyperFrames: typed graphics assets, not a second editor
 Use the canonical versioned atomic recipe compiler to produce trusted local
 HyperFrames compositions. Retain the existing FFmpeg timeline compiler and

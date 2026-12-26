@@ -32,6 +32,7 @@ from pausio.evidence_pack import EvidencePack, PACK_TTL_S, build_pack, validate_
 from pausio.library_media import PROXY_PROFILES, ffmpeg_identity
 from pausio.media import MediaError, detect_silences, probe, render
 from pausio import montage_range
+from pausio import montage_variants
 from pausio import style_profiles
 from pausio import montage_signal_qc as signal_qc
 from pausio import hyperframes_job
@@ -357,12 +358,14 @@ class SessionStudio:
             elif action == "variant":
                 self._keys(body, ("session", "variant"))
                 with lib._write():
-                    lib._require_session(body["session"])
-                    try:
-                        lib.db.execute("INSERT INTO assemblies VALUES(?,?,?)", (body["session"], _id(body["variant"]),
-                                       json.dumps(ProjectTape(MULTI_SOURCE_MEDIA).as_dict())))
-                    except sqlite3.IntegrityError as exc:
-                        raise LibraryError("Variante già esistente.") from exc
+                    montage_variants.create(lib, body["session"], body["variant"])
+            elif action == "duplicate-variant":
+                # Same service as pausio_duplicate_variant; the copy is unapproved.
+                self._keys(body, ("session", "source", "variant", "history", "editorial_notebook", "brand"))
+                with lib._write():
+                    montage_variants.duplicate(self, lib, body["session"], body["source"], body["variant"],
+                                               history=body["history"], editorial_notebook=body["editorial_notebook"],
+                                               brand=body["brand"])
             elif action in {"command", "command-batch", "import-project"}:
                 self._keys(body, ("session", "variant", "revision", "type", "payload") if action == "command" else
                            ("session", "variant", "revision", "commands") if action == "command-batch" else

@@ -1442,7 +1442,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif action in ("command-dry-run", "command-descriptors"):
                 from pausio import studio_command_editor as editor
                 result = (editor.dry_run if action == "command-dry-run" else editor.descriptors)(service, self._read_json())
-            elif action in {"create", "variant", "command", "command-batch", "import-project", "clear-proxies"}:
+            elif action in {"create", "variant", "duplicate-variant", "command", "command-batch", "import-project", "clear-proxies"}:
                 result = service.mutate(action, self._read_json())
             else:
                 self._failed(404, "Endpoint libreria non trovato.")

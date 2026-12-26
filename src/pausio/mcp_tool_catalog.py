@@ -90,6 +90,7 @@ from .montage_command_catalog import (CAPABILITIES_PROTOCOL, CONSENTS, REQUIREME
                                       lookup as command_lookup)
 
 _VARIANT = {"type": "string", "minLength": 1, "maxLength": 80}
+_NEW_VARIANT = {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
 # Nullable object, no combinator: some chat clients drop anyOf/oneOf.
 # Plain object (omit for the default draft); the handler also accepts null.
 # Avoid type arrays/combinators that some chat clients drop or reject.
@@ -291,6 +292,15 @@ MONTAGE_TOOLS = [
                      verdict={"type": "string", "enum": list(EXPERIMENT_VERDICTS)},
                      note={"type": "string", "maxLength": 280}),
            "required": ["scope", "variant", "revision", "variable", "verdict"]}, read_only=False),
+    _tool("pausio_list_variants", "List the granted session's montages (max 100): name, revision, approved, clip count, edited duration, history length/cursor, active (the variant the grant currently edits), editable (this grant may edit it) and created_by_agent. Metadata only, no text or media.",
+          _object(scope=_SCOPE)),
+    _tool("pausio_create_variant", "Full AI Director only: create a new empty montage in the granted session. The grant then covers it: pass its name as variant to any montage tool (the grant follows the last variant used). No source media is changed. Name: 1-64 lowercase letters, digits, _ or -. 6 writes/min.",
+          _object(scope=_SCOPE, variant=_NEW_VARIANT), read_only=False),
+    _tool("pausio_duplicate_variant", "Full AI Director only: copy source_variant (every take it uses must be in the grant) into a new independent montage named variant, leaving the source unchanged. The copy has the same visible timeline and is always unapproved (approval events dropped). Choose what to copy: history full (default; undo and redo) or active (events up to the cursor only); editorial_notebook (default true) copies the shared editorial plan entries; brand (default true) copies the editorial brand. Renders, range previews, experiment log and workflow v2 analyses are never copied (regenerate previews). The grant then covers the copy: pass its name as variant to montage tools. 6 writes/min.",
+          {**_object(scope=_SCOPE, source_variant=_VARIANT, variant=_NEW_VARIANT,
+                     history={"type": "string", "enum": ["full", "active"]},
+                     editorial_notebook=_FLAG, brand=_FLAG),
+           "required": ["scope", "source_variant", "variant"]}, read_only=False),
 ]
 
 
@@ -534,6 +544,7 @@ FEATURE_FLAGS = {
     "multi_take_stage": {"available": True, "requires": ["studio_grant.edit"]},
     "multi_take_apply": {"available": True, "requires": ["studio_grant.edit", "ai_director_grant"]},
     "full_director": {"available": True, "requires": ["human_in_studio"]},
+    "variant_management": {"available": True, "requires": ["studio_grant", "full_director (create/duplicate)"]},
     "director_until_revoked": {"available": True, "requires": ["human_in_studio"]},
     "caption_edits": {"available": True, "requires": ["studio_grant.edit", "studio_grant.text"]},
     "graphic_scene_text_edits": {"available": True, "requires": ["studio_grant.edit", "studio_grant.text"]},

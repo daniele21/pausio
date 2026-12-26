@@ -62,7 +62,7 @@
           <label class="library-check"><input id="asset-upload-consent" type="checkbox"> Import di nuovi asset AI (max 512 KiB)</label>
         </div>
         <div class="library-inline"><button id="access-all" class="button button-outline">Solo analisi</button><button id="montage-agent-grant" class="button button-outline">Solo proposte AI</button></div>
-        <form id="create-variant" class="library-inline"><label for="variant-name">Nome nuovo montaggio</label><input id="variant-name" required maxlength="60" pattern="[a-z0-9][a-z0-9_-]*" placeholder="es. versione-b"><button class="button button-outline">Crea</button></form>
+        <form id="create-variant" class="library-inline"><label for="variant-name">Nome nuovo montaggio</label><input id="variant-name" required maxlength="60" pattern="[a-z0-9][a-z0-9_-]*" placeholder="es. versione-b"><button class="button button-outline">Crea</button><button id="duplicate-variant" type="button" class="button button-outline" disabled>Duplica corrente</button></form>
       </details>
       <div id="assistant-next" class="library-assistant-next" hidden><strong>Continua in ChatGPT</strong><p id="assistant-next-copy"></p></div>
     </section>
