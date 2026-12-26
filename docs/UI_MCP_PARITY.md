@@ -1076,3 +1076,4 @@ Per confrontare il contenuto salva tre schede natural/balanced/tight dopo paper 
 
 ## C2 · Moltisanti Signature v1
 Studio e MCP risolvono lo stesso profilo moltisanti_signature@1 con style.profile.apply. Il progetto conserva i token risolti. Inter è distribuito con la licenza OFL.
+Il renderer C2 usa strisce RGBA locali e il medesimo grafo FFmpeg per anteprima, intervallo ed export. Senza tempi parola verificati appare la frase intera.

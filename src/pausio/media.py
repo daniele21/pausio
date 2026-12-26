@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from pausio.captions import ass_document
+from pausio.captions import ass_document, default_caption_config, validate_caption_config
 from pausio.graphic_overlays import compose_graphics_ass
 from pausio.split_dashboard import compile_speaker_splits
 from pausio.image_overlays import validate_image_overlays
@@ -452,6 +452,12 @@ def render(
             range_audio.update(method=diagnostics["method"] if diagnostics else "original",
                                loudnorm=loudnorm_mode(diagnostics))
 
+    c2 = None
+    if captions:
+        config = validate_caption_config(caption_config if caption_config is not None
+                                         else default_caption_config(caption_style))
+        if config.get("behavior", config["preset"]) == "compact_vivo":
+            c2 = config
     # Process transforms BEFORE concat and captions; this maintains stable
     # subtitle/safe-zone coordinates and source-time mapping.
     try:
@@ -607,7 +613,15 @@ def render(
             # directory; FFmpeg filtergraphs are not shell commands. Use a
             # placeholder for the dry-run command (nothing is executed).
             path = subtitle_file or Path("/tmp/pausio-ass-preview/captions.ass")
-            filters.append(f"[basev]ass=filename={path.as_posix()}[outv]")
+            if c2:
+                index = (len(pieces) if clip_sources is not None else 1) + len(audio_fx or []) + len(overlays)
+                filters.append(f"[{index}:v]settb=1/30,setpts=PTS+{frame_offset},"
+                               f"scale={size[0]}:{round(size[1]*220/768)},format=rgba[c2ink]")
+                y = round(size[1]*((520 + (c2["y_pct"]-68)*7.68 - 110)/768))
+                filters.append(f"[basev][c2ink]overlay=0:{y}:eof_action=pass:repeatlast=0[c2base]")
+                filters.append(f"[c2base]ass=filename={path.as_posix()}[outv]")
+            else:
+                filters.append(f"[basev]ass=filename={path.as_posix()}[outv]")
 
         effects = audio_fx or []
         # Even projects with no imported FX can modify the voice level.
@@ -667,6 +681,8 @@ def render(
             args.extend((asset_input_options(path) if clip_sources is not None else []) + ["-loop", "1", "-framerate", "30", "-i", str(path)])
         for path, _ in videos:
             args.extend(asset_input_options(path) + ["-i", str(path)])
+        if c2:
+            args.extend(["-framerate", "30", "-threads", "1", "-i", str(path.parent / "c2-%06d.png")])
         audio_out = ("[outa]" if mixing or master_filter else "[joineda]") if has_audio or effects else None
         if plan:
             # Exact cut on the rendered preview clock: frames by absolute PTS,
@@ -706,8 +722,16 @@ def render(
             # The dedicated 0700 directory is removed after FFmpeg returns.
             with TemporaryDirectory(prefix="pausio-ass-", dir="/tmp") as subtitle_tmp:
                 subtitle_file = Path(subtitle_tmp) / "captions.ass"
+                if c2:
+                    from .compact_vivo import stage
+                    stop_ms = sum(plan["window"]) if plan else output_ms
+                    try:
+                        stage(subtitle_file.parent, captions, c2, frame_offset,
+                              (stop_ms * 30 + 999)//1000)
+                    except (ValueError, OSError) as exc:
+                        raise MediaError(f"Rendering C2: {exc}") from exc
                 subtitle_file.write_text(
-                    compose_graphics_ass(captions or [], graphic_overlays or [],
+                    compose_graphics_ass([] if c2 else captions or [], graphic_overlays or [],
                                          style=caption_style, settings=caption_config,
                                          scenes=scene_templates, output_ms=output_ms,
                                          graphic_style=graphic_style),
