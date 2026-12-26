@@ -1,9 +1,19 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlternativePreview } from './AlternativePreview';
 import { fetchWorkflowAlternative } from '../api/client';
 import type { VideoAlternative, WorkflowState } from '../api/types';
 import { formatMs, sumClipDurationMs } from '../utils/format';
+import { AlternativePreview } from './AlternativePreview';
+import { DetailTabs } from './DetailTabs';
+
+const GRAPHIC_CMD_PREFIXES = [
+  'graphic.overlay.',
+  'scene.template.',
+  'image.overlay.',
+  'video.overlay.',
+  'video.transform.',
+  'video.transition.',
+];
 
 interface VideoWorkspaceProps {
   workflow: WorkflowState;
@@ -25,9 +35,14 @@ export function VideoWorkspace({
   const audioPhase = workflow.phases.audio;
   const sources = audioPhase.selection?.video_sources ?? [];
   const [tab, setTab] = useState('');
-  const current = sources.find(s => s.content_alternative_id === tab)
-    ?? sources.find(s => s.content_alternative_id === workflow.phases.video.selection?.content_alternative_id)
-    ?? sources[0];
+  const current =
+    sources.find((s) => s.content_alternative_id === tab) ??
+    sources.find(
+      (s) =>
+        s.content_alternative_id ===
+        workflow.phases.video.selection?.content_alternative_id,
+    ) ??
+    sources[0];
   const audioSel = current ?? audioPhase.selection;
   const lockedAudioAlt = audioPhase.analysis?.alternatives.find(
     (a) => a.alternative_id === audioSel?.alternative_id,
@@ -43,15 +58,21 @@ export function VideoWorkspace({
     sumClipDurationMs(lockedAudioAlt?.clips);
 
   const phase = workflow.phases.video;
-  const analysis = current ? phase.by_source?.[current.content_alternative_id] : phase.analysis;
-  const selection = !current || phase.selection?.content_alternative_id === current.content_alternative_id
-    ? phase.selection : null;
+  const analysis = current
+    ? phase.by_source?.[current.content_alternative_id]
+    : phase.analysis;
+  const selection =
+    !current ||
+    phase.selection?.content_alternative_id === current.content_alternative_id
+      ? phase.selection
+      : null;
   const alternatives = [...(analysis?.alternatives ?? [])].sort(
     (a, b) => a.rank - b.rank,
   );
 
   const [inspectedId, setInspectedId] = useState<string>('');
   const [reason, setReason] = useState<string>('');
+  const [activeTab, setActiveTab] = useState<string>('beats');
 
   useEffect(() => {
     if (!alternatives.length) {
@@ -143,7 +164,11 @@ export function VideoWorkspace({
     <div className="wf-workspace">
       <div className="wf-context-bar">
         {sources.length > 0 ? (
-          <div className="wf-source-tabs" role="group" aria-label="Sorgenti audio per Video">
+          <div
+            className="wf-source-tabs"
+            role="group"
+            aria-label="Sorgenti audio per Video"
+          >
             {sources.map((source) => {
               const id = source.content_alternative_id;
               const name = workflow.phases.content.selection?.audio_sources?.find(
@@ -163,14 +188,18 @@ export function VideoWorkspace({
                     {name ? `${name} · ` : ''}
                     {source.title}
                   </span>
-                  <span className={`pill ${ready ? 'pill-selected' : 'pill-muted'}`}>
+                  <span
+                    className={`pill ${ready ? 'pill-selected' : 'pill-muted'}`}
+                  >
                     {ready ? 'Pronta' : 'Da analizzare'}
                   </span>
                 </button>
               );
             })}
           </div>
-        ) : <div />}
+        ) : (
+          <div />
+        )}
 
         <div className="wf-context-meta">
           <span>
@@ -195,14 +224,12 @@ export function VideoWorkspace({
           Scegli la <em>direzione visiva</em>
         </h1>
         {analysis?.summary ? (
-          <p className="wf-secondary wf-phase-summary">
-            {analysis.summary}
-          </p>
+          <p className="wf-secondary wf-phase-summary">{analysis.summary}</p>
         ) : null}
       </div>
 
       {phase.stale_reason ? (
-        <div className="wf-banner wf-banner-warn" role="alert">
+        <div className="wf-banner wf-banner-warn wf-banner-compact" role="alert">
           <span className="wf-banner-text">
             <strong>Da rivalutare:</strong> {phase.stale_reason}
           </span>
@@ -215,15 +242,18 @@ export function VideoWorkspace({
           <p>
             Chiedi a ChatGPT o Claude di proporre fino a 3 direzioni visive
             sobrie e coerenti con il brief tramite{' '}
-            <span className="wf-code-inline">
-              pausio_save_editorial_analysis
-            </span>
+            <span className="wf-code-inline">pausio_save_editorial_analysis</span>
             .
           </p>
         </div>
       ) : (
         <div className="wf-split">
-          <div className="wf-alt-list" role="listbox" aria-label="Direzioni visive">
+          {/* Layer 1: minimal scannable comparison list */}
+          <div
+            className="wf-alt-list"
+            role="listbox"
+            aria-label="Direzioni visive"
+          >
             {alternatives.map((alt) => {
               const isInspected = alt.alternative_id === inspectedId;
               const isLocked =
@@ -263,37 +293,22 @@ export function VideoWorkspace({
                   <h3 className="wf-alt-title">{alt.title}</h3>
 
                   <div className="wf-alt-meta tabular">
-                    <span>Stile: {alt.style_profile || '—'}</span>
-                    <span>{alt.visual_beats?.length ?? 0} beat visivi</span>
+                    <span className="mono">{formatMs(audioDurationMs)}</span>
+                    <span>{alt.style_profile || 'Standard'}</span>
+                    <span>{alt.visual_beats?.length ?? 0} beat</span>
                     <span>{alt.commands?.length ?? 0} comandi</span>
                   </div>
-
-                  {alt.identical_to ? (
-                    <span className="pill pill-muted" style={{ alignSelf: 'flex-start' }}>
-                      Identica a {alt.identical_to}
-                    </span>
-                  ) : null}
-
-                  {alt.rationale ? (
-                    <p className="wf-alt-copy">{alt.rationale}</p>
-                  ) : null}
                 </button>
               );
             })}
           </div>
 
+          {/* Layer 2 (Video-first hero stage + side inspector with tabs) */}
           {detail ? (
-            <article className="wf-detail-pane" aria-label="Dettaglio direzione visiva">
-              <div className="wf-card-header" style={{ marginBottom: 0 }}>
-                <div>
-                  <p className="wf-eyebrow">Direzione #{detail.rank}</p>
-                  <h2 className="wf-card-title">{detail.title}</h2>
-                </div>
-                {detail.direction_label ? (
-                  <span className="pill pill-accent">{detail.direction_label}</span>
-                ) : null}
-              </div>
-
+            <article
+              className="wf-detail-pane"
+              aria-label="Dettaglio direzione visiva"
+            >
               <div className="wf-detail-with-preview">
                 <AlternativePreview
                   session={workflow.session}
@@ -303,12 +318,34 @@ export function VideoWorkspace({
                   analysisId={analysis.analysis_id}
                   alternativeId={detail.alternative_id}
                   initialToken={detailQuery.data?.preview_token}
+                  durationLabel={formatMs(audioDurationMs)}
                 />
                 <div className="wf-detail-body">
+                  <div className="wf-card-header" style={{ marginBottom: 0 }}>
+                    <div>
+                      <p className="wf-eyebrow">Direzione #{detail.rank}</p>
+                      <h2 className="wf-card-title">{detail.title}</h2>
+                    </div>
+                    {detail.direction_label ? (
+                      <span className="pill pill-accent">
+                        {detail.direction_label}
+                      </span>
+                    ) : null}
+                  </div>
+
                   <div className="wf-metrics-grid">
                     <div className="wf-metric-box">
-                      <div className="wf-metric-label">Profilo stile</div>
-                      <div className="wf-metric-value" style={{ fontSize: '14px' }}>
+                      <div className="wf-metric-label">Durata</div>
+                      <div className="wf-metric-value mono">
+                        {formatMs(audioDurationMs)}
+                      </div>
+                    </div>
+                    <div className="wf-metric-box">
+                      <div className="wf-metric-label">Stile</div>
+                      <div
+                        className="wf-metric-value"
+                        style={{ fontSize: '14px' }}
+                      >
                         {detail.style_profile || '—'}
                       </div>
                     </div>
@@ -319,7 +356,7 @@ export function VideoWorkspace({
                       </div>
                     </div>
                     <div className="wf-metric-box">
-                      <div className="wf-metric-label">Comandi tipizzati</div>
+                      <div className="wf-metric-label">Comandi</div>
                       <div className="wf-metric-value tabular">
                         {detail.commands?.length ?? 0}
                       </div>
@@ -328,104 +365,201 @@ export function VideoWorkspace({
 
                   {detail.rationale ? (
                     <div className="wf-detail-section">
-                      <h3 className="wf-section-label">Motivazione</h3>
-                      <p className="wf-secondary" style={{ margin: 0 }}>{detail.rationale}</p>
+                      <h3 className="wf-section-label">Perché sceglierla</h3>
+                      <p className="wf-secondary" style={{ margin: 0 }}>
+                        {detail.rationale}
+                      </p>
                     </div>
                   ) : null}
 
                   {detail.tradeoffs ? (
                     <div className="wf-detail-section">
                       <h3 className="wf-section-label">Compromessi</h3>
-                      <p className="wf-secondary" style={{ margin: 0 }}>{detail.tradeoffs}</p>
+                      <p className="wf-muted" style={{ margin: 0 }}>
+                        {detail.tradeoffs}
+                      </p>
                     </div>
                   ) : null}
-                </div>
-              </div>
 
-              <div className="wf-detail-section">
-                <h3 className="wf-section-label">
-                  Storyboard beat visivi ({detail.visual_beats?.length ?? 0})
-                </h3>
-                {detail.visual_beats?.length ? (
-                  <div className="wf-item-list">
-                    {detail.visual_beats.map((beat, idx) => (
-                      <div
-                        key={`beat-${beat.output_start_ms}-${idx}`}
-                        className="wf-beat-row"
-                      >
-                        <div>
-                          <div className="wf-beat-time mono">
-                            {formatMs(beat.output_start_ms)}
+                  {(detail.visual_beats?.length ?? 0) > 0 &&
+                  !(detail.commands ?? []).some((c) =>
+                    GRAPHIC_CMD_PREFIXES.some((p) => c.type.startsWith(p)),
+                  ) ? (
+                    <div className="wf-banner wf-banner-info wf-banner-compact" role="note">
+                      <span className="wf-banner-text">
+                        I beat visivi sono descrittivi: questa proposta contiene solo
+                        comandi sottotitoli. Chiedi all’AI Director di aggiungere
+                        comandi grafici (<span className="mono">graphic.overlay.add</span>,{' '}
+                        <span className="mono">scene.template.add</span> o asset
+                        HyperFrames) per vederli renderizzati nel video.
+                      </span>
+                    </div>
+                  ) : null}
+
+                  <div className="wf-action-inline">
+                    <input
+                      type="text"
+                      className="wf-input wf-selection-note"
+                      aria-label="Nota sulla scelta (opzionale)"
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                      placeholder="Nota opzionale sulla scelta…"
+                      disabled={selecting}
+                    />
+                    <button
+                      type="button"
+                      className={`btn btn-wrap ${isLockedSelection ? 'btn-keep' : 'btn-primary'}`}
+                      disabled={selecting || isLockedSelection}
+                      onClick={() =>
+                        onSelectAlternative(
+                          analysis.analysis_id,
+                          detail.alternative_id,
+                          reason.trim(),
+                        )
+                      }
+                    >
+                      {selecting
+                        ? 'Salvataggio…'
+                        : isLockedSelection
+                          ? 'Direzione scelta ✓'
+                          : 'Scegli questa direzione'}
+                    </button>
+                  </div>
+
+                  <DetailTabs
+                    ariaLabel="Ispezione direzione visiva"
+                    active={activeTab}
+                    onChange={setActiveTab}
+                    tabs={[
+                      {
+                        id: 'beats',
+                        label: 'Storyboard beat',
+                        count: detail.visual_beats?.length ?? 0,
+                      },
+                      {
+                        id: 'commands',
+                        label: 'Comandi tipizzati',
+                        count: detail.commands?.length ?? 0,
+                      },
+                      { id: 'notes', label: 'Note e limiti' },
+                    ]}
+                  />
+
+                  <div className="wf-tab-panel" role="tabpanel">
+                {activeTab === 'beats' ? (
+                  detail.visual_beats?.length ? (
+                    <div className="wf-item-list">
+                      {detail.visual_beats.map((beat, idx) => (
+                        <div
+                          key={`beat-${beat.output_start_ms}-${idx}`}
+                          className="wf-beat-row"
+                        >
+                          <div>
+                            <div className="wf-beat-time mono">
+                              {formatMs(beat.output_start_ms)}
+                            </div>
+                            <div className="wf-beat-dur mono">
+                              {(beat.duration_ms / 1000).toFixed(2)} s
+                            </div>
                           </div>
-                          <div className="wf-beat-dur mono">
-                            {(beat.duration_ms / 1000).toFixed(2)} s
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                gap: '6px',
+                                alignItems: 'center',
+                              }}
+                            >
+                              <strong style={{ fontSize: '13.5px' }}>
+                                {beat.label}
+                              </strong>
+                              <span className="pill">{beat.kind}</span>
+                            </div>
+                            {beat.reason ? (
+                              <div className="wf-list-row-reason">
+                                {beat.reason}
+                              </div>
+                            ) : null}
                           </div>
                         </div>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-                            <strong style={{ fontSize: '13.5px' }}>
-                              {beat.label}
-                            </strong>
-                            <span className="pill">{beat.kind}</span>
-                          </div>
-                          {beat.reason ? (
-                            <div className="wf-list-row-reason">
-                              {beat.reason}
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="wf-muted" style={{ margin: 0 }}>
+                      Nessun beat grafico previsto (solo volto e sottotitoli).
+                    </p>
+                  )
+                ) : null}
+
+                {activeTab === 'commands' ? (
+                  detail.commands?.length ? (
+                    <div className="wf-item-list">
+                      {detail.commands.map((cmd, idx) => (
+                        <div key={`cmd-${cmd.type}-${idx}`} className="wf-list-row">
+                          <div className="wf-list-row-main">
+                            <div className="wf-list-row-title mono">
+                              {cmd.type}
                             </div>
-                          ) : null}
+                            <div className="wf-list-row-reason">
+                              {Object.keys(cmd.payload || {}).join(', ') ||
+                                'Nessun parametro'}
+                            </div>
+                          </div>
+                          <span className="pill pill-muted tabular">
+                            #{idx + 1}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="wf-muted" style={{ margin: 0 }}>
+                      Nessun comando tipizzato associato.
+                    </p>
+                  )
+                ) : null}
+
+                {activeTab === 'notes' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {detail.identical_to ? (
+                      <div className="wf-detail-section">
+                        <h3 className="wf-section-label">Equivalenza</h3>
+                        <p className="wf-muted" style={{ margin: 0 }}>
+                          Identica a {detail.identical_to}
+                        </p>
+                      </div>
+                    ) : null}
+                    {detail.limitations ? (
+                      <div className="wf-detail-section">
+                        <h3 className="wf-section-label">Limiti dichiarati</h3>
+                        <p className="wf-muted" style={{ margin: 0 }}>
+                          {detail.limitations}
+                        </p>
+                      </div>
+                    ) : null}
+                    {detail.evidence_refs?.length ? (
+                      <div className="wf-detail-section">
+                        <h3 className="wf-section-label">Evidenze</h3>
+                        <div className="wf-ref-list">
+                          {detail.evidence_refs.map((ref, idx) => (
+                            <span key={`${ref}-${idx}`} className="wf-ref-chip">
+                              {ref}
+                            </span>
+                          ))}
                         </div>
                       </div>
-                    ))}
+                    ) : null}
+                    {!detail.identical_to &&
+                    !detail.limitations &&
+                    !detail.evidence_refs?.length ? (
+                      <p className="wf-muted" style={{ margin: 0 }}>
+                        Nessuna nota aggiuntiva dichiarata.
+                      </p>
+                    ) : null}
                   </div>
-                ) : (
-                  <p className="wf-muted" style={{ margin: 0 }}>
-                    Nessun beat grafico previsto (solo volto e sottotitoli).
-                  </p>
-                )}
-              </div>
-
-              {detail.limitations ? (
-                <div className="wf-detail-section">
-                  <h3 className="wf-section-label">Limiti dichiarati</h3>
-                  <p className="wf-muted" style={{ margin: 0 }}>
-                    {detail.limitations}
-                  </p>
+                ) : null}
+                  </div>
                 </div>
-              ) : null}
-
-              <div className="wf-action-box">
-                <label className="wf-field">
-                  <span className="wf-field-label">
-                    Nota sulla scelta (opzionale)
-                  </span>
-                  <input
-                    type="text"
-                    className="wf-input"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    placeholder="Es. Grafiche essenziali e leggibili sul volto"
-                    disabled={selecting}
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  className={`btn btn-lg btn-wrap ${isLockedSelection ? 'btn-keep' : 'btn-primary'}`}
-                  disabled={selecting || isLockedSelection}
-                  onClick={() =>
-                    onSelectAlternative(
-                      analysis.analysis_id,
-                      detail.alternative_id,
-                      reason.trim(),
-                    )
-                  }
-                >
-                  {selecting
-                    ? 'Salvataggio scelta…'
-                    : isLockedSelection
-                      ? 'Direzione visiva scelta ✓'
-                      : 'Scegli questa direzione visiva'}
-                </button>
               </div>
             </article>
           ) : null}

@@ -1069,8 +1069,8 @@ a {
 /* Two-column Workspace */
 .wf-split {
   display: grid;
-  grid-template-columns: minmax(290px, 390px) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  gap: 14px;
   align-items: start;
 }
 
@@ -1183,15 +1183,15 @@ a {
 
 .wf-metrics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
 }
 
 .wf-metric-box {
   background: var(--bg);
   border: 1px solid var(--border-soft);
   border-radius: 9px;
-  padding: 10px 12px;
+  padding: 8px 11px;
 }
 
 .wf-metric-label {
@@ -1656,11 +1656,11 @@ a {
 .cut-row del { opacity:.78 }
 .cut-row .cut-actions { margin-top:10px }
 
-/* Alternative 9:16 Video Preview & Compact Detail Grid */
+/* Alternative 9:16 Video Hero Stage & Side-by-Side Inspector */
 .wf-detail-with-preview {
   display: grid;
-  grid-template-columns: minmax(170px, 210px) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(270px, 330px) minmax(0, 1fr);
+  gap: 20px;
   align-items: start;
 }
 
@@ -1674,17 +1674,21 @@ a {
 .wf-alt-preview {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+  position: sticky;
+  top: 14px;
 }
 
 .wf-alt-preview-box {
   width: 100%;
   aspect-ratio: 9 / 16;
-  border-radius: 10px;
+  max-height: 72vh;
+  border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--border);
   background: #080d12;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1734,13 +1738,15 @@ a {
   line-height: 1.35;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 1020px) {
   .wf-detail-with-preview {
     grid-template-columns: minmax(0, 1fr);
   }
   .wf-alt-preview {
-    max-width: 220px;
+    max-width: 320px;
     width: 100%;
+    margin: 0 auto;
+    position: static;
   }
   .wf-context-meta {
     margin-left: 0;
@@ -1748,4 +1754,288 @@ a {
   .wf-source-pill-title {
     max-width: 190px;
   }
+}
+
+/* ============================================================
+   Progressive Disclosure: 3-Layer Visual Hierarchy
+   ============================================================ */
+
+/* Layer 1: compact scannable cards */
+.wf-alt-card {
+  padding: 11px 13px;
+  gap: 6px;
+}
+
+.wf-alt-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.28;
+}
+
+.wf-audio-card {
+  cursor: pointer;
+}
+
+.wf-audio-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.wf-audio-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* Layer 2: inline primary decision bar (Video Hero) */
+.wf-action-inline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.wf-action-inline .wf-selection-note {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.wf-action-inline .btn {
+  flex: 0 0 auto;
+}
+
+/* Layer 3: accessible on-demand DetailTabs */
+.wf-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border-soft);
+  padding-bottom: 0;
+  margin-top: 4px;
+}
+
+.wf-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 620;
+  cursor: pointer;
+  margin-bottom: -1px;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.wf-tab-btn:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.wf-tab-btn.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.wf-tab-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: 6px 6px 0 0;
+}
+
+.wf-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.wf-tab-btn.is-active .wf-tab-count {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
+.wf-tab-panel {
+  padding-top: 8px;
+  min-width: 0;
+}
+
+/* Compact CutReview inside Layer 3 tab */
+.cut-review-player {
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border-soft);
+}
+
+.cut-review-player video {
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+  border-radius: 8px;
+  background: #080d12;
+  display: block;
+}
+
+.cut-review-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Fase 4 · Revisione: compact choices strip + 2-column split */
+.wf-review-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wf-review-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.wf-review-chip:hover {
+  border-color: var(--accent);
+  background: var(--surface-raised);
+}
+
+.wf-review-chip-label {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-weight: 740;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--keep);
+}
+
+.wf-review-chip-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 620;
+}
+
+.wf-review-chip-edit {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-decoration: underline;
+}
+
+.wf-review-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 420px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.wf-review-monitor {
+  padding: 14px;
+}
+
+.wf-review-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wf-review-step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.wf-review-step-row.is-current {
+  background: var(--surface-raised);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px rgba(244, 173, 123, 0.2);
+}
+
+.wf-review-step-row.is-complete {
+  border-color: rgba(134, 212, 197, 0.32);
+}
+
+.wf-review-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+@media (max-width: 860px) {
+  .wf-review-summary-strip,
+  .wf-review-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .cut-review-player {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Global Preview Queue Pill in PhaseNav */
+.wf-queue-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  border: 1px solid rgba(244, 173, 123, 0.36);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 660;
+  white-space: nowrap;
+}
+
+.wf-spinner-sm {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
 }

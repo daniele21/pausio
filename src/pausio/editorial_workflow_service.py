@@ -14,6 +14,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from . import cut_review
+from . import style_profiles
 from .speech_integrity import load_evidence
 from typing import Any
 
@@ -291,6 +292,30 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
 _PREVIEW_TOKEN_RE = re.compile(r"[0-9a-f]{64}")
 
 
+def _video_commands(video_alt: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return executable commands for a Video alternative, prepending its built-in style profile if unset."""
+    cmds = list(video_alt.get("commands") or [])
+    sp = video_alt.get("style_profile")
+    if (
+        isinstance(sp, str)
+        and sp
+        and not any(c.get("type") == "style.profile.apply" for c in cmds)
+    ):
+        try:
+            style_profiles.builtin(sp, 1)
+        except style_profiles.StyleProfileError:
+            pass
+        else:
+            cmds.insert(
+                0,
+                {
+                    "type": "style.profile.apply",
+                    "payload": {"profile_id": sp, "version": 1, "overrides": {}},
+                },
+            )
+    return cmds
+
+
 def preview_path(studio: Any, lib: Any, session: str, variant: str, tape: Any, token: str) -> Path:
     if not isinstance(token, str) or not _PREVIEW_TOKEN_RE.fullmatch(token):
         raise LibraryError("Token anteprima non valido.")
@@ -364,7 +389,7 @@ def build_candidate_tape(
         audio_ana = store.get_analysis(lib.db, session, variant, audio_lock["analysis_id"])
         audio_alt = _find_alternative(audio_ana, audio_lock["alternative_id"])
         applied_clips = _strip_clips(audio_alt["clips"])
-        applied_cmds = list(audio_alt.get("commands") or []) + list(alt.get("commands") or [])
+        applied_cmds = list(audio_alt.get("commands") or []) + _video_commands(alt)
         _apply_cmd("clip.replace", {"clips": applied_clips})
         for cmd in applied_cmds:
             _apply_cmd(cmd["type"], cmd["payload"])
@@ -647,7 +672,7 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
                 _apply_cmd(cmd["type"], cmd["payload"])
             video_ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
             video_alt = _find_alternative(video_ana, lock["alternative_id"])
-            for cmd in video_alt.get("commands") or []:
+            for cmd in _video_commands(video_alt):
                 _apply_cmd(cmd["type"], cmd["payload"])
 
         studio._check_sources(lib, session, proposed, verify=True)

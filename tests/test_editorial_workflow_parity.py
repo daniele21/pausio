@@ -76,6 +76,8 @@ class EditorialWorkflowParityTests(unittest.TestCase):
     def tearDown(self) -> None:
         if self.service.worker:
             self.service.worker.join(timeout=15)
+        if self.service.preview_worker:
+            self.service.preview_worker.join(timeout=15)
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=2)
@@ -716,7 +718,7 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertEqual(st, 200, raw)
         self.assertIsNone(json.loads(raw)["preview_token"])
 
-        # Start workflow-preview job
+        # Enqueue TWO workflow-preview jobs back-to-back without blocking
         st, _, raw = self._http(
             "POST",
             "/api/library/job",
@@ -731,8 +733,41 @@ class EditorialWorkflowParityTests(unittest.TestCase):
             },
         )
         self.assertEqual(st, 202, raw)
-        if self.service.worker:
-            self.service.worker.join(timeout=30)
+        enq1 = json.loads(raw)
+        self.assertIn(enq1["status"], ("running", "queued"))
+        token = enq1["token"]
+        self.assertRegex(token, r"^[0-9a-f]{64}$")
+
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/job",
+            {
+                "kind": "workflow-preview",
+                "session": "shoot",
+                "variant": "draft-a",
+                "revision": 0,
+                "phase": "content",
+                "analysis_id": analysis_id,
+                "alternative_id": "prev-2",
+            },
+        )
+        self.assertEqual(st, 202, raw)
+        enq2 = json.loads(raw)
+        self.assertIn(enq2["status"], ("running", "queued"))
+        token2 = enq2["token"]
+        self.assertRegex(token2, r"^[0-9a-f]{64}$")
+        self.assertNotEqual(token, token2)
+
+        # Navigation/read endpoints remain responsive while previews render
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-state",
+            {"session": "shoot", "variant": "draft-a"},
+        )
+        self.assertEqual(st, 200, raw)
+
+        if self.service.preview_worker:
+            self.service.preview_worker.join(timeout=30)
 
         st, _, raw = self._http(
             "GET",
@@ -741,10 +776,12 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         )
         self.assertEqual(st, 200, raw)
         state = json.loads(raw)
-        self.assertEqual(state["job"]["status"], "done", state["job"])
-        self.assertEqual(state["job"]["kind"], "workflow-preview")
-        token = state["job"]["token"]
-        self.assertRegex(token, r"^[0-9a-f]{64}$")
+        pq = state["preview_queue"]
+        self.assertIsNone(pq["active"])
+        self.assertEqual(pq["queued"], [])
+        recent_by_token = {item["token"]: item for item in pq["recent"]}
+        self.assertEqual(recent_by_token[token]["status"], "done", recent_by_token[token])
+        self.assertEqual(recent_by_token[token2]["status"], "done", recent_by_token[token2])
         # Saved ProjectTape was never mutated
         self.assertEqual(state["project"]["revision"], 0)
         self.assertEqual(state["project"]["clips"], [])
@@ -800,6 +837,241 @@ class EditorialWorkflowParityTests(unittest.TestCase):
             headers={"X-Pausio-Client": "studio"},
         )
         self.assertEqual(st, 400)
+
+    def test_video_workflow_preview_renders_graphics_and_style_profile(self) -> None:
+        from pausio.scene_templates import TEMPLATES
+
+        scene_payload = {
+            "id": "a" * 32,
+            "start_ms": 0,
+            "duration_ms": 2000,
+            "template": "floating_insight",
+            "accent": "mint",
+            "content": {f["key"]: f["default"] for f in TEMPLATES["floating_insight"]["fields"]},
+        }
+
+        # Brief -> Content -> Select -> Audio -> Select -> Video (with scene.template.add + editorial_tech)
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-brief",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": 0,
+                "revision": 0,
+                "brief": {"audience": "Dev", "thesis": "Graphics preview test"},
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-analysis",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": wf["revision"],
+                "phase": "content",
+                "summary": "Un montaggio",
+                "take_coverage": [
+                    {"asset_id": self.asset1, "status": "included", "reason": "ok"},
+                    {"asset_id": self.asset2, "status": "excluded", "reason": "ok"},
+                ],
+                "alternatives": [
+                    {
+                        "alternative_id": "c-main",
+                        "rank": 1,
+                        "title": "Main",
+                        "rationale": "Base",
+                        "tradeoffs": "Base",
+                        "clips": [
+                            {"asset_id": self.asset1, "start_ms": 0, "end_ms": 2500, "reason": "cut"}
+                        ],
+                    }
+                ],
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+        c_ana = wf["phases"]["content"]["analysis"]["analysis_id"]
+
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-select",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": wf["revision"],
+                "phase": "content",
+                "analysis_id": c_ana,
+                "alternative_id": "c-main",
+                "reason": "Ok",
+                "decision_mode": "human",
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+        c_sel = wf["phases"]["content"]["selection"]["selection_id"]
+
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-analysis",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": wf["revision"],
+                "phase": "audio",
+                "parent_selection_id": c_sel,
+                "summary": "Audio base",
+                "alternatives": [
+                    {
+                        "alternative_id": "a-main",
+                        "rank": 1,
+                        "title": "Naturale",
+                        "rationale": "Base",
+                        "tradeoffs": "Base",
+                        "clips": [
+                            {"asset_id": self.asset1, "start_ms": 0, "end_ms": 2500, "reason": "keep"}
+                        ],
+                        "pause_removed_ms": 0,
+                        "joins_count": 0,
+                        "protected_words_ok": True,
+                    }
+                ],
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+        a_ana = wf["phases"]["audio"]["analysis"]["analysis_id"]
+
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-select",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": wf["revision"],
+                "phase": "audio",
+                "analysis_id": a_ana,
+                "alternative_id": "a-main",
+                "reason": "Ok",
+                "decision_mode": "human",
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+        a_sel = wf["phases"]["audio"]["selection"]["selection_id"]
+
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-analysis",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": wf["revision"],
+                "phase": "video",
+                "parent_selection_id": a_sel,
+                "summary": "Grafica reale",
+                "alternatives": [
+                    {
+                        "alternative_id": "v-gfx",
+                        "rank": 1,
+                        "title": "Con card grafica",
+                        "direction_label": "Editorial card",
+                        "style_profile": "editorial_tech",
+                        "rationale": "Verifica rendering grafica",
+                        "tradeoffs": "Nessuno",
+                        "visual_beats": [
+                            {
+                                "output_start_ms": 0,
+                                "duration_ms": 2000,
+                                "kind": "floating_insight",
+                                "label": "Card prova",
+                                "reason": "Mostra insight",
+                            }
+                        ],
+                        "commands": [
+                            {"type": "scene.template.add", "payload": {"scene": scene_payload}}
+                        ],
+                    }
+                ],
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+        v_ana = wf["phases"]["video"]["analysis"]["analysis_id"]
+
+        # Enqueue workflow-preview for phase=video
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/job",
+            {
+                "kind": "workflow-preview",
+                "session": "shoot",
+                "variant": "draft-a",
+                "revision": 0,
+                "phase": "video",
+                "analysis_id": v_ana,
+                "alternative_id": "v-gfx",
+            },
+        )
+        self.assertEqual(st, 202, raw)
+        token = json.loads(raw)["token"]
+
+        if self.service.preview_worker:
+            self.service.preview_worker.join(timeout=30)
+
+        st, _, raw = self._http(
+            "GET",
+            "/api/library/state?session=shoot&variant=draft-a",
+            headers={"X-Pausio-Client": "studio"},
+        )
+        self.assertEqual(st, 200, raw)
+        state = json.loads(raw)
+        rec = next(x for x in state["preview_queue"]["recent"] if x["token"] == token)
+        self.assertEqual(rec["status"], "done", rec)
+        self.assertEqual(state["project"]["revision"], 0)
+
+        st, hdrs, mp4 = self._http(
+            "GET",
+            f"/api/library/media?session=shoot&variant=draft-a&kind=workflow-preview&revision=0&token={token}",
+            headers={"X-Pausio-Client": "studio"},
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(hdrs.get("content-type") or hdrs.get("Content-Type"), "video/mp4")
+
+        # Verify rendered pixels are no longer pure black (graphic card actually drawn)
+        out_mp4 = self.root / "gfx-check.mp4"
+        out_mp4.write_bytes(mp4)
+        frame_ppm = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                "1.0",
+                "-i",
+                str(out_mp4),
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "-",
+            ],
+            check=True,
+            capture_output=True,
+            timeout=20,
+        ).stdout
+        self.assertTrue(frame_ppm)
+        self.assertGreater(max(frame_ppm), 60, "La grafica floating_insight dovrebbe apparire nel frame")
 
 
 if __name__ == "__main__":
