@@ -1,8 +1,10 @@
+import { AudioCompare } from './AudioCompare';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative } from '../api/client';
 import type {
   AudioAlternative,
+  AudioChoice,
   TakeItem,
   UncertainEdgeStatus,
   WorkflowState,
@@ -23,6 +25,7 @@ interface AudioWorkspaceProps {
     analysisId: string,
     alternativeId: string,
     reason: string,
+    choices?: AudioChoice[],
   ) => void;
   onGoToContent: () => void;
 }
@@ -70,14 +73,15 @@ export function AudioWorkspace({
     sumClipDurationMs(lockedContentAlt?.clips);
 
   const analysis = current ? phase.by_source?.[current.alternative_id] ?? null : phase.analysis;
-  const selection = !current || phase.selection?.content_alternative_id === current.alternative_id
-    ? phase.selection : null;
+  const savedChoice = phase.selection?.video_sources?.find(x => x.content_alternative_id === current?.alternative_id);
+  const selection = savedChoice ?? (!current || phase.selection?.content_alternative_id === current.alternative_id
+    ? phase.selection : null);
   const alternatives = [...(analysis?.alternatives ?? [])].sort(
     (a, b) => a.rank - b.rank,
   );
 
   const [inspectedId, setInspectedId] = useState<string>('');
-  const [reason, setReason] = useState<string>('');
+
 
   useEffect(() => {
     if (!alternatives.length) {
@@ -97,14 +101,6 @@ export function AudioWorkspace({
         : alternatives[0].alternative_id,
     );
   }, [analysis?.analysis_id, selection?.alternative_id, alternatives.length]);
-
-  useEffect(() => {
-    if (selection && selection.alternative_id === inspectedId) {
-      setReason(selection.reason || '');
-    } else {
-      setReason('');
-    }
-  }, [inspectedId, selection?.alternative_id, selection?.reason]);
 
   const inspectedSummary =
     alternatives.find((a) => a.alternative_id === inspectedId) ?? null;
@@ -137,18 +133,6 @@ export function AudioWorkspace({
         }
       : inspectedSummary;
 
-  const isLockedSelection = Boolean(
-    selection &&
-      analysis &&
-      selection.analysis_id === analysis.analysis_id &&
-      selection.alternative_id === inspectedId &&
-      phase.status === 'selected',
-  );
-
-  const hasDownstreamProgress =
-    workflow.phases.video.analysis !== null ||
-    workflow.phases.video.selection !== null;
-
   if (!contentSel) {
     return (
       <div className="wf-empty">
@@ -171,13 +155,15 @@ export function AudioWorkspace({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <AudioCompare key={workflow.session + workflow.variant + workflow.workflow_version}
+        workflow={workflow} busy={selecting} onSave={onSelectAlternative}/>
       {sources.length > 1 && <div role="group" aria-label="Montaggi in confronto"
         style={{display:'flex', flexWrap:'wrap', gap:8}}>
         {sources.map(({alternative_id: id, title}) => (
           <button key={id} type="button" aria-pressed={current?.alternative_id === id}
             className={current?.alternative_id === id ? 'btn btn-primary btn-wrap' : 'btn btn-ghost btn-wrap'}
             onClick={() => setTab(id)}>
-            {title} · {phase.selection?.content_alternative_id === id ? 'Scelta' :
+            {title} · {(phase.selection?.video_sources?.some(s => s.content_alternative_id === id) || phase.selection?.content_alternative_id === id) ? 'Scelta' :
               phase.by_source?.[id] ? 'Pronta' : 'Da analizzare'}
           </button>
         ))}
@@ -429,49 +415,6 @@ export function AudioWorkspace({
                 </div>
               ) : null}
 
-              <div className="wf-action-box">
-                {selection && !isLockedSelection && hasDownstreamProgress ? (
-                  <div className="wf-banner wf-banner-warn">
-                    <span className="wf-banner-text">
-                      Cambiare il ritmo audio segnerà la fase Video come da
-                      rivalutare.
-                    </span>
-                  </div>
-                ) : null}
-
-                <label className="wf-field">
-                  <span className="wf-field-label">
-                    Nota sulla scelta (opzionale)
-                  </span>
-                  <input
-                    type="text"
-                    className="wf-input"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    placeholder="Es. Raccordi naturali senza tagliare le finali"
-                    disabled={selecting}
-                  />
-                </label>
-
-                <button
-                  type="button"
-                  className={`btn btn-lg btn-wrap ${isLockedSelection ? 'btn-keep' : 'btn-primary'}`}
-                  disabled={selecting || isLockedSelection}
-                  onClick={() =>
-                    onSelectAlternative(
-                      analysis.analysis_id,
-                      detail.alternative_id,
-                      reason.trim(),
-                    )
-                  }
-                >
-                  {selecting
-                    ? 'Salvataggio scelta…'
-                    : isLockedSelection
-                      ? 'Ritmo audio scelto ✓'
-                      : 'Scegli questo ritmo audio'}
-                </button>
-              </div>
             </article>
           ) : null}
         </div>

@@ -180,8 +180,8 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
         parent_clips: list[dict[str, Any]] | None = None
         parent_selection_id: str | None = None
 
-        if phase != "audio" and "content_alternative_id" in args:
-            raise LibraryError("Origine montaggio ammessa solo per Audio.")
+        if phase not in ("audio", "video") and "content_alternative_id" in args:
+            raise LibraryError("Origine montaggio ammessa solo per Audio o Video.")
         if phase == "audio":
             parent_selection = state["locks"].get("content")
             if not parent_selection:
@@ -205,6 +205,12 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
             parent_selection_id = parent_selection["selection_id"]
             if args.get("parent_selection_id") not in (None, parent_selection_id):
                 raise store.ConflictError("Versione del blocco Audio superata. Rileggi lo stato.")
+            choices = parent_selection.get("video_sources", [parent_selection])
+            origin = args.get("content_alternative_id")
+            if origin is None and len(choices) == 1:
+                origin = choices[0].get("content_alternative_id")
+            if origin not in [item.get("content_alternative_id") for item in choices]:
+                raise LibraryError("Indica content_alternative_id tra i ritmi scelti.")
         elif phase == "content":
             if args.get("parent_selection_id") is not None:
                 raise LibraryError("La fase Contenuti non accetta parent_selection_id.")
@@ -259,7 +265,7 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
         except wf.WorkflowValidationError as exc:
             raise LibraryError(str(exc)) from exc
 
-        if phase == "audio":
+        if phase in ("audio", "video") and origin:
             normalized["content_alternative_id"] = origin
         analysis_id = f"ana-{phase}-{uuid.uuid4().hex[:16]}"
         store.save_analysis(
@@ -332,7 +338,7 @@ def select_alternative(studio: Any, args: dict[str, Any], access: Any | None = N
         "alternative_id",
         "reason",
     }
-    optional = {"decision_mode", "alternative_ids"}
+    optional = {"decision_mode", "alternative_ids", "audio_choices"}
     if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
         raise LibraryError("Parametri non validi.")
     with studio.lock, studio.library() as lib, lib._write():
@@ -398,7 +404,31 @@ def select_alternative(studio: Any, args: dict[str, Any], access: Any | None = N
                 {k: item[k] for k in ("alternative_id", "title", "duration_ms")}
                 for item in (_find_alternative(analysis, aid) for aid in args["alternative_ids"])
             ]
-        if phase == "audio" and "content_alternative_id" in analysis:
+        if "audio_choices" in args:
+            refs = args["audio_choices"]
+            if phase != "audio" or not isinstance(refs, list) or not 1 <= len(refs) <= 4:
+                raise LibraryError("Scegli da uno a quattro ritmi Audio.")
+            audio = state["phases"]["audio"]
+            current = audio["by_source"] or {"single": audio["analysis"]}
+            sources = []
+            seen = set()
+            for ref in refs:
+                if not isinstance(ref, dict) or set(ref) != {"analysis_id", "alternative_id"}:
+                    raise LibraryError("Riferimento Audio non valido.")
+                row = next((r for r in current.values() if r and r["analysis_id"] == ref["analysis_id"]), None)
+                if not row or row.get("parent_selection_id") != parent_selection_id:
+                    raise LibraryError("Analisi Audio non corrente.")
+                source = row.get("content_alternative_id")
+                if not source or source in seen:
+                    raise LibraryError("Scegli un solo ritmo per montaggio.")
+                seen.add(source)
+                alt = _find_alternative(row, ref["alternative_id"])
+                sources.append({**ref, "content_alternative_id": source, "title": alt["title"],
+                                "duration_ms": alt["duration_ms"], "clip_count": len(alt["clips"])})
+            if any(refs[0][key] != args[key] for key in refs[0]):
+                raise LibraryError("La prima scelta deve corrispondere al ritmo indicato.")
+            selection_payload["video_sources"] = sources
+        if phase in ("audio", "video") and "content_alternative_id" in analysis:
             selection_payload["content_alternative_id"] = analysis["content_alternative_id"]
         selection_id = f"sel-{phase}-{uuid.uuid4().hex[:16]}"
         store.save_selection(
@@ -452,6 +482,8 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
 
         if phase == "content" and len(lock.get("audio_sources", [])) > 1:
             raise LibraryError("Più montaggi in confronto. Scegli un risultato Audio prima di applicare.")
+        if phase == "audio" and len(lock.get("video_sources", [])) > 1:
+            raise LibraryError("Scegli il Video prima di applicare più ritmi.")
         applied_commands = 0
         proposed = tape
 
@@ -479,6 +511,11 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
             audio_lock = state["locks"].get("audio")
             if not audio_lock:
                 raise LibraryError("Selezione Audio bloccata richiesta prima di applicare il Video.")
+            if audio_lock.get("video_sources"):
+                audio_lock = next((source for source in audio_lock["video_sources"]
+                                   if source["content_alternative_id"] == lock.get("content_alternative_id")), None)
+                if not audio_lock:
+                    raise LibraryError("Ritmo Audio del Video non trovato.")
             audio_ana = store.get_analysis(lib.db, session, variant, audio_lock["analysis_id"])
             audio_alt = _find_alternative(audio_ana, audio_lock["alternative_id"])
             _apply_cmd("clip.replace", {"clips": _strip_clips(audio_alt["clips"])})

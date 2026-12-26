@@ -1000,6 +1000,18 @@ def compute_workflow_state(
     v_sel = latest_selection.get("video")
     a_lock_id = phases["audio"]["locked_selection_id"]
 
+    video_by_source = {}
+    if a_lock_id and a_sel and a_sel.get("video_sources"):
+        for row in analyses:
+            if row.get("phase") == "video" and row.get("parent_selection_id") == a_lock_id:
+                video_by_source.setdefault(row["content_alternative_id"], row)
+        if v_sel and v_sel.get("parent_selection_id") != a_lock_id:
+            v_sel = None
+        v_ana = video_by_source.get((v_sel or {}).get("content_alternative_id"),
+                                    next(iter(video_by_source.values()), None))
+        latest_analysis["video"] = v_ana
+        latest_selection["video"] = v_sel
+
     def _video_reasons(entry: dict[str, Any]) -> list[str]:
         reasons = _entry_input_stale_reasons(entry, brief_fp, takes_fp)
         if a_lock_id is None:
@@ -1027,6 +1039,7 @@ def compute_workflow_state(
         v_status = "ready" if a_lock_id is not None else "blocked"
 
     phases["video"] = {
+        "by_source": video_by_source,
         "phase": "video",
         "status": v_status,
         "stale": v_status == "stale",
@@ -1072,6 +1085,8 @@ def compute_workflow_state(
     for entry in analyses:
         phase = entry.get("phase")
         if phase not in PHASES:
+            continue
+        if phase == "video" and any(entry is a for a in video_by_source.values()):
             continue
         if phase == "audio" and any(entry is a for a in by_source.values()):
             continue

@@ -22,7 +22,12 @@ export function VideoWorkspace({
   onGoToAudio,
 }: VideoWorkspaceProps) {
   const audioPhase = workflow.phases.audio;
-  const audioSel = audioPhase.selection;
+  const sources = audioPhase.selection?.video_sources ?? [];
+  const [tab, setTab] = useState('');
+  const current = sources.find(s => s.content_alternative_id === tab)
+    ?? sources.find(s => s.content_alternative_id === workflow.phases.video.selection?.content_alternative_id)
+    ?? sources[0];
+  const audioSel = current ?? audioPhase.selection;
   const lockedAudioAlt = audioPhase.analysis?.alternatives.find(
     (a) => a.alternative_id === audioSel?.alternative_id,
   );
@@ -37,8 +42,9 @@ export function VideoWorkspace({
     sumClipDurationMs(lockedAudioAlt?.clips);
 
   const phase = workflow.phases.video;
-  const analysis = phase.analysis;
-  const selection = phase.selection;
+  const analysis = current ? phase.by_source?.[current.content_alternative_id] : phase.analysis;
+  const selection = !current || phase.selection?.content_alternative_id === current.content_alternative_id
+    ? phase.selection : null;
   const alternatives = [...(analysis?.alternatives ?? [])].sort(
     (a, b) => a.rank - b.rank,
   );
@@ -134,12 +140,20 @@ export function VideoWorkspace({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {sources.map(source => {
+        const id = source.content_alternative_id;
+        const name = workflow.phases.content.selection?.audio_sources?.find(s => s.alternative_id === id)?.title;
+        return <button type="button" className={current === source ? 'btn btn-primary btn-wrap' : 'btn btn-ghost btn-wrap'}
+          key={id} aria-pressed={current === source} onClick={() => setTab(id)}>
+          {name} · {source.title} · {phase.by_source?.[id] ? 'Pronta' : 'Da analizzare'}
+        </button>;
+      })}
       <div className="wf-locked-strip">
         <span>
           <strong>Audio bloccato ✓</strong> ·{' '}
           <span className="tabular">{audioClipsCount} clip</span> ·{' '}
           <span className="mono">{formatMs(audioDurationMs)}</span>
-          {lockedAudioAlt?.title ? ` · ${lockedAudioAlt.title}` : ''}
+          {!current && lockedAudioAlt?.title ? ` · ${lockedAudioAlt.title}` : ''}
         </span>
         <button
           type="button"

@@ -1,3 +1,4 @@
+import type { AudioChoice } from './api/types';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -218,12 +219,14 @@ export function App() {
       analysisId,
       alternativeId,
       alternativeIds,
+      audioChoices,
       reason,
     }: {
       phase: 'content' | 'audio' | 'video';
       analysisId: string;
       alternativeId: string;
       alternativeIds?: string[];
+      audioChoices?: AudioChoice[];
       reason: string;
     }) =>
       selectWorkflowAlternative({
@@ -235,6 +238,7 @@ export function App() {
         analysis_id: analysisId,
         alternative_id: alternativeId,
         alternative_ids: alternativeIds,
+        audio_choices: audioChoices,
         reason,
         decision_mode: 'human',
       }),
@@ -564,8 +568,9 @@ export function App() {
                 takes={takes}
                 selecting={selectMutation.isPending}
                 onGoToContent={() => setViewingPhase('content')}
-                onSelectAlternative={(analysisId, alternativeId, reason) =>
+                onSelectAlternative={(analysisId, alternativeId, reason, audioChoices) =>
                   selectMutation.mutate({
+                    audioChoices,
                     phase: 'audio',
                     analysisId,
                     alternativeId,
