@@ -21,6 +21,12 @@ class V3RouteTable(unittest.TestCase):
                 self.assertIn(method, ("GET", "POST"))
                 self.assertTrue(callable(getattr(service, name)))
 
+    def test_every_service_function_has_an_owner_module(self):
+        from importlib import import_module
+        for name, owner in service.OWNERS.items():
+            with self.subTest(name=name):
+                self.assertTrue(callable(getattr(import_module(f"pausio.{owner}"), name)))
+
     def test_human_only_functions_require_an_origin_header(self):
         self.assertTrue(service.HUMAN_ONLY <= routes.REQUIRE_ORIGIN)
         for name in service.HUMAN_ONLY:

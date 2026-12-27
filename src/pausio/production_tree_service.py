@@ -1,118 +1,73 @@
-"""Application service for the v3 proposal tree, shared by Studio HTTP and MCP.
+"""Application service façade for the v3 proposal tree (HTTP and MCP share it).
 
-Frozen M0 interface: see docs/PRODUCTION_TREE_API.md §1. Every function has
+Frozen M0 interface: docs/PRODUCTION_TREE_API.md §1. Every public function has
 the shape ``fn(studio, args, access=None) -> dict`` and raises
-``production_contract.ProductionError``. ``access=None`` is local Studio (the
-author); otherwise ``access`` is the project-scoped Director grant resolved by
-``production_access.py`` and ``args`` carries ``scope`` instead of
-``session``.
+``production_contract.ProductionError``. ``access=None`` is the local Studio
+author; otherwise ``access`` is the project-scoped Director grant already
+validated by ``production_access.py`` (``args["session"] == access.session``).
 
-Track B (backend core) owns the implementation. Until then each function
-raises ``not_implemented`` so routes and tools can be wired and tested.
+This file only delegates. Each track implements its functions in the module
+it owns, so parallel tracks never edit the same file:
+
+- track A (data):     ``production_tree_ops``  — projects, tree, nodes, brief,
+                       propose, derive, status, undo, requests
+- track B (render):   ``production_render``    — compare, render, queue,
+                       readiness, media; ``production_finals`` — approve, export
+- track C (evidence): ``production_evidence``  — get_evidence
 """
 from __future__ import annotations
 
+from importlib import import_module
 from typing import Any
 
-from .production_contract import ProductionError, not_implemented
+from .production_contract import ProductionError
 
 # Functions that only a local Studio author may call (never through MCP).
 HUMAN_ONLY = frozenset({"undo", "create_request", "cancel_request", "approve_finals", "create_project"})
 
+OWNERS = {
+    "list_projects": "production_tree_ops",
+    "create_project": "production_tree_ops",
+    "get_tree": "production_tree_ops",
+    "get_node": "production_tree_ops",
+    "save_brief": "production_tree_ops",
+    "propose": "production_tree_ops",
+    "derive": "production_tree_ops",
+    "set_status": "production_tree_ops",
+    "undo": "production_tree_ops",
+    "list_requests": "production_tree_ops",
+    "create_request": "production_tree_ops",
+    "cancel_request": "production_tree_ops",
+    "compare": "production_render",
+    "render": "production_render",
+    "get_queue": "production_render",
+    "cancel_render": "production_render",
+    "get_readiness": "production_render",
+    "media_target": "production_render",
+    "approve_finals": "production_finals",
+    "export_finals": "production_finals",
+    "get_evidence": "production_evidence",
+}
 
-def _human_only(name: str, access: Any) -> None:
+
+def _call(name: str, studio: Any, args: dict, access: Any) -> Any:
     if access is not None and name in HUMAN_ONLY:
         raise ProductionError("forbidden", "Questa azione è riservata all'autore in Studio.")
+    if not isinstance(args, dict):
+        raise ProductionError("invalid_argument", "È richiesto un oggetto JSON.")
+    module = import_module(f".{OWNERS[name]}", __package__)
+    return getattr(module, name)(studio, args, access)
 
 
-def list_projects(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("list_projects")
+def _make(name: str):
+    def fn(studio: Any, args: dict, access: Any = None) -> Any:
+        return _call(name, studio, args, access)
+    fn.__name__ = name
+    fn.__qualname__ = name
+    fn.__doc__ = f"Delegates to {OWNERS[name]}.{name} (see docs/PRODUCTION_TREE_API.md)."
+    return fn
 
 
-def create_project(studio: Any, args: dict, access: Any = None) -> dict:
-    _human_only("create_project", access)
-    raise not_implemented("create_project")
-
-
-def get_tree(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("get_tree")
-
-
-def get_node(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("get_node")
-
-
-def save_brief(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("save_brief")
-
-
-def propose(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("propose")
-
-
-def derive(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("derive")
-
-
-def set_status(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("set_status")
-
-
-def undo(studio: Any, args: dict, access: Any = None) -> dict:
-    _human_only("undo", access)
-    raise not_implemented("undo")
-
-
-def compare(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("compare")
-
-
-def render(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("render")
-
-
-def get_queue(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("get_queue")
-
-
-def cancel_render(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("cancel_render")
-
-
-def get_evidence(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("get_evidence")
-
-
-def get_readiness(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("get_readiness")
-
-
-def list_requests(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("list_requests")
-
-
-def create_request(studio: Any, args: dict, access: Any = None) -> dict:
-    _human_only("create_request", access)
-    raise not_implemented("create_request")
-
-
-def cancel_request(studio: Any, args: dict, access: Any = None) -> dict:
-    _human_only("cancel_request", access)
-    raise not_implemented("cancel_request")
-
-
-def approve_finals(studio: Any, args: dict, access: Any = None) -> dict:
-    _human_only("approve_finals", access)
-    raise not_implemented("approve_finals")
-
-
-def export_finals(studio: Any, args: dict, access: Any = None) -> dict:
-    raise not_implemented("export_finals")
-
-
-def media_target(studio: Any, args: dict, access: Any = None) -> tuple:
-    """Return ``(path, mime, download_name_or_None)`` for ``GET /api/v3/media``.
-
-    Never returns a path outside the private workspace; never used by MCP.
-    """
-    raise not_implemented("media")
+for _name in OWNERS:
+    globals()[_name] = _make(_name)
+del _name
