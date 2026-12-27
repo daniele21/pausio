@@ -32,7 +32,7 @@ function anchorClass(anchor: string): string {
 
 function BrandPreviewFrame({ item }: { item: BrandProfileItem }) {
   const { palette, type, caption, graphics, layout } = item.tokens;
-  const isIvory = item.profile_id === 'ibrida_avorio';
+  const isIvory = ['ibrida_avorio', 'moltisanti_signature'].includes(item.profile_id);
   const isBox = caption.treatment === 'box';
   const captionBg = isBox ? palette.background : 'transparent';
   const captionShadow = isBox
@@ -100,7 +100,7 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
   const cache = useQueryClient();
   const catalog = workflow.brand_catalog ?? [];
   const [profile, setProfile] = useState(
-    workflow.brand_profile ?? catalog[0]?.profile_id ?? 'ibrida_avorio',
+    workflow.brand_profile ?? workflow.brand_default ?? 'moltisanti_signature',
   );
   const [choices, setChoices] = useState<Record<string, string>>({});
   const outro = choices[profile] ?? workflow.brand_outros?.[profile] ?? 'A';
@@ -123,7 +123,7 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
     onSettled: () => cache.invalidateQueries(),
   });
 
-  const activeItem = catalog.find((c) => c.profile_id === workflow.brand_profile);
+  const activeItem = catalog.find((c) => c.profile_id === (workflow.brand_profile ?? workflow.brand_default));
   const selectedItem = catalog.find((c) => c.profile_id === profile);
 
   return (
@@ -149,7 +149,7 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
       <div className="brand-kit-body">
         <p className="wf-muted" style={{ margin: 0, fontSize: '12.5px' }}>
           Scegli un profilo visivo per le proposte attuali e future di questo montaggio.
-          Testi, enfasi e tagli restano invariati. «04 · Ibrida Avorio» aggiunge anche titoli
+          Testi, enfasi e tagli restano invariati. Moltisanti Signature usa Ibrida Avorio C2 con titoli
           animati e inserti avorio se non ci sono altri livelli grafici.
         </p>
 
@@ -157,7 +157,7 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
           <div className="brand-kit-grid" role="radiogroup" aria-label="Profilo del brand">
             {catalog.map((item) => {
               const selected = item.profile_id === profile;
-              const isCurrent = item.profile_id === workflow.brand_profile;
+              const isCurrent = item.profile_id === (workflow.brand_profile ?? workflow.brand_default);
               const { palette, type, caption, graphics } = item.tokens;
               return (
                 <button

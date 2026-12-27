@@ -269,6 +269,8 @@ export interface ArchivedRecord {
 
 export interface WorkflowState {
   previous_video_sources?: Array<{source: VideoSource; analysis: VideoAnalysis}>;
+  brand_default?: string;
+  director_outro?: {template:string; instruction:string};
   brand_outros?: Record<string, string>;
   brand_profile?: string | null;
   brand_catalog?: BrandProfileItem[];
@@ -341,6 +343,7 @@ export interface WorkflowBriefPayload {
 }
 
 export interface WorkflowAnalysisPayload {
+  create_outro?: {analysis_id:string; alternative_id:string; outro:{template:string; text?:string; topic?:string}};
   content_alternative_id?:string;
   restore_cut?: {analysis_id:string; alternative_id:string; cut_id:string};
   create_cut?: {

@@ -632,6 +632,8 @@ def render(
                 + target
             )
             last = target
+    outro_dir = None
+
     def make_args(destination: Path, subtitle_file: Path | None = None) -> list[str]:
         filters = list(components)
         if has_text:
@@ -733,7 +735,7 @@ def render(
                     round((seg.end_ms - seg.start_ms) * 100 / (clip_speeds[i] if clip_speeds else 100))
                     for i, seg in enumerate(segments))
                 video_label, audio_label = append_card(
-                    args, filters, brand_outro, size, body_ms, video_label, audio_label)
+                    args, filters, brand_outro, size, body_ms, video_label, audio_label, outro_dir)
             except (OSError, ValueError) as exc:
                 raise MediaError(str(exc)) from exc
         args.extend(["-filter_complex", ";".join(filters), "-map", video_label])
@@ -753,7 +755,9 @@ def render(
     output.parent.mkdir(parents=True, exist_ok=True)
     # Render to a separate same-filesystem file and publish only after success.
     # A failed encoder cannot corrupt a previous approved export.
-    with TemporaryDirectory(prefix=".pausio-", dir=output.parent) as tmp:
+    with TemporaryDirectory(prefix=".pausio-", dir=output.parent) as tmp, TemporaryDirectory(
+            prefix="pausio-outro-", dir="/tmp") as signature_tmp:
+        outro_dir = Path(signature_tmp)
         staged_output = Path(tmp) / "render.mp4"
         if has_text:
             # /tmp exists on macOS and Linux and has no path quoting hazards.

@@ -9,8 +9,18 @@ CARDS = {
 
 
 def validate(value):
-    if not isinstance(value, dict) or set(value) != {"template"} or value["template"] not in ("A", "B", "off"):
+    if not isinstance(value, dict) or not set(value) <= {"template", "text", "topic"} or value.get("template") not in ("A", "B", "off"):
         raise ValueError("Outro: scegli A, B oppure off.")
+    key = value["template"]
+    if ("topic" in value and "text" not in value) or (key == "off" and len(value) != 1):
+        raise ValueError("Configurazione outro non valida.")
+    for field, limit in (("text", 96 if key == "A" else 48), ("topic", 28)):
+        if field in value:
+            s = value[field]
+            if (not isinstance(s, str) or not 1 <= len(s) <= limit or not s.strip()
+                    or not s.isprintable() or any(c in s for c in "{}\\")
+                    or any(len(word) > 22 for word in s.split())):
+                raise ValueError(f"Outro {key}: {field} richiede da 1 a {limit} caratteri stampabili.")
     return dict(value)
 
 
@@ -23,20 +33,22 @@ def asset(key):
     return path, duration
 
 
-def append_card(args, filters, config, size, body_ms, video, audio):
+def append_card(args, filters, config, size, body_ms, video, audio, directory=None):
     key = validate(config)["template"]
     if key == "off":
         return video, audio
     path, duration = asset(key)
     idx = args.count("-i")
     args.extend(["-protocol_whitelist", "file", "-f", "mov", "-i", str(path)])
+    from .signature_motion import layer
+    motion = layer(config, directory) if "text" in config else ""
     w, h = size
     fmt = "fps=30,setsar=1,format=yuv420p,setpts=PTS-STARTPTS"
     afmt = "aresample=48000,aformat=channel_layouts=stereo,apad,atrim=end_sample="
     source = audio or "anullsrc=r=48000:cl=stereo,"
     filters.extend([
         f"{video}{fmt}[bodyv]",
-        f"[{idx}:v:0]scale={w}:{h}:force_original_aspect_ratio=decrease,"
+        f"[{idx}:v:0]{motion}scale={w}:{h}:force_original_aspect_ratio=decrease,"
         f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,{fmt}[cardv]",
         f"{source}{afmt}{body_ms*48},asetpts=PTS-STARTPTS[bodya]",
         f"[{idx}:a:0]{afmt}{duration*48},asetpts=PTS-STARTPTS[carda]",

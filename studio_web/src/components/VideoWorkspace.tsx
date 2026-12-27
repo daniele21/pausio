@@ -1,3 +1,4 @@
+import { SignatureEnding } from './SignatureEnding';
 import { BrandControl } from './BrandControl';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -296,6 +297,13 @@ export function VideoWorkspace({
           </span>
         </div>
       ) : null}
+
+      {current && analysis && detail && !historical && !phase.selection && !phase.stale_reason && (
+        <SignatureEnding key={analysis.analysis_id + detail.alternative_id}
+          workflow={workflow} source={current.content_alternative_id}
+          analysisId={analysis.analysis_id} base={detail} full={alternatives.length >= 4}
+          onCreated={id => { pendingInspectId.current = id; }} />
+      )}
 
       <QuickCutBanner
         workflow={workflow}

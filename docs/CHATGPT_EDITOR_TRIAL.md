@@ -396,6 +396,27 @@ the same preference scoped to session, variant and profile. Applying the
 brand still restyles all current proposals. Endings default only on new IDs.
 To compare endings without a bulk restyle, retain prior alternatives and add
 siblings via pausio_save_editorial_analysis with a single Video directive
-{"type":"style.outro.set","payload":{"template":"B"}}. This compiles to
+{"type":"style.outro.set","payload":{"template":"B","text":"Velocità ≠ qualità"}}. This compiles to
 style.profile.apply.payload.outro. Clip clocks exclude the end card.
 Full previews and exports append the master with sound after all C2 layers.
+
+### Moltisanti Signature and dynamic endings
+
+Workflow defaults to Moltisanti Signature (Ibrida Avorio C2). A saved variant
+profile takes precedence. Read director_outro and the brief, then use the
+transcripts for the chosen intervals to write one concrete closing thesis per
+new Video alternative in the language of the speaker. Never recycle the last
+project's words. Send a Video command, e.g.
+`{"type":"style.outro.set","payload":{"topic":"AI locale","text":"I dati restano sul dispositivo."}}`.
+Omit template to inherit A or the saved preference. When off, omit the
+command. Allow 96 printable characters for A and 48 for B, 28 for topic.
+B animates ≠ only for an explicit contrast. Copy lives in the proposal.
+No inference call is made inside Pausio. The connected Director supplies it.
+The private masters provide the original footer and signature sound.
+
+To derive a sibling in Studio open Chiusura on the selected Video. For MCP
+use pausio_save_editorial_analysis with phase video, current version, source,
+summary, alternatives=[] and create_outro containing analysis_id,
+alternative_id and outro (template, text, optional topic). At four alternatives
+the operation fails without replacing any. Old template-only proposals keep
+their original masters. No auto-approval or export.

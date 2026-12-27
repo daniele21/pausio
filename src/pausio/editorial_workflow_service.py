@@ -119,6 +119,12 @@ def _compute_state(
         for alt in analysis.get("alternatives", []) for c in alt.get("commands", [])
     ):
         state["brand_outros"].setdefault(state["brand_profile"], "A")
+    state["brand_default"] = "moltisanti_signature"
+    state["brand_outros"].setdefault("moltisanti_signature", "A")
+    state["director_outro"] = {
+        "template": state["brand_outros"].get(state["brand_profile"] or state["brand_default"], "A"),
+        "instruction": "Read the brief and selected transcript only. Write a new concrete closing thesis in the speaker's language per Video. Send style.outro.set payload {text, topic} (A up to 96, B up to 48 characters, topic optional up to 28). Never reuse prior copy or invent claims.",
+    }
     state["brand_catalog"] = _all_brand_profiles(lib.db)
     _reason_labels = {
         "brief_missing": "Brief editoriale mancante.",
@@ -220,7 +226,11 @@ def save_brief(studio: Any, args: dict[str, Any], access: Any | None = None) -> 
 
 def _all_brand_profiles(db: Any) -> list[dict[str, Any]]:
     builtins = [{**p, "custom": False} for p in style_profiles.catalog()["profiles"]]
-    return builtins + store.list_custom_brands(db)
+    signature = next(p for p in builtins if p["profile_id"] == "moltisanti_signature")
+    ivory = next(p for p in builtins if p["profile_id"] == "ibrida_avorio")
+    signature.update(tokens=deepcopy(ivory["tokens"]), graphic_defaults=deepcopy(ivory["graphic_defaults"]),
+                     intent="Ibrida Avorio C2 · Chiusura editoriale A o Navy B con frase del Director.")
+    return [signature] + [p for p in builtins if p is not signature] + store.list_custom_brands(db)
 
 
 def _brand_meta() -> dict[str, Any]:
@@ -290,6 +300,9 @@ def delete_brand_profile(studio: Any, args: dict[str, Any]) -> dict[str, Any]:
 
 def _resolve_brand_apply(profile: str, db: Any = None) -> tuple[str, dict[str, Any], dict[str, Any]]:
     """Return (builtin_profile_id, overrides, caption_config) for builtin or custom brand profiles."""
+    if profile == "moltisanti_signature":
+        # Compile to the existing renderer without mutating historical v1 tapes.
+        profile = "ibrida_avorio"
     if profile in style_profiles.PROFILE_IDS:
         return profile, {}, style_profiles.caption_config(style_profiles.resolve(profile, 1, {}))
     custom = store.get_custom_brand(db, profile) if db is not None else None
@@ -457,10 +470,23 @@ def _resolve_edit_analysis(
     return None
 
 
+def _director_config(value, default):
+    from .brand_outro import validate
+    if not isinstance(value, dict):
+        raise LibraryError("Configurazione outro mancante.")
+    try:
+        config = validate({"template": default, **value})
+    except ValueError as exc:
+        raise LibraryError(str(exc)) from exc
+    if config["template"] != "off" and "text" not in config:
+        raise LibraryError("AI Director: genera la frase finale dal brief e dal parlato selezionato.")
+    return config
+
+
 def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
     key = "scope" if access is not None else "session"
     required = {key, "variant", "workflow_version", "revision", "phase", "summary", "alternatives"}
-    optional = {"take_coverage", "parent_selection_id", "restore_cut", "create_cut", "create_speed", "content_alternative_id"}
+    optional = {"create_outro", "take_coverage", "parent_selection_id", "restore_cut", "create_cut", "create_speed", "content_alternative_id"}
     if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
         raise LibraryError("Parametri non validi.")
     with studio.lock, studio.library() as lib, lib._write():
@@ -525,9 +551,36 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
             create_req = args.get("create_cut")
             speed_req = args.get("create_speed")
             created_alt_id: str | None = None
-            if sum(k in args for k in ("restore_cut", "create_cut", "create_speed")) > 1:
+            if sum(k in args for k in ("restore_cut", "create_cut", "create_speed", "create_outro")) > 1:
                 raise LibraryError("Usa una sola operazione tra restore_cut, create_cut e create_speed.")
-            if "restore_cut" in args:
+            if "create_outro" in args:
+                req = args["create_outro"]
+                if (phase != "video" or args["alternatives"] != [] or not isinstance(req, dict)
+                        or set(req) != {"analysis_id", "alternative_id", "outro"}
+                        or state["locks"].get("video") or state["phases"]["video"]["stale"]):
+                    raise LibraryError("Seleziona una proposta Video attiva e non bloccata.")
+                analysis = state["phases"]["video"]["by_source"].get(origin)
+                if not analysis or analysis["analysis_id"] != req["analysis_id"]:
+                    raise LibraryError("Ricarica la proposta Video.")
+                alternatives = deepcopy(analysis["alternatives"])
+                if len(alternatives) >= 4:
+                    raise LibraryError("Quattro proposte già presenti. Nessuna è stata sostituita.")
+                for item in alternatives:
+                    item.pop("duration_ms", None)
+                clone = deepcopy(_find_alternative(analysis, req["alternative_id"]))
+                clone.pop("duration_ms", None)
+                created_alt_id = "outro-" + uuid.uuid4().hex[:16]
+                config = _director_config(req["outro"], state["director_outro"]["template"])
+                clone.update(alternative_id=created_alt_id, rank=len(alternatives)+1, identical_to=None,
+                             title=clone["title"][:90] + " · Outro " + config["template"],
+                             rationale=config.get("text", "Senza chiusura"), limitations="",
+                             tradeoffs="Stesso parlato e grafica. Cambia la chiusura.")
+                clone["commands"] = [c for c in clone["commands"] if c["type"] != "style.outro.set"]
+                if not clone.get("style_profile") and not any(c["type"] == "style.profile.apply" for c in clone["commands"]):
+                    clone = branded({"alternatives": [clone]}, "moltisanti_signature")["alternatives"][0]
+                clone["commands"].append({"type": "style.outro.set", "payload": config})
+                payload["alternatives"] = alternatives + [clone]
+            elif "restore_cut" in args:
                 current = state["phases"]["content"]
                 analysis = current.get("analysis")
                 if (phase != "content" or args["alternatives"] != [] or "take_coverage" in args
@@ -776,27 +829,37 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                 if phase == "content":
                     payload["take_coverage"] = analysis["take_coverage"]
             if phase == "video" and not created_alt_id:
-                if state["brand_profile"]:
-                    payload = branded(payload, state["brand_profile"], db=lib.db)
-                    default = state["brand_outros"].get(state["brand_profile"])
-                    prior = (state["phases"]["video"].get("by_source") or {}).get(origin, {})
-                    existing = {a["alternative_id"] for a in prior.get("alternatives", [])}
-                    for alt in payload["alternatives"]:
-                        if (default and default != "off" and alt.get("alternative_id") not in existing
-                                and not any(c["type"] == "style.outro.set" for c in alt["commands"])):
-                            alt["commands"].append({"type": "style.outro.set", "payload": {"template": default}})
-                elif isinstance(payload.get("alternatives"), list):
-                    # Default only new caption proposals without an explicit visual choice.
-                    payload = deepcopy(payload)
-                    for alt in payload["alternatives"]:
-                        if not isinstance(alt, dict) or alt.get("style_profile") or alt.get("caption_settings"):
-                            continue
-                        commands = wf._validate_commands(alt.get("commands"), phase="video")
-                        if any(c["type"] in ("caption.sources.generate", "caption.sources.set")
-                               and "style" not in c["payload"] for c in commands) and not any(
-                               c["type"] in ("style.profile.apply", "caption.configure", "caption.style")
-                               for c in commands):
-                            alt.update(branded({"alternatives": [alt]}, "ibrida_avorio")["alternatives"][0])
+                payload = deepcopy(payload)
+                prior = (state["phases"]["video"].get("by_source") or {}).get(origin, {})
+                existing = {a["alternative_id"]: a for a in prior.get("alternatives", [])}
+                for alt in payload["alternatives"] if isinstance(payload["alternatives"], list) else []:
+                    if not isinstance(alt, dict):
+                        continue
+                    ident = alt.get("alternative_id")
+                    old = existing.get(ident) if isinstance(ident, str) else None
+                    if old and alt == {k:v for k,v in old.items() if k != "duration_ms"}:
+                        continue
+                    commands = alt.get("commands") or []
+                    if not isinstance(commands, list) or not all(isinstance(c, dict) for c in commands):
+                        raise LibraryError("Comandi Video non validi.")
+                    explicit = alt.get("style_profile") or next(
+                        (c["payload"].get("profile_id") for c in commands
+                         if c.get("type") == "style.profile.apply" and isinstance(c.get("payload"), dict)), None)
+                    profile = state["brand_profile"] or explicit or "moltisanti_signature"
+                    if not isinstance(profile, str):
+                        raise LibraryError("Profilo non valido.")
+                    default = state["brand_outros"].get(profile, "A")
+                    directive = next((c for c in commands if c.get("type") == "style.outro.set"), None)
+                    if directive:
+                        directive["payload"] = _director_config(directive.get("payload"), default)
+                    elif (not old and profile == "moltisanti_signature" and default != "off"
+                          and access is not None and any(c.get("type") in ("caption.sources.set", "caption.sources.generate") for c in commands)):
+                        raise LibraryError("AI Director: leggi il brief e la trascrizione delle clip scelte. "
+                                           "Genera una tesi conclusiva e invia style.outro.set con payload "
+                                           "{text, topic} oppure template off se richiesto.")
+                    if state["brand_profile"] or (profile == "moltisanti_signature" and not old
+                            and (explicit or not alt.get("caption_settings"))):
+                        alt.update(branded({"alternatives": [alt]}, profile, db=lib.db)["alternatives"][0])
             normalized = wf.validate_analysis(
                 phase,
                 payload,
