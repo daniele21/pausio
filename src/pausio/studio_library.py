@@ -417,7 +417,16 @@ class SessionStudio:
             self._keys(payload, ())
             tape = tape.undo() if kind == "history.undo" else tape.redo()
         elif kind == "caption.sources.generate":
-            tape = tape.append("caption.sources.set", self._caption_payload(lib, session, tape, payload))
+            generated = self._caption_payload(lib, session, tape, payload)
+            # Materialize the preset only on a fresh, unstyled caption request.
+            # Imported histories are replayed unchanged. Explicit presets win.
+            use_default = "style" not in payload and not any(
+                event["type"].startswith(("caption.", "style."))
+                for event in tape.commands[:tape.history_cursor])
+            tape = tape.append("caption.sources.set", generated)
+            if use_default:
+                tape = tape.append("style.profile.apply", style_profiles.request_payload(
+                    {"profile_id": "ibrida_avorio", "version": 1, "overrides": {}}))
         elif isinstance(kind, str) and kind in MULTI_TYPES:
             def resolve_clip(row):
                 keys = ("asset_id", "start_ms", "end_ms")
@@ -1453,4 +1462,3 @@ class SessionStudio:
             return path
         finally:
             self.verify_lock.release()
-

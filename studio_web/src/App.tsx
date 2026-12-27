@@ -1,3 +1,4 @@
+import { VideoHistory } from "./components/VideoHistory";
 import type { AudioChoice } from './api/types';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,7 +27,8 @@ import { ProjectsEmpty } from './components/ProjectsEmpty';
 import { ReviewWorkspace } from './components/ReviewWorkspace';
 import { TopBar, type StudioArea } from './components/TopBar';
 import { VideoWorkspace } from './components/VideoWorkspace';
-import { advancedEditorUrl } from './api/client';
+import { formatMs } from './utils/format';
+import { advancedEditorUrl, mediaStreamUrl } from './api/client';
 
 function readUrlSelection(): { session: string; variant: string } {
   const params = new URLSearchParams(window.location.search);
@@ -111,6 +113,8 @@ export function App() {
   const takes = libraryData?.takes ?? [];
   const variants = libraryData?.variants ?? [];
   const project = libraryData?.project ?? null;
+  const savedStyle = typeof project?.style_profile === 'string'
+    ? project.style_profile : project?.style_profile?.profile_id;
   const job = libraryData?.job ?? {
     status: 'idle' as const,
     kind: null,
@@ -641,7 +645,34 @@ export function App() {
             ) : null}
 
             <PreviewQueueProvider value={libraryData?.preview_queue ?? null}>
-              {viewingPhase === 'content' ? (
+              {viewingPhase === 'content' && project && project.clips.length > 0 &&
+              !workflow.phases.content.analysis?.alternatives?.length ? (
+                <section className="wf-saved-cut" aria-label="Montaggio salvato">
+                  <div className="wf-saved-cut-heading">
+                    <h2>{variant}</h2>
+                    {savedStyle && <span className="pill pill-keep">
+                      {savedStyle === 'ibrida_avorio' ? '04 · Ibrida Avorio · C2 A' : savedStyle}
+                    </span>}
+                    <span>{formatMs(project.duration_ms)} · {project.clips.length} clip</span>
+                  </div>
+                  {project.preview_ready ? (
+                    <div className="wf-video-frame">
+                      <video
+                        key={JSON.stringify([session, variant, project.revision])}
+                        aria-label={`Anteprima ${variant}`}
+                        controls playsInline preload="metadata"
+                        src={mediaStreamUrl(session, variant, 'preview', project.revision)}
+                      />
+                    </div>
+                  ) : null}
+                  <button className="btn btn-primary" type="button"
+                      disabled={anyBusy || job.status === 'running'}
+                      onClick={() => jobMutation.mutate('preview')}>
+                      {job.status === 'running' ? 'Elaborazione in corso…' :
+                        project.preview_ready ? 'Rigenera anteprima' : 'Genera anteprima'}
+                  </button>
+                </section>
+              ) : viewingPhase === 'content' ? (
               <ContentWorkspace
                 workflow={workflow}
                 takes={takes}
@@ -683,6 +714,7 @@ export function App() {
             ) : null}
 
             {viewingPhase === 'video' ? (
+              <> <VideoHistory key={JSON.stringify([workflow.session,workflow.variant])} workflow={workflow} />
               <VideoWorkspace
                 workflow={workflow}
                 selecting={selectMutation.isPending}
@@ -695,7 +727,7 @@ export function App() {
                     reason,
                   })
                 }
-              />
+              /></>
             ) : null}
 
             {viewingPhase === 'review' ? (

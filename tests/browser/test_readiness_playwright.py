@@ -74,7 +74,7 @@ class ReadinessPanelAudit(unittest.TestCase):
                     page.locator('#take-upload').set_input_files(str(source))
                     wait_until(page,"() => document.querySelectorAll('.library-take').length===1 && !document.querySelector('#take-upload').disabled",timeout=60000)
                     page.locator('#director-consent > summary').click()
-                    page.locator('#variant-name').fill('bozza');page.locator('#create-variant button').click()
+                    page.locator('#variant-name').fill('bozza');page.locator('#create-variant').get_by_role('button', name='Crea', exact=True).click()
                     wait_until(page,"() => !document.querySelector('#project-actions').hidden && new URLSearchParams(location.search).get('variant')==='bozza'")
                     page.get_by_role('button',name='Guarda readiness-take.mp4').click()
                     # Clip 1: 0–2 s; clip 2: a 500 ms fragment (source 2.5–3.0 s) → output 2.0–2.5 s.

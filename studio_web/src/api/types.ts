@@ -199,6 +199,7 @@ export interface ArchivedRecord {
 }
 
 export interface WorkflowState {
+  video_history?: Array<{analysis_id:string; alternative_id:string; title:string; source:string; version:number}>;
   brand_profile?: string | null;
   schema_version: 2;
   session: string;
@@ -330,7 +331,7 @@ export interface ProjectSummary {
   export_ready: boolean;
   review_ready?: boolean;
   caption_count?: number;
-  style_profile?: string | null;
+  style_profile?: string | { profile_id: string; version: number } | null;
 }
 
 export interface JobState {

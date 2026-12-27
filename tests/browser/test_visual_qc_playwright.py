@@ -67,7 +67,7 @@ class VisualQCAudit(unittest.TestCase):
                     page.locator('#take-upload').set_input_files(str(source))
                     wait_until(page, "() => document.querySelectorAll('.library-take').length===1 && !document.querySelector('#take-upload').disabled", timeout=60000)
                     page.locator('#director-consent > summary').click()
-                    page.locator('#variant-name').fill('bozza'); page.locator('#create-variant button').click()
+                    page.locator('#variant-name').fill('bozza'); page.locator('#create-variant').get_by_role('button', name='Crea', exact=True).click()
                     wait_until(page, "() => !document.querySelector('#project-actions').hidden && new URLSearchParams(location.search).get('variant')==='bozza'")
                     page.get_by_role('button', name='Guarda qc-take.mp4').click()
                     for start, end, count in [('0', '2.5', 1), ('2.5', '5', 2)]:

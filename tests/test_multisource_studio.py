@@ -341,7 +341,9 @@ class MultiSourceHTTP(unittest.TestCase):
                 record=lib.prepare_transcript("shoot",a,language="it")
         self.command(p,"caption.sources.generate",{"style":"social","transcripts":{}},400)
         p=self.command(p,"caption.sources.generate",{"transcripts":{a:record["cache_key"]}})["project"]
-        self.assertEqual(p["caption_style"], "compact_vivo")
+        self.assertEqual(p["style_profile"]["profile_id"], "ibrida_avorio")
+        self.assertEqual(p["caption_config"]["behavior"], "compact_vivo")
+        self.assertEqual(p["caption_style"], "custom")
         self.assertEqual(p["caption_count"],2)
         self.assertNotIn("/private/",json.dumps(p))
         ident=p["source_captions"][0]["cues"][0]["id"]
@@ -1531,4 +1533,3 @@ class MultiSourceHTTP(unittest.TestCase):
             self.assertEqual(lib.db.execute('PRAGMA user_version').fetchone()[0],3)
             self.assertEqual(len(lib.list_media('shoot')),1)
         self.post('variant',{'session':'shoot','variant':'angle-a'})
-

@@ -2265,3 +2265,19 @@ a {
     max-height: 280px;
   }
 }
+
+.wf-saved-cut {
+  width: min(100%, 720px);
+  margin: 0 auto;
+  display: grid;
+  gap: 12px;
+}
+.wf-saved-cut-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wf-saved-cut-heading h2 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.wf-saved-cut video { height: min(60dvh, 520px); }
