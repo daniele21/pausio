@@ -17,6 +17,7 @@
 | 4 | L'accesso AI Director copre tutto il progetto. | Il grant passa da variante a progetto (sessione). Confermare un video non revoca l'accesso sugli altri rami. Serve una revisione del trust boundary (traccia D). |
 | 5 | Gli editor legacy `/` (v10) e `/library` vengono rimossi. | `/workflow` diventa l'unica UI e viene servita su `/`. Prima della rimozione c'è un inventario di parità vincolante (traccia I). |
 | 6 | **Le proposte le crea solo l'AI Director** (ad esempio ChatGPT collegato via MCP), in tutti gli step. Pausio non genera proposte. | Niente pulsanti «Genera» e nessun generatore automatico. Pausio fornisce evidenze (trascrizioni, parole, pause, VAD, frame, audio), valida e misura le proposte, le renderizza, conserva l'albero e raccoglie le **richieste dell'autore** da passare al Director. |
+| 7 | Il Director può avviare l'export dei video **già confermati** dall'autore. | La conferma resta solo umana. L'export, legato al digest confermato, si può avviare da Studio o dal Director (`pausio_export_final_videos`). Il file resta in locale e nessun byte del video va al client. |
 
 ## 1. Obiettivo e principi
 
@@ -32,7 +33,7 @@ Dal girato a N video finali con un **albero di proposte**: per ogni proposta por
    - **L'autore** sceglie, rifinisce e chiede al Director nuove proposte.
    - La UI rende evidente cosa aspetta chi: «tocca a te» oppure «tocca al Director».
 6. **Il render costa.** Si renderizza su richiesta, si deduplica per digest e si confronta prima sugli estratti (apertura, momento chiave, chiusura).
-7. **Conferma ed export restano umani.** L'agente non può confermare, esportare o revocare.
+7. **La conferma resta umana.** L'agente non può confermare né revocare. Può avviare l'export solo dei video che l'autore ha già confermato, con lo stesso digest.
 
 ## 2. Glossario (UI in italiano)
 
@@ -44,7 +45,7 @@ Dal girato a N video finali con un **albero di proposte**: per ogni proposta por
 | Porta avanti / Scarta | Stato della proposta | `status: kept / discarded` |
 | Percorso | Catena Storia › Taglio › Grafica › Suono | `path` |
 | Video finale | Percorso completo, pronto per conferma ed export | `final` (+ `assembly` interno) |
-| Conferma / Esporta | Azioni solo umane | `approve` / `export` |
+| Conferma / Esporta | La conferma è solo umana; l'export di un video confermato lo avvia l'autore o il Director | `approve` / `export` |
 
 Parole **vietate** in UI: variante, analisi, lock, selezione bloccata, materializza, by_source, revisione (salvo nei dettagli tecnici).
 
@@ -59,7 +60,7 @@ Ogni step risponde a una sola domanda, scritta come titolo della schermata:
 | Tagli | «Che ritmo diamo a ogni storia?» | Tagli e ritmo dentro ogni storia | Evidenze di pausa (VAD Silero/WebRTC, parole protette, bordi a rischio, finestre d'ascolto); misura secondi tolti e raccordi; rifiuta tagli dentro parole verificate |
 | Grafica | «Che aspetto ha?» | Direzione, sottotitoli, elementi grafici, testi, chiusura | Catalogo di brand, scene e HyperFrames; applica i token del brand; render e controllo di layout |
 | Suono | «Come suona?» | Sottofondo, effetti, intensità, mix | Libreria suoni e ascolto; aiuto al piazzamento sul tempo d'uscita (`plan_sound_direction`, usato dal Director); QC sottofondo vs parlato |
-| Esporta | «Quali video esporti?» | — (può solo leggere prontezza e QC) | Anteprime, controllo qualità, coda export; conferma ed export solo umani |
+| Esporta | «Quali video esporti?» | Legge prontezza e QC; può avviare l'export dei video già confermati | Anteprime, controllo qualità, coda export; conferma solo umana |
 
 ## 3. Esperienza utente
 
@@ -253,7 +254,8 @@ Clic su un nodo apre lo step con quella proposta in evidenza.
   - creato con un brief precedente (informativo, non bloccante);
   - errore (con «Riprova» e cosa fare).
 - **Tastiera.** `J`/`K` scorrono le card, `Spazio` porta avanti, `Invio` apre il dettaglio, `Esc` chiude, `[`/`]` cambiano step. I tasti non scattano mentre si scrive.
-- **AI Director.** È una pillola nell'header; il menu spiega cosa può fare («leggere le evidenze, proporre, vedere e ascoltare anteprime su tutto il progetto; non può confermare né esportare»). Contiene «Copia istruzioni per la chat» e «Revoca».
+- **Export avviato dal Director.** In Esporta la riga mostra «In esportazione · avviato dal Director», poi una notifica «Pronto da scaricare». Il download resta in Studio.
+- **AI Director.** È una pillola nell'header; il menu spiega cosa può fare («leggere le evidenze, proporre, vedere e ascoltare anteprime su tutto il progetto, esportare i video che hai già confermato; non può confermare»). Contiene «Copia istruzioni per la chat» e «Revoca».
 
 ### 3.5 Design system
 
@@ -371,7 +373,7 @@ Tutti i tempi sono in millisecondi interi, con intervalli semiaperti. I comandi 
 | `POST /api/v3/render` · `GET /api/v3/queue` · `POST /api/v3/queue/cancel` | Anteprime ed estratti |
 | `POST /api/v3/undo` | Annulla l'ultima azione sull'albero dell'autore |
 | `POST /api/v3/finals/approve` | **Solo umano** (Origin esatto obbligatorio); uno o più video, con digest |
-| `POST /api/v3/finals/export` · `GET /api/v3/finals/download` | **Solo umano**; export in coda; download |
+| `POST /api/v3/finals/export` · `GET /api/v3/finals/download` | Export in coda dei soli video confermati, al digest confermato (stesso servizio di `pausio_export_final_videos`); download solo da Studio |
 
 ### 5.2 MCP
 
@@ -380,7 +382,7 @@ Tutti i tempi sono in millisecondi interi, con intervalli semiaperti. I comandi 
 - quelli del vecchio processo v1/v2, sostituiti dall'albero;
 - i doppioni esatti.
 
-Ogni capacità dei 69 tool di oggi ha una destinazione nell'[Appendice A](#appendice-a--mappatura-dei-69-tool-mcp-attuali). Un test fallisce se un tool sparisce senza mappatura. Il numero finale (circa 34) è una conseguenza, non un obiettivo.
+Ogni capacità dei 69 tool di oggi ha una destinazione nell'[Appendice A](#appendice-a--mappatura-dei-69-tool-mcp-attuali). Un test fallisce se un tool sparisce senza mappatura. Il numero finale (circa 35) è una conseguenza, non un obiettivo.
 
 **Albero e decisioni (nuovi)**
 
@@ -397,6 +399,7 @@ Ogni capacità dei 69 tool di oggi ha una destinazione nell'[Appendice A](#appen
 | `pausio_get_job` | Unico stato job e coda |
 | `pausio_get_proposal_frame` | Frame reale o contact sheet di una proposta renderizzata |
 | `pausio_get_proposal_audio` | Audio reale (0,5–6 s) di una proposta renderizzata |
+| `pausio_export_final_videos` | Avvia l'export (1080×1920) di uno o più video finali **già confermati** dall'autore e invariati; non conferma, non restituisce byte |
 
 **Analisi e osservazione (restano, estese all'albero)**
 
@@ -437,7 +440,8 @@ I nomi definitivi si fissano in F0.3. Si tengono i nomi attuali dove la semantic
 **Permessi.**
 - Un grant AI Director **di progetto**: tutte le proposte e tutti i video finali della sessione.
 - Resta auto-attivato su loopback per policy del proprietario e revocabile per progetto.
-- L'agente non può confermare, esportare, revocare o ampliarsi il grant.
+- L'agente non può confermare, revocare o ampliarsi il grant.
+- Può avviare l'export solo di video confermati dall'autore e invariati (stesso `approved_digest`). Il file resta in locale e il download avviene solo da Studio; nessun byte del video va al client.
 - Un video confermato è in sola lettura per l'agente. Il grant resta attivo sul resto.
 - Le quote orarie e al minuto attuali restano.
 
@@ -497,7 +501,7 @@ Nessuna rimozione prima che ogni riga abbia una destinazione implementata e test
 | **A · Dominio e store** | Nodi, stati, derivazioni, eventi/annulla, copertura, obsolescenza; **richieste al Director** (apertura, risposta, chiusura); validator per stadio estratti dal v2; migrazione v2→v3 | `production_tree.py`, `proposal_payloads.py`, `production_tree_store.py`, `production_requests.py`, `production_migrate.py` | M0 | Unit test su catena degli stadi, immutabilità, concorrenza per nodo, assenza di invalidazione tra rami, brief/take obsoleti, ciclo di vita delle richieste, nessun nodo creato senza `propose`/`derive`, migrazione idempotente su un DB v2 reale anonimo |
 | **B · Servizio, composizione e coda** | `compose(path)`, cache per digest, video finali + `assembly` interno con percorso d'origine, coda render, conferma singola e multipla, export in coda; route `/api/v3` | `production_tree_service.py`, `render_queue.py`, `production_finals.py`, registrazione route | A (interfacce); M0 | Test HTTP: composizione identica al reducer, deduplica, annulla coda, conferma legata al digest, export multiplo, nessuna mutazione di tape non richiesta |
 | **C · Evidenze e validazione** | Evidenze di sola lettura per nodo genitore:<br>• **cut**: VAD Silero/WebRTC, parole protette, bordi a rischio, finestre d'ascolto. Si riusa il codice di `pause_evidence`, `speech_trials`, `speech_integrity` ed `editorial_trials`, togliendo la generazione di proposte;<br>• **look**: momenti chiave e spazio libero;<br>• **sound**: eventi e livelli del parlato; `plan_sound_direction` riferito a un nodo.<br>Metriche e validazione lato server per ogni stadio: `cut_review` esteso, nessun taglio dentro parole verificate, QC sottofondo | `production_evidence.py`, `proposal_metrics.py` (+ refactor locale dei moduli sorgente) | M0 (solo schema) | Funzioni pure o di sola lettura; nessuna funzione crea proposte; test con media sintetici; FFmpeg E2E; limiti di dimensione delle risposte |
-| **D · MCP, permessi e playbook del Director** | Catalogo v3 secondo §5.2 e Appendice A, con **test di non regressione delle capacità** (nessun tool rimosso senza mappatura), dispatch, grant di progetto, conferma che non revoca, sola lettura sui confermati, **ultima attività del Director** esposta alla UI; testo pronto per la chat per richieste e prossimi passi; riscrittura della skill `pausio-ai-director` e delle skill di fase come **playbook** del direttore artistico (leggere evidenze → proporre → renderizzare e osservare → rispondere alle richieste); docs `TOOL_CATALOG`, `CHATGPT_EDITOR_TRIAL`, `UI_MCP_PARITY` | `mcp_tool_catalog.py` (sezione v3), `local_mcp.py`, `session_access.py`, `montage_access.py` (grant), docs, `.agents/skills/*` | M0; B per l'integrazione | Test avversari del trust boundary (scope, stale, ID esterni, approve/export negati, revoca, quote); parità HTTP↔MCP sullo stesso albero; **smoke con ChatGPT reale** che percorre Storie→Esporta rispondendo a una richiesta dell'autore; prima di I3/I4, sessione completa di direzione artistica con il solo catalogo nuovo |
+| **D · MCP, permessi e playbook del Director** | Catalogo v3 secondo §5.2 e Appendice A, con **test di non regressione delle capacità** (nessun tool rimosso senza mappatura), dispatch, grant di progetto, conferma che non revoca, sola lettura sui confermati, **ultima attività del Director** esposta alla UI; testo pronto per la chat per richieste e prossimi passi; riscrittura della skill `pausio-ai-director` e delle skill di fase come **playbook** del direttore artistico (leggere evidenze → proporre → renderizzare e osservare → rispondere alle richieste); docs `TOOL_CATALOG`, `CHATGPT_EDITOR_TRIAL`, `UI_MCP_PARITY` | `mcp_tool_catalog.py` (sezione v3), `local_mcp.py`, `session_access.py`, `montage_access.py` (grant), docs, `.agents/skills/*` | M0; B per l'integrazione | Test avversari del trust boundary (scope, stale, ID esterni, conferma negata, export negato su video non confermati o cambiati dopo la conferma, revoca, quote); parità HTTP↔MCP sullo stesso albero; **smoke con ChatGPT reale** che percorre Storie→Esporta rispondendo a una richiesta dell'autore; prima di I3/I4, sessione completa di direzione artistica con il solo catalogo nuovo |
 | **E · Fondamenta frontend** | Design system, AppShell, Home Progetti, Stepper, DirectorPill (attività e richieste), QueueIndicator, Player9x16, **flusso «Chiedi al Director»** (dialog, copia per la chat, stato richiesta), client v3 con aggiornamenti live, adapter mock, Vitest | `studio_web/src/design/**`, `app/**`, `api/**`, `media/**`, `features/director/**` | M0 | **Prototipo navigabile sui mock (M1)**, compreso l'arrivo simulato di proposte; viewport e tastiera verificati; nessuna dipendenza runtime nuova senza licenza approvata |
 | **F · Schermate degli step** | F1 Girato + brief · F2 Storie · F3 Tagli · F4 Grafica · F5 Suono · F6 Esporta · F7 Mappa, menu progetto, Risorse | `features/<step>/**` (una cartella per sotto-traccia) | E (primitive + StageBoard) | Ogni step con tutti gli stati di §3.4, «tocca a te / tocca al Director» sempre chiaro, L1/L2 completi, test di componente; collegato prima ai mock, poi a B |
 | **G · Editor (L3)** | G1 `TextCutEditor` (Storia e Tagli; unisce `CutReview` + `QuickCutDrawer`), G2 `LookEditor` (sottotitoli, elementi, inserti, inquadratura, chiusura), G3 `SoundEditor` (eventi, sottofondo, mix) | `editors/<nome>/**` | E (Player, Waveform, Timeline); B `/derive` (mockabile) | Ogni modifica produce una proposta derivata via `/derive`; parità con `pausio_derive_proposal`; tastiera completa |
@@ -560,7 +564,7 @@ F0 ─► M0 ───┼─► D (grant, catalogo) ──► D (tool, integrazi
 | Rischio | Mitigazione |
 |---|---|
 | Esplosione di render senza limiti di prodotto | Render solo su richiesta, deduplica per digest, confronto su estratti, coda visibile e annullabile, nessun render automatico delle foglie |
-| Grant di progetto più ampio | Test avversari, conferma/export/revoca solo umani, video confermati in sola lettura per l'agente, quote invariate, ADR |
+| Grant di progetto più ampio | Test avversari, conferma e revoca solo umane, export dell'agente solo su video confermati e invariati, video confermati in sola lettura per l'agente, quote invariate, ADR |
 | Funzioni perse con la rimozione | Checklist §6 vincolante (I1), rimozione solo da M5 |
 | Conflitti di merge tra tracce | Scaffolding F0.5, file posseduti, asset compilati solo a milestone |
 | UX che non convince a fine lavori | **M1 prototipo navigabile** rivisto con te prima di collegare il backend |
@@ -585,9 +589,8 @@ F0 ─► M0 ───┼─► D (grant, catalogo) ──► D (tool, integrazi
 Legenda:
 - **Resta**: invariato o esteso.
 - **→ X**: la capacità passa al tool X.
-- **Non riportato**: la capacità non c'è più, per scelta.
 
-Nessuna capacità di analisi viene persa.
+Nessuna capacità viene persa.
 
 **Sessione e take (7)**
 
@@ -657,4 +660,4 @@ Nessuna capacità di analisi viene persa.
 | `start_pause_analysis` | → `get_evidence` (cut) / `analyze_montage_pauses` |
 | `start_transcription` | → `prepare_takes` |
 | `render_preview` · `preview_range` | → `render_proposals` |
-| `render_approved_video` | **Non riportato**: oggi l'agente può avviare il render finale dopo la conferma umana (solo v10). Nel v3 l'export è solo umano. *Da decidere:* permettere al Director di avviare l'export di video **già confermati** dall'autore. |
+| `render_approved_video` | → `pausio_export_final_videos`: il Director avvia l'export di uno o più video **già confermati** dall'autore (decisione 7) |

@@ -881,8 +881,10 @@ tools expose overlapping paths.
    videos; it stays human-only, same-origin, bound to the composed digest.
 5. The full AI Director grant is **project-scoped** (all nodes and final videos
    of a session). Approving a final video makes it read-only for the agent and
-   no longer terminates the grant. The agent still cannot approve, export,
-   revoke or widen its grant.
+   no longer terminates the grant. The agent still cannot approve, revoke or
+   widen its grant. It may start the export of final videos the author has
+   already approved, only at the approved digest; output stays local and no
+   video bytes are returned to the client (owner decision, 2026-12-28).
 6. The legacy v10 editor (`/`) and `/library` are removed after the parity
    checklist in the plan is green; `/workflow` becomes `/`. `/capture` stays.
 7. **Proposals are authored only by the AI Director** (e.g. ChatGPT over MCP)
