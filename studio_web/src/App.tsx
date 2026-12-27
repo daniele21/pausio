@@ -1,3 +1,4 @@
+import { VideoHistory } from "./components/VideoHistory";
 import type { AudioChoice } from './api/types';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -713,6 +714,7 @@ export function App() {
             ) : null}
 
             {viewingPhase === 'video' ? (
+              <> <VideoHistory key={JSON.stringify([workflow.session,workflow.variant])} workflow={workflow} />
               <VideoWorkspace
                 workflow={workflow}
                 selecting={selectMutation.isPending}
@@ -725,7 +727,7 @@ export function App() {
                     reason,
                   })
                 }
-              />
+              /></>
             ) : null}
 
             {viewingPhase === 'review' ? (

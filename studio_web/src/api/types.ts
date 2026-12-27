@@ -199,6 +199,7 @@ export interface ArchivedRecord {
 }
 
 export interface WorkflowState {
+  video_history?: Array<{analysis_id:string; alternative_id:string; title:string; source:string; version:number}>;
   brand_profile?: string | null;
   schema_version: 2;
   session: string;

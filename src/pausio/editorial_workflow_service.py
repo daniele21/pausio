@@ -124,7 +124,31 @@ def _compute_state(
         sel = phase_data.get("selection")
         if isinstance(sel, dict) and not sel.get("title") and sel.get("alternative_title"):
             sel["title"] = sel["alternative_title"]
+    state["video_history"] = _video_history(raw, takes_fp)
     return state
+
+
+def _video_history(raw, takes_fp):
+    """List the latest saved video set per origin without changing the locks."""
+    parents = {s["selection_id"]: s for s in raw["selections"] if s["phase"] == "audio"}
+    seen, rows = set(), []
+    for analysis in raw["analyses"]:
+        if analysis["phase"] != "video" or analysis.get("takes_fingerprint") != takes_fp:
+            continue
+        parent = parents.get(analysis.get("parent_selection_id"))
+        origin = analysis.get("content_alternative_id")
+        if not parent or origin in seen:
+            continue
+        sources = parent.get("video_sources") or [parent]
+        source = next((s for s in sources if s.get("content_alternative_id") == origin), None)
+        if source is None:
+            continue
+        seen.add(origin)
+        for alt in analysis["alternatives"]:
+            rows.append(dict(analysis_id=analysis["analysis_id"], alternative_id=alt["alternative_id"],
+                             title=alt["title"], source=source.get("title") or origin or "Audio",
+                             version=analysis["version"]))
+    return sorted(rows, key=lambda row: row["version"])
 
 
 def _find_alternative(analysis: dict[str, Any] | None, alternative_id: str) -> dict[str, Any]:
@@ -467,6 +491,13 @@ def build_candidate_tape(
             _apply_cmd(cmd["type"], cmd["payload"])
     elif phase == "video":
         audio_lock = state["locks"].get("audio")
+        parent_id = analysis.get("parent_selection_id")
+        if parent_id and parent_id != (audio_lock or {}).get("selection_id"):
+            if not any(row["analysis_id"] == analysis_id for row in state.get("video_history", [])):
+                raise LibraryError("Analisi storica non disponibile per queste sorgenti.")
+            audio_lock = store.get_selection(lib.db, session, variant, parent_id)
+            if not audio_lock or audio_lock["phase"] != "audio":
+                raise LibraryError("Selezione Audio storica non disponibile.")
         if not audio_lock:
             raise LibraryError("Selezione Audio bloccata richiesta per l'anteprima Video.")
         if audio_lock.get("video_sources"):
@@ -804,3 +835,4 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
             "revision": proposed.revision,
             "applied_commands": applied_commands,
         }
+
