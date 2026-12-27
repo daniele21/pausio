@@ -141,6 +141,8 @@ export function VideoWorkspace({
       workflow.variant,
       analysis?.analysis_id,
       inspectedId,
+      workflow.sound_profile?.version,
+      workflow.revision,
     ],
     queryFn: () =>
       fetchWorkflowAlternative(
@@ -390,8 +392,11 @@ export function VideoWorkspace({
               className="wf-detail-pane"
               aria-label="Dettaglio direzione visiva"
             >
+              {workflow.sound_profile?.settings.director.automatic && (
+                <p>Regia sonora automatica · Moltisanti Signature · {workflow.sound_profile.settings.intensity}</p>
+              )}
               <div className="wf-detail-with-preview">
-                <AlternativePreview key={analysis.analysis_id + detail.alternative_id}
+                <AlternativePreview key={analysis.analysis_id + detail.alternative_id + ':' + workflow.sound_profile?.version}
                   session={workflow.session}
                   variant={workflow.variant}
                   revision={workflow.revision}

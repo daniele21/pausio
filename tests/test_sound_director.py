@@ -1,0 +1,114 @@
+"""Automatic scoring exercises real v11 replay, without proprietary files."""
+
+import unittest
+
+from pausio import sound_director as director
+from pausio.media_library import LibraryError
+from pausio.project_commands import MULTI_SOURCE_MEDIA, ProjectTape
+from pausio.sound_library import CATALOG
+from pausio.sound_profile import defaults, validate
+
+ALL = {a["sha256"] for a in CATALOG.values()}
+CID = "c" * 32
+
+
+def draft(duration=12000):
+    return ProjectTape(MULTI_SOURCE_MEDIA).append(
+        "clip.add",
+        {
+            "clip_id": CID,
+            "start_ms": 500,
+            "end_ms": duration + 500,
+            "source": {
+                "filename": "take.mp4",
+                "duration_ms": duration + 500,
+                "sha256": "a" * 64,
+                "has_audio": True,
+            },
+        },
+    )
+
+
+def apply(tape, plan):
+    for cmd in plan["commands"]:
+        tape = tape.append(cmd["type"], cmd["payload"])
+    return tape
+
+
+class SoundDirectionTests(unittest.TestCase):
+    def setUp(self):
+        self.settings = defaults()
+        self.cfg = self.settings["director"]
+        self.cfg["hook_ms"] = 2000
+        self.profile = {"outro": "B", "version": 1, "settings": self.settings}
+
+    def test_replay_and_manual_preservation(self):
+        tape = draft()
+        plan = director.plan(tape, self.profile, ALL)
+        self.assertEqual([x["sound"] for x in plan["cues"]], ["01", "R12-D", "H1", "B1"])
+        scored = apply(tape, plan)
+        self.assertFalse(director.plan(scored, self.profile, ALL)["commands"])
+        self.assertTrue(director.plan(scored, self.profile, set())["blocked"])
+        edited = scored.append(
+            "audio.clip.mix",
+            {"clip_id": scored.view.audio_clips[2]["id"], "gain_db": -24, "muted": True},
+        )
+        self.assertFalse(director.plan(edited, self.profile, ALL)["commands"])
+        self.settings["intensity"] = "off"
+        clean = apply(edited, director.plan(edited, self.profile, ALL))
+        self.assertEqual(len(clean.view.audio_clips), 1)
+        self.assertTrue(clean.view.audio_clips[0]["muted"])
+        self.assertEqual(ProjectTape(MULTI_SOURCE_MEDIA, clean.commands).view, clean.view)
+
+    def test_rise_and_visual_clock(self):
+        self.settings["slots"]["riser"]["sound"] = "R12-I"
+        tape = draft().append("clip.speed.set", {"clip_id": CID, "speed_pct": 200})
+        tape = tape.append(
+            "video.transform.add",
+            {
+                "effect": {
+                    "id": "b" * 32,
+                    "segment_id": CID,
+                    "start_ms": 6500,
+                    "end_ms": 7500,
+                    "kind": "ease_push",
+                    "start_scale_pct": 100,
+                    "end_scale_pct": 110,
+                    "anchor_x_pct": 50,
+                    "anchor_y_pct": 50,
+                }
+            },
+        )
+        self.cfg["markers"] = [{"slot": "U01", "at_ms": 3500}]
+        plan = director.plan(tape, self.profile, ALL)
+        self.assertIn("Distanza minima", [x["reason"] for x in plan["skipped"]])
+        self.cfg["markers"] = []
+        plan = director.plan(tape, self.profile, ALL)
+        self.assertEqual(
+            [(x["sound"], x["start_ms"]) for x in plan["cues"]],
+            [("01", 0), ("R12-I", 1000), ("U14-M", 3000), ("B1", 4322)],
+        )
+        self.assertEqual(len(apply(tape, plan).view.audio_clips), 4)
+
+    def test_slow_and_long_form(self):
+        tape = draft(50000).append("clip.speed.set", {"clip_id": CID, "speed_pct": 50})
+        scored = apply(tape, director.plan(tape, self.profile, ALL))
+        self.assertEqual(
+            sum(c["duration_ms"] for c in scored.view.audio_clips if c["bus"] == "music"), 100000
+        )
+        self.assertEqual(
+            max(c["start_ms"] + c["duration_ms"] for c in scored.view.audio_clips), 100000
+        )
+
+    def test_invalid_inputs_and_approval(self):
+        tape = draft().append("timeline.approve", {})
+        with self.assertRaises(LibraryError):
+            director.plan(tape, self.profile, ALL)
+        for key, val in (
+            ("max_cues", 13),
+            ("spacing_ms", True),
+            ("markers", [{"slot": "music", "at_ms": 0}]),
+            ("automatic", 1),
+        ):
+            with self.assertRaises(LibraryError):
+                validate({**self.settings, "director": {**self.cfg, key: val}})

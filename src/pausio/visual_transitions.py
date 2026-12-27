@@ -19,7 +19,7 @@ def _bounded_int(raw: Any, minimum: int, maximum: int, label: str)->int:
     return raw
 
 
-def compile_dips(segments: tuple, transitions: list[dict]|None)->dict[int,list[str]]:
+def compile_dips(segments: tuple, transitions: list[dict]|None, *, speeds=None)->dict[int,list[str]]:
     """Compile allowlisted fade stages keyed by source KEEP segment index.
 
     The event targets exactly one adjacent boundary index (between i and i+1);
@@ -48,7 +48,7 @@ def compile_dips(segments: tuple, transitions: list[dict]|None)->dict[int,list[s
             raise ValueError("Dip transition requires at least 1.2s on both KEEP sides")
         # Half-duration on each side, output duration remains unchanged.
         half=dur/2000
-        left_duration=l/1000
+        left_duration=l/1000 * (100/speeds[idx] if speeds else 1)
         fades.setdefault(idx,[]).append(
             f"fade=t=out:st={left_duration-half:.3f}:d={half:.3f}:color=black"
         )

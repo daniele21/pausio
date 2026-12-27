@@ -1,3 +1,4 @@
+import { SoundDirection, type Director } from './SoundDirection';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiPost } from '../api/client';
@@ -5,7 +6,12 @@ import type { WorkflowState } from '../api/types';
 import './sound.css';
 
 type Slot = { sound: string; gain_db: number; offset_ms: number };
-type Settings = { profile: string; intensity: string; slots: Record<string, Slot> };
+type Settings = {
+  director: Director;
+  profile: string;
+  intensity: string;
+  slots: Record<string, Slot>;
+};
 type Item = {
   id: string;
   name: string;
@@ -85,7 +91,9 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
         void cache.invalidateQueries({
           queryKey: ['workflow-state', w?.session, w?.variant],
         });
-        void cache.invalidateQueries({ queryKey: ['library-state', w?.session, w?.variant] });
+        void cache.invalidateQueries({
+          queryKey: ['library-state', w?.session, w?.variant],
+        });
       }
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Operazione non riuscita.');
@@ -246,7 +254,10 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
                         change({
                           slots: {
                             ...settings.slots,
-                            [target]: { ...settings.slots[target], sound: item.id },
+                            [target]: {
+                              ...settings.slots[target],
+                              sound: item.id,
+                            },
                           },
                         });
                         setMessage(
@@ -350,6 +361,18 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
                     Prova {assigned.name}
                   </button>
                 )}
+                <SoundDirection
+                  key={data.version}
+                  session={w.session}
+                  variant={w.variant}
+                  revision={data.revision}
+                  version={data.version}
+                  config={settings.director}
+                  dirty={!!draft}
+                  fields={data.fields}
+                  change={(director) => change({ director })}
+                  reload={() => run('get-sound-library')}
+                />
                 {draft && <p>Modifiche da salvare · versione {draft.version}</p>}
                 <button
                   type="button"

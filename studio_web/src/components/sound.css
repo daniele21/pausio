@@ -45,3 +45,14 @@
 .sound-panel [role='status'] {
     margin-top: 8px;
 }
+.sound-panel .direction {
+    border-top: 1px solid #8797aa66;
+    margin: 16px 0;
+}
+.sound-panel .direction label:has(input[type=checkbox]) {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 8px;
+}
+.sound-panel .direction input[type=checkbox] { width: 18px; height: 18px; }
+.sound-panel .direction button { white-space: normal; }

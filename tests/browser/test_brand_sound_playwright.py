@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -48,6 +49,36 @@ class SoundStudioTest(unittest.TestCase):
             expect(page.locator(".sound-panel")).to_contain_text("/75 locali")
             studio.mutate("create", {"session": "shoot", "title": "Test"})
             studio.mutate("variant", scope)
+            video = root / "take.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=s=240x320:d=4",
+                    "-c:v",
+                    "libx264",
+                    str(video),
+                ],
+                check=True,
+                timeout=20,
+            )
+            with video.open("rb") as stream:
+                asset = studio.import_stream("shoot", video.name, stream, video.stat().st_size)[
+                    "asset_id"
+                ]
+            studio.mutate(
+                "command",
+                {
+                    **scope,
+                    "type": "clip.add",
+                    "revision": 0,
+                    "payload": {"asset_id": asset, "start_ms": 0, "end_ms": 4000},
+                },
+            )
             page.goto(
                 f"http://127.0.0.1:{server.server_port}/workflow/?session=shoot&variant=demo&view=brand"
             )
@@ -64,11 +95,22 @@ class SoundStudioTest(unittest.TestCase):
                 studio.state(**scope)["composition_assets"][0]["brand_sound_id"], "U07-M"
             )
             panel.get_by_label("Profilo", exact=True).select_option("documentary")
+            panel.get_by_text("Aggiungi marker").click()
+            panel.get_by_label("Evento 1").select_option("U07")
+            panel.get_by_label("Tempo (ms)", exact=True).fill("2100")
+            panel.get_by_label("Fine hook (ms)").fill("1000")
             panel.get_by_text("Salva preferenze audio").click()
             expect(panel.get_by_text("Preferenze salvate.")).to_be_visible()
             page.reload()
             panel.locator("summary").click()
             expect(panel.get_by_label("Profilo", exact=True)).to_have_value("documentary")
+            panel.get_by_text("Calcola sulla bozza").click()
+            expect(panel.get_by_text("2100 ms · U07-M")).to_be_visible()
+            panel.get_by_text("Applica alla bozza", exact=False).click()
+            expect(panel.get_by_text("Regia applicata", exact=False)).to_be_visible()
+            with studio.library() as lib:
+                tape = studio._tape(lib, "shoot", "demo")
+                self.assertEqual(tape.view.audio_clips[0]["start_ms"], 2100)
             for width in (320, 390, 1280):
                 page.set_viewport_size({"width": width, "height": 850})
                 self.assertTrue(panel.evaluate("p=>p.scrollWidth<=p.clientWidth"))
