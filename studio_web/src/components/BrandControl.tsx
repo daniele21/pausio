@@ -1,3 +1,4 @@
+import { SoundPanel } from './SoundPanel';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { applyBrand, fetchLibraryState } from '../api/client';
@@ -147,6 +148,7 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
         </span>
       </summary>
       <div className="brand-kit-body">
+        {profile === "moltisanti_signature" && <SoundPanel workflow={workflow} />}
         <p className="wf-muted" style={{ margin: 0, fontSize: '12.5px' }}>
           Scegli un profilo visivo per le proposte attuali e future di questo montaggio.
           Testi, enfasi e tagli restano invariati. Moltisanti Signature usa Ibrida Avorio C2 con titoli

@@ -380,7 +380,7 @@ def response_for(message: Any, studio: StudioClient) -> dict | None:
             if name in ("pausio_get_visual_context", "pausio_get_montage_frame", "pausio_get_take_frame"):
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_image_result(result)}
-            if name in ("pausio_get_audio_context", "pausio_get_montage_audio", "pausio_get_take_audio"):
+            if name in ("pausio_get_audio_context", "pausio_get_montage_audio", "pausio_get_take_audio", "pausio_audition_brand_sound"):
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_audio_result(result)}
             return {"jsonrpc": "2.0", "id": ident, "result": {

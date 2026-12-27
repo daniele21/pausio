@@ -63,7 +63,7 @@ selects the same dedicated private library root used by the CLI. Existing v10
 workspaces are not changed. SQLite v1 registries migrate in place to v2 by
 adding an `assemblies` table in one transaction.
 
-1. Create/select a recording session and select up to 32 files per import batch.
+1. Create/select a recording session and select the files to import (sequential, no file count limit).
    Browser uploads are streamed directly to the private registry, 1 MiB chunks,
    default **8 GiB per file**; duplicate originals share content-addressed storage.
    File progress is real transferred bytes; a failed take does not undo successful

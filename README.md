@@ -341,3 +341,5 @@ Install the optional ONNX model and runtime with
 Mac environments. Restart Studio and the MCP bridge. The pinned silero-vad-lite
 wheel includes the model, with no inference-time downloads. WebRTC remains
 available without this extra. See docs/UI_MCP_PARITY.md for settings.
+
+[Libreria sonora Moltisanti Signature e configurazione Drive](docs/BRAND_SOUND_LIBRARY.md)

@@ -420,3 +420,7 @@ summary, alternatives=[] and create_outro containing analysis_id,
 alternative_id and outro (template, text, optional topic). At four alternatives
 the operation fails without replacing any. Old template-only proposals keep
 their original masters. No auto-approval or export.
+
+## Moltisanti Signature Audio
+
+[Setup e flusso UI/MCP](BRAND_SOUND_LIBRARY.md) per `pausio_get_sound_library`, `pausio_sync_sound_library`, `pausio_audition_brand_sound` e `pausio_save_sound_profile`.

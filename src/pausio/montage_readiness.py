@@ -140,7 +140,7 @@ def source_status(lib, session, tape):
             composition[row["id"]] = "metadata_mismatch"
             continue
         try:
-            path = lib.root / "composition" / session / asset["filename"]
+            path = composition_assets.location(lib, session, asset)
             present = not path.is_symlink() and path.is_file() and path.stat().st_size == asset["size_bytes"]
         except OSError:
             present = False

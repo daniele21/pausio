@@ -14,6 +14,7 @@ import uuid
 
 from .media_library import LibraryError
 from .media import MediaError
+from . import sound_profile
 from . import hyperframes_job
 from . import composition_assets
 from .mcp_assets import decode_media, AssetToolError
@@ -48,7 +49,10 @@ MONTAGE_EDIT_TYPES = frozenset({
 # Read-only dry runs have their own per-minute limiter, separate from the
 # 12/min stage/apply attempts and the director's 60-batch grant budget.
 VALIDATE_PER_MINUTE = 20
+
+SOUND_OPS = {"pausio_" + op: op for op in sound_profile.OPERATIONS}
 MONTAGE_OPERATIONS = frozenset({
+    *SOUND_OPS,
     "pausio_get_montage", "pausio_stage_montage_edits", "pausio_apply_montage_edits", "pausio_get_montage_job",
     "pausio_validate_montage_edits",
     "pausio_get_take_frame", "pausio_get_take_audio",
@@ -279,6 +283,8 @@ class MontageAccess:
         if op in ("pausio_get_editorial_plan", "pausio_save_editorial_step"):
             from . import editorial
             return editorial.handle(studio, args, access, save=op == "pausio_save_editorial_step")
+        if op in SOUND_OPS:
+            return sound_profile.handle(studio, SOUND_OPS[op], args, access)
         if op == "pausio_get_editorial_workflow":
             from . import editorial_workflow_service as wf_service
             return wf_service.get_state(studio, args, access)

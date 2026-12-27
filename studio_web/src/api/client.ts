@@ -80,7 +80,7 @@ async function apiGet<T>(
   return parseJsonResponse<T>(response);
 }
 
-async function apiPost<T>(path: string, body: unknown): Promise<T> {
+export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {
     method: 'POST',
     headers: POST_HEADERS,

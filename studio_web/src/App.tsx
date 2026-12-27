@@ -1,3 +1,4 @@
+import { SoundPanel } from './components/SoundPanel';
 import type { AudioChoice } from './api/types';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -39,8 +40,9 @@ function readUrlSelection(): { session: string; variant: string } {
   };
 }
 
-function writeUrlSelection(session: string, variant: string): void {
+function writeUrlSelection(session: string, variant: string, area: StudioArea): void {
   const params = new URLSearchParams();
+  if (area !== 'workflow') params.set('view', area);
   if (session) params.set('session', session);
   if (session && variant) params.set('variant', variant);
   const qs = params.toString();
@@ -94,8 +96,8 @@ export function App() {
   };
 
   useEffect(() => {
-    writeUrlSelection(session, variant);
-  }, [session, variant]);
+    writeUrlSelection(session, variant, activeArea);
+  }, [session, variant, activeArea]);
 
   const libraryQuery = useQuery({
     queryKey: ['library-state', session, variant],
@@ -415,10 +417,6 @@ export function App() {
 
   const handleUploadFiles = async (files: File[]) => {
     if (!session || uploading) return;
-    if (files.length > 32) {
-      setNotice({ kind: 'error', text: 'Carica fino a 32 file per volta.' });
-      return;
-    }
     setUploading(true);
     setUploadProgress(0);
     setNotice(null);
@@ -587,7 +585,7 @@ export function App() {
         ) : null}
 
         {activeArea === 'brand' ? (
-          <BrandKitView />
+          <div className="wf-workspace">{workflow ? <SoundPanel key={workflow.session + "/" + workflow.variant} workflow={workflow} /> : session && variant && !workflowQuery.isError ? <p>Caricamento libreria sonora…</p> : <SoundPanel />}<BrandKitView /></div>
         ) : activeArea === 'library' && session ? (
           <LibraryView
             sessions={sessions}

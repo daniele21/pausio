@@ -55,3 +55,30 @@ def audio_wav(path: Path, start_ms: int, duration_ms: int, *, library_input: boo
     if len(result_bytes) > MAX_WAV_BYTES:
         raise ObservationError("Estratto audio troppo grande.")
     return result_bytes
+
+
+def brand_excerpt(data: bytes, start_ms: int) -> bytes:
+    """Resample only a six-second window of verified, fixed-format brand PCM."""
+    with wave.open(io.BytesIO(data)) as source:
+        if (source.getframerate(), source.getnchannels(), source.getsampwidth()) != (48000, 2, 2):
+            raise ObservationError("PCM non supportato.")
+        if type(start_ms) is not int or not 0 <= start_ms * 48 < source.getnframes():
+            raise ObservationError("Posizione di ascolto non valida.")
+        source.setpos(start_ms * 48)
+        samples = source.readframes(MAX_MS * 48)
+    try:
+        result = subprocess.run(
+            [require_binary("ffmpeg"), "-v", "error", "-nostdin", "-f", "s16le", "-ar",
+             "48000", "-ac", "2", "-i", "pipe:0", "-ar", "16000", "-ac", "1",
+             "-f", "s16le", "pipe:1"],
+            input=samples, capture_output=True, timeout=TIMEOUT_S, check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ObservationError("Campione audio non disponibile.") from exc
+    if not 0 < len(result.stdout) <= SAMPLE_RATE * 12:
+        raise ObservationError("Campione fuori limite.")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as target:
+        target.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "NONE"))
+        target.writeframes(result.stdout)
+    return buf.getvalue()
