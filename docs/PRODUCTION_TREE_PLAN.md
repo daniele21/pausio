@@ -375,44 +375,64 @@ Tutti i tempi sono in millisecondi interi, con intervalli semiaperti. I comandi 
 
 ### 5.2 MCP
 
-Da 69 tool a circa 27 (14 nel nucleo, 13 avanzati).
+**Regola: consolidare senza perdere capacità.** Il Director deve poter analizzare tutto ciò che gli serve per le decisioni di direzione artistica. Si tolgono solo tre tipi di tool:
+- quelli che agiscono sull'editor v10 `/`, che viene rimosso;
+- quelli del vecchio processo v1/v2, sostituiti dall'albero;
+- i doppioni esatti.
 
-**Nucleo (nuovi nomi, nessuna collisione con i tool attuali durante la transizione):**
+Ogni capacità dei 69 tool di oggi ha una destinazione nell'[Appendice A](#appendice-a--mappatura-dei-69-tool-mcp-attuali). Un test fallisce se un tool sparisce senza mappatura. Il numero finale (circa 34) è una conseguenza, non un obiettivo.
+
+**Albero e decisioni (nuovi)**
 
 | Tool | Scopo |
 |---|---|
-| `pausio_get_overview` | Take e preparazione, brief, copertura, albero riassunto, **richieste aperte dell'autore**, cosa manca per ogni percorso, coda |
-| `pausio_prepare_takes` | Esistente; assorbe `prepare_take_proxies` e `prepare_take_transcripts` |
-| `pausio_read_transcripts` | Più take per chiamata, parole opzionali, paginato |
+| `pausio_get_overview` | Take e preparazione, brief, copertura, catalogo asset del progetto, albero riassunto, **richieste aperte dell'autore**, cosa manca per ogni percorso, video finali, coda |
 | `pausio_save_brief` | Brief di progetto |
-| `pausio_get_evidence` | Evidenze per costruire una proposta su un nodo genitore. Sono di sola lettura e non diventano mai tagli automatici:<br>• **cut**: pause candidate per profilo VAD, parole protette, risparmio grezzo e protetto da ASR, bordi a rischio, finestre d'ascolto;<br>• **look**: momenti chiave sul tempo d'uscita, spazio libero, sottotitoli;<br>• **sound**: eventi sul tempo d'uscita, livelli del parlato |
-| `pausio_propose` | `stage`, `parent_id`, `proposals[]` (+ `coverage` per story), `answers_request_id?`, `dry_run`. Il server calcola le metriche e rifiuta ciò che viola i vincoli |
-| `pausio_set_proposal_status` | Porta avanti / scarta più nodi con motivo |
-| `pausio_derive_proposal` | Stesse modifiche tipizzate dell'editor UI (taglio, velocità, ripristino, testo sottotitoli, comandi) |
-| `pausio_get_proposal` | Sezioni a richiesta |
-| `pausio_render_proposals` | Estratti o anteprime di più nodi |
+| `pausio_propose` | `stage`, `parent_id`, `proposals[]` (+ `coverage` per story), `answers_request_id?`, `dry_run` con gli stessi errori indicizzati di `validate_montage_edits`. Il server calcola le metriche e rifiuta ciò che viola i vincoli |
+| `pausio_derive_proposal` | Stesse modifiche tipizzate dell'editor UI (taglio, velocità, ripristino, testo sottotitoli, comandi). Accetta più proposte insieme, ad esempio per applicare un brand a tutte le proposte grafiche |
+| `pausio_set_proposal_status` | Porta avanti / scarta / ripristina più nodi, con motivo e verdetto. Sostituisce il registro esperimenti |
+| `pausio_get_proposal` | Sezioni a richiesta: timeline composta, parole sul tempo d'uscita, metriche, evidenze, anteprime disponibili |
+| `pausio_compare_proposals` | Le misure di `compare_montage_drafts` (durata, clip, raccordi, parole tagliate, sottotitoli, problemi, loudness, istanti corrispondenti) tra **due proposte qualsiasi, anche di rami diversi**; `record` salva il confronto sulla proposta |
+| `pausio_render_proposals` | Estratti o anteprime di più nodi, anche non ancora portati avanti |
 | `pausio_get_job` | Unico stato job e coda |
-| `pausio_get_proposal_frame`, `pausio_get_proposal_audio` | Osservazione di un nodo renderizzato |
-| `pausio_check_final_video` | Prontezza e QC (sostituisce readiness + sound quality) |
+| `pausio_get_proposal_frame` | Frame reale o contact sheet di una proposta renderizzata |
+| `pausio_get_proposal_audio` | Audio reale (0,5–6 s) di una proposta renderizzata |
 
-**Avanzati (restano):**
-- `get_capabilities`, `list_sessions`;
-- `get_take_frame`, `get_take_audio`;
+**Analisi e osservazione (restano, estese all'albero)**
+
+| Tool | Scopo |
+|---|---|
+| `pausio_list_sessions`, `pausio_list_takes` | Come oggi |
+| `pausio_get_take_evidence` | Metriche audio e trascrizione con parole; ora **più take per chiamata** |
+| `pausio_prepare_takes` | Un solo tool con tipo, risoluzione proxy, lingua e modello; assorbe `prepare_take_proxies` e `prepare_take_transcripts` |
+| `pausio_get_take_frame`, `pausio_get_take_audio` | Frame e audio del girato al tempo sorgente |
+| `pausio_prepare_samples`, `pausio_list_shared_samples`, `pausio_read_shared_sample` | Campionamento **in batch** (più finestre per volta, frame e audio) sotto il grant di progetto, senza consenso separato |
+| `pausio_get_evidence` | Evidenze per costruire una proposta su un nodo genitore. Sono di sola lettura e non diventano mai modifiche automatiche:<br>• **cut**: pause candidate per profilo VAD, parole protette, risparmio grezzo e protetto da ASR, bordi a rischio, finestre d'ascolto (oggi ramo clip di `analyze_montage_pauses`);<br>• **look**: momenti chiave, spazio libero, punti di movimento (oggi `suggest_montage_visual_fx`/`suggest_visual_fx`), numeri, nomi di file e passaggi pratici letti nei sottotitoli (oggi `suggest_editorial`);<br>• **sound**: eventi e livelli del parlato sul tempo d'uscita |
+| `pausio_analyze_montage_pauses` | Benchmark VAD a sette impostazioni sui take interi |
+| `pausio_analyze_montage_face` | Inquadratura stabile su una proposta |
+| `pausio_get_readiness` | Oggi `get_montage_readiness`, ma su **qualsiasi proposta renderizzata** o video finale: leggibilità e raggruppamento sottotitoli, loudness, frame neri o congelati, sovrapposizioni, integrità del parlato |
+| `pausio_check_sound_quality` | Su qualsiasi proposta suono |
+| `pausio_get_brand_kit` | **Nuovo**: profili brand, compresi quelli personalizzati, oggi invisibili via MCP |
+
+**Risorse creative (restano):**
 - `get_scene_templates`, `generate_hyperframes_asset`;
 - `import_montage_asset`;
 - `get_sound_library`, `sync_sound_library`, `audition_brand_sound`;
-- `plan_sound_direction`: aiuto al piazzamento su un nodo look; il Director lo usa per costruire la sua proposta;
-- `analyze_montage_pauses` (benchmark VAD sui take interi), `analyze_montage_face`.
+- `plan_sound_direction`, riferito a un nodo look: aiuto al piazzamento che il Director usa per costruire la sua proposta.
 
-**Rimossi (traccia I):**
-- I 23 tool v10.
-- Il notebook v1 (`get_editorial_plan`, `save_editorial_step`, `generate_editorial_trials`).
-- Il workflow v2: `*_editorial_*`, `branch`, `restore`, `apply_editorial_brand`.
-- Varianti: `list/create/duplicate_variant`.
-- Montaggio: `stage/apply/validate_montage_edits`, `compare_montage_drafts`, `record_montage_experiment`.
-- Il pacchetto campioni: `prepare_samples`, `list/read_shared_sample`.
-- I duplicati di preparazione.
-- I suggeritori automatici v10/v11 (`suggest_editorial`, `suggest_visual_fx`, `suggest_montage_visual_fx`): le proposte sono del Director.
+**Meta:** `get_capabilities`.
+
+I nomi definitivi si fissano in F0.3. Si tengono i nomi attuali dove la semantica non cambia.
+
+**Capacità che oggi mancano al Director e che il piano aggiunge:**
+- confronto misurato tra rami diversi;
+- anteprima e osservazione di una proposta non applicata (oggi solo in Studio);
+- lettura delle richieste dell'autore;
+- brand kit personalizzati;
+- trascrizioni di più take in una chiamata;
+- parole sul tempo d'uscita di una proposta.
+
+**Transizione.** I tool attuali restano attivi fino a M6, perché il v2 funziona fino allo switch. Prima di rimuoverli, ChatGPT reale fa una sessione completa di direzione artistica usando **solo** il nuovo catalogo: storie da più take, tagli, grafica, suono, confronti e QC. Ogni lacuna trovata blocca la rimozione.
 
 **Permessi.**
 - Un grant AI Director **di progetto**: tutte le proposte e tutti i video finali della sessione.
@@ -431,7 +451,7 @@ Nessuna rimozione prima che ogni riga abbia una destinazione implementata e test
 | Svuota proxy, dati locali | Menu progetto › Dati locali | L3 |
 | Taglio, trim, split, velocità, estratto | Tagli › Modifica (`TextCutEditor`) | L3 |
 | Benchmark VAD, analisi pause | Evidenze per il Director (`pausio_get_evidence`); per l'autore in Tagli › «Dettagli tecnici» | L3 |
-| Suggerimenti automatici (Regia assistita, Visual FX auto) | **Rimossi**: le proposte grafiche le crea il Director | — |
+| Suggerimenti automatici (Regia assistita, Visual FX auto) | **Tolti dalla UI dell'autore**; per il Director restano come evidenze grafiche in `pausio_get_evidence` (look) | — |
 | Sottotitoli: genera, correggi, raggruppa, enfasi | Li crea il Director dentro la proposta grafica; l'autore li corregge in Grafica › Modifica › Sottotitoli | L3 |
 | Profili stile e brand | Direzione in Grafica (L1); Risorse › Brand kit | L1/L3 |
 | Scene, ricette, template, HyperFrames | Grafica › Modifica › Elementi | L3 |
@@ -439,12 +459,12 @@ Nessuna rimozione prima che ogni riga abbia una destinazione implementata e test
 | Visual FX/zoom, reframe | Grafica › Modifica › Inquadratura | L3 |
 | Master audio, gain clip, voice-over, mixer | Suono › Modifica › Mix | L3 |
 | Import audio | Suono › Modifica › Importa | L3 |
-| Prontezza, contact sheet, QC segnale/visivo | Esporta › Controllo qualità | L2 |
+| Prontezza, contact sheet, QC segnale/visivo | Esporta › Controllo qualità (autore); `pausio_get_readiness` e contact sheet su qualsiasi proposta (Director) | L2 |
 | Confronto bozze ed esperimenti | Confronto A/B tra proposte | L2 |
 | Import/export progetto portabile | Menu progetto | L3 |
 | Duplica variante | Deriva proposta / percorso | L2 |
 | Editor comandi, dry-run, descrittori | **Rimosso dalla UI** (dry-run resta via `pausio_propose`) | — |
-| Evidence pack, condivisione campioni | **Rimosso** (sostituito da osservazione frame/audio) | — |
+| Evidence pack, condivisione campioni | **Tolto dalla UI**; per il Director resta come campionamento in batch (`prepare_samples` / `read_shared_sample`) sotto il grant di progetto | — |
 | Proposte agente in modalità proposta; grant ristretti | **Rimosso** (le proposte agente sono nodi; un solo grant) | — |
 | Notebook editoriale v1, trial di ritmo natural/balanced/tight | **Rimosso** (sostituito da Storie e Tagli proposti dal Director); il codice VAD e di protezione parole confluisce in `pausio_get_evidence` | — |
 | Editor v10 `/` e sessioni v10 | **Rimosso**; convertitore one-shot `pausio migrate-legacy` verso un progetto v11 | — |
@@ -477,7 +497,7 @@ Nessuna rimozione prima che ogni riga abbia una destinazione implementata e test
 | **A · Dominio e store** | Nodi, stati, derivazioni, eventi/annulla, copertura, obsolescenza; **richieste al Director** (apertura, risposta, chiusura); validator per stadio estratti dal v2; migrazione v2→v3 | `production_tree.py`, `proposal_payloads.py`, `production_tree_store.py`, `production_requests.py`, `production_migrate.py` | M0 | Unit test su catena degli stadi, immutabilità, concorrenza per nodo, assenza di invalidazione tra rami, brief/take obsoleti, ciclo di vita delle richieste, nessun nodo creato senza `propose`/`derive`, migrazione idempotente su un DB v2 reale anonimo |
 | **B · Servizio, composizione e coda** | `compose(path)`, cache per digest, video finali + `assembly` interno con percorso d'origine, coda render, conferma singola e multipla, export in coda; route `/api/v3` | `production_tree_service.py`, `render_queue.py`, `production_finals.py`, registrazione route | A (interfacce); M0 | Test HTTP: composizione identica al reducer, deduplica, annulla coda, conferma legata al digest, export multiplo, nessuna mutazione di tape non richiesta |
 | **C · Evidenze e validazione** | Evidenze di sola lettura per nodo genitore:<br>• **cut**: VAD Silero/WebRTC, parole protette, bordi a rischio, finestre d'ascolto. Si riusa il codice di `pause_evidence`, `speech_trials`, `speech_integrity` ed `editorial_trials`, togliendo la generazione di proposte;<br>• **look**: momenti chiave e spazio libero;<br>• **sound**: eventi e livelli del parlato; `plan_sound_direction` riferito a un nodo.<br>Metriche e validazione lato server per ogni stadio: `cut_review` esteso, nessun taglio dentro parole verificate, QC sottofondo | `production_evidence.py`, `proposal_metrics.py` (+ refactor locale dei moduli sorgente) | M0 (solo schema) | Funzioni pure o di sola lettura; nessuna funzione crea proposte; test con media sintetici; FFmpeg E2E; limiti di dimensione delle risposte |
-| **D · MCP, permessi e playbook del Director** | Catalogo v3, dispatch, grant di progetto, conferma che non revoca, sola lettura sui confermati, **ultima attività del Director** esposta alla UI; testo pronto per la chat per richieste e prossimi passi; riscrittura della skill `pausio-ai-director` e delle skill di fase come **playbook** del direttore artistico (leggere evidenze → proporre → renderizzare e osservare → rispondere alle richieste); docs `TOOL_CATALOG`, `CHATGPT_EDITOR_TRIAL`, `UI_MCP_PARITY` | `mcp_tool_catalog.py` (sezione v3), `local_mcp.py`, `session_access.py`, `montage_access.py` (grant), docs, `.agents/skills/*` | M0; B per l'integrazione | Test avversari del trust boundary (scope, stale, ID esterni, approve/export negati, revoca, quote); parità HTTP↔MCP sullo stesso albero; **smoke con ChatGPT reale** che percorre Storie→Esporta rispondendo a una richiesta dell'autore |
+| **D · MCP, permessi e playbook del Director** | Catalogo v3 secondo §5.2 e Appendice A, con **test di non regressione delle capacità** (nessun tool rimosso senza mappatura), dispatch, grant di progetto, conferma che non revoca, sola lettura sui confermati, **ultima attività del Director** esposta alla UI; testo pronto per la chat per richieste e prossimi passi; riscrittura della skill `pausio-ai-director` e delle skill di fase come **playbook** del direttore artistico (leggere evidenze → proporre → renderizzare e osservare → rispondere alle richieste); docs `TOOL_CATALOG`, `CHATGPT_EDITOR_TRIAL`, `UI_MCP_PARITY` | `mcp_tool_catalog.py` (sezione v3), `local_mcp.py`, `session_access.py`, `montage_access.py` (grant), docs, `.agents/skills/*` | M0; B per l'integrazione | Test avversari del trust boundary (scope, stale, ID esterni, approve/export negati, revoca, quote); parità HTTP↔MCP sullo stesso albero; **smoke con ChatGPT reale** che percorre Storie→Esporta rispondendo a una richiesta dell'autore; prima di I3/I4, sessione completa di direzione artistica con il solo catalogo nuovo |
 | **E · Fondamenta frontend** | Design system, AppShell, Home Progetti, Stepper, DirectorPill (attività e richieste), QueueIndicator, Player9x16, **flusso «Chiedi al Director»** (dialog, copia per la chat, stato richiesta), client v3 con aggiornamenti live, adapter mock, Vitest | `studio_web/src/design/**`, `app/**`, `api/**`, `media/**`, `features/director/**` | M0 | **Prototipo navigabile sui mock (M1)**, compreso l'arrivo simulato di proposte; viewport e tastiera verificati; nessuna dipendenza runtime nuova senza licenza approvata |
 | **F · Schermate degli step** | F1 Girato + brief · F2 Storie · F3 Tagli · F4 Grafica · F5 Suono · F6 Esporta · F7 Mappa, menu progetto, Risorse | `features/<step>/**` (una cartella per sotto-traccia) | E (primitive + StageBoard) | Ogni step con tutti gli stati di §3.4, «tocca a te / tocca al Director» sempre chiaro, L1/L2 completi, test di componente; collegato prima ai mock, poi a B |
 | **G · Editor (L3)** | G1 `TextCutEditor` (Storia e Tagli; unisce `CutReview` + `QuickCutDrawer`), G2 `LookEditor` (sottotitoli, elementi, inserti, inquadratura, chiusura), G3 `SoundEditor` (eventi, sottofondo, mix) | `editors/<nome>/**` | E (Player, Waveform, Timeline); B `/derive` (mockabile) | Ogni modifica produce una proposta derivata via `/derive`; parità con `pausio_derive_proposal`; tastiera completa |
@@ -559,3 +579,82 @@ F0 ─► M0 ───┼─► D (grant, catalogo) ──► D (tool, integrazi
 5. **Ondata 3:** C2 evidenze grafica e suono · D3 playbook del Director · F4 Grafica · F5 Suono · G1/G2/G3 · F7 Mappa → **M3**.
 6. **B3 video finali e conferme · F6 Esporta · H2 percorso completo** → **M4**.
 7. **Chiusura editor, checklist verde (M5)** → I3 · I4 · I5 → **M6**, poi merge su `main` dopo il gate Mac.
+
+## Appendice A — Mappatura dei 69 tool MCP attuali
+
+Legenda:
+- **Resta**: invariato o esteso.
+- **→ X**: la capacità passa al tool X.
+- **Non riportato**: la capacità non c'è più, per scelta.
+
+Nessuna capacità di analisi viene persa.
+
+**Sessione e take (7)**
+
+| Tool attuale | Destino |
+|---|---|
+| `list_sessions` | Resta |
+| `list_takes` | Resta (assorbe `get_batch_status`) |
+| `get_take_evidence` | Resta, più take per chiamata (assorbe `get_transcript`) |
+| `prepare_takes` | Resta, con risoluzione, lingua e modello |
+| `prepare_take_proxies` | → `prepare_takes` |
+| `prepare_take_transcripts` | → `prepare_takes` |
+| `prepare_samples` | Resta (batch, grant di progetto) |
+
+**Montaggio v11 (39)**
+
+| Tool attuale | Destino |
+|---|---|
+| `check_sound_quality` | Resta, su qualsiasi proposta suono |
+| `plan_sound_direction` | Resta, su un nodo look |
+| `get_sound_library` · `sync_sound_library` · `audition_brand_sound` | Restano |
+| `save_sound_profile` | → impostazioni nel payload della proposta suono; default di progetto nel brand kit |
+| `get_montage` | → `get_proposal` (timeline composta) e `get_overview` (catalogo asset) |
+| `stage_montage_edits` | → `propose` (ogni proposta è già in revisione dell'autore) |
+| `apply_montage_edits` | → `derive_proposal` con comandi tipizzati |
+| `validate_montage_edits` | → `dry_run` di `propose` / `derive_proposal`, stessi errori indicizzati |
+| `get_take_frame` · `get_take_audio` | Restano |
+| `import_montage_asset` · `generate_hyperframes_asset` | Restano |
+| `suggest_montage_visual_fx` | → `get_evidence` (look) |
+| `analyze_montage_pauses` | Resta per il benchmark sui take; ramo clip → `get_evidence` (cut) |
+| `analyze_montage_face` | Resta, su una proposta |
+| `prepare_montage_preview` | → `render_proposals` |
+| `get_montage_frame` · `get_montage_audio` | → `get_proposal_frame` (contact sheet incluso) · `get_proposal_audio` |
+| `get_montage_job` | → `get_job` |
+| `get_montage_readiness` | → `get_readiness`, su qualsiasi proposta o video finale |
+| `compare_montage_drafts` | → `compare_proposals`, anche tra rami diversi |
+| `record_montage_experiment` | → verdetto con misure in `set_proposal_status` / `compare_proposals` con `record` |
+| `generate_editorial_trials` | → il Director propone i ritmi come proposte di taglio, li renderizza e li confronta |
+| `get_editorial_plan` · `get_editorial_workflow` | → `get_overview` |
+| `save_editorial_step` | → brief + motivazioni e verdetti sulle proposte |
+| `save_editorial_brief` | → `save_brief` |
+| `save_editorial_analysis` | → `propose` |
+| `get_editorial_alternative` | → `get_proposal` |
+| `select_editorial_alternative` | → `set_proposal_status` |
+| `apply_editorial_selection` | Non serve più: il percorso si compone da solo |
+| `branch_editorial_choices` | Non serve più: ogni percorso portato avanti è già un ramo |
+| `restore_editorial_analysis` | → `set_proposal_status` (ripristina) |
+| `apply_editorial_brand` | → `derive_proposal` su più proposte con un brand |
+| `list_variants` | → `get_overview` (video finali) |
+| `create_variant` | → `propose` di una nuova storia |
+| `duplicate_variant` | → `derive_proposal` |
+
+**Editor v10 `/` (23), che viene rimosso**
+
+| Tool attuale | Destino |
+|---|---|
+| `get_capabilities` · `get_scene_templates` | Restano |
+| `list_shared_samples` · `read_shared_sample` | Restano (batch) |
+| `get_project` | → `get_proposal` |
+| `get_transcript` | → `get_take_evidence` |
+| `list_assets` | → `get_overview` (catalogo asset) |
+| `import_image` · `import_audio` | → `import_montage_asset` + comando nella proposta grafica o suono |
+| `place_existing_image` · `place_existing_audio` | → comando `image.overlay.add` / `audio.add` nella proposta |
+| `get_visual_context` · `get_audio_context` | → `get_take_frame` / `get_proposal_frame` · `get_take_audio` / `get_proposal_audio` |
+| `get_batch_status` · `get_job_status` | → `list_takes` · `get_job` |
+| `suggest_visual_fx` · `suggest_editorial` | → `get_evidence` (look) |
+| `apply_command` | → `derive_proposal` |
+| `start_pause_analysis` | → `get_evidence` (cut) / `analyze_montage_pauses` |
+| `start_transcription` | → `prepare_takes` |
+| `render_preview` · `preview_range` | → `render_proposals` |
+| `render_approved_video` | **Non riportato**: oggi l'agente può avviare il render finale dopo la conferma umana (solo v10). Nel v3 l'export è solo umano. *Da decidere:* permettere al Director di avviare l'export di video **già confermati** dall'autore. |
