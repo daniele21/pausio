@@ -94,6 +94,7 @@ _VIDEO_ALT_KEYS = _COMMON_ALT_KEYS | frozenset(
 _MAX_ARCHIVE_ITEMS = 20
 _MAX_SETTINGS_BYTES = 4096
 _MAX_COMMAND_PAYLOAD_BYTES = 8192
+_MAX_WORD_TIMED_CAPTION_BYTES = 16384
 _MIN_CLIP_MS = 100
 
 
@@ -279,7 +280,8 @@ def _validate_commands(value: Any, *, phase: str) -> list[dict[str, Any]]:
         payload = _bounded_dict(
             cmd["payload"],
             max_keys=64,
-            max_bytes=_MAX_COMMAND_PAYLOAD_BYTES,
+            max_bytes=(_MAX_WORD_TIMED_CAPTION_BYTES if phase == "video" and cmd_type == "caption.sources.set"
+                       else _MAX_COMMAND_PAYLOAD_BYTES),
             field=f"commands[{idx}].payload",
         )
         if payload is None:

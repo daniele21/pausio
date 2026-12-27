@@ -290,6 +290,17 @@ def detect_silences(
     return parse_silences(result.stderr, duration_ms)
 
 
+def _ivory_layers_compatible(cues, videos):
+    """Allow a full-screen cold open strictly before the first caption."""
+    if not videos:
+        return True
+    if len(videos) != 1 or not cues:
+        return False
+    _, clip = videos[0]
+    return (clip["full_frame"] and clip["start_ms"] == 0
+            and clip["duration_ms"] <= min(c["start_ms"] for c in cues))
+
+
 def render(
     source: Path, output: Path, segments: tuple[Interval, ...], *,
     has_audio: bool, overwrite: bool = False, dry_run: bool = False,
@@ -460,7 +471,8 @@ def render(
         if config.get("behavior", config["preset"]) == "compact_vivo":
             c2 = config
     ivory = bool(c2 and ivory_brand and
-                 not (scene_templates or graphic_overlays or image_overlays or video_overlays))
+                 not (scene_templates or graphic_overlays or image_overlays) and
+                 _ivory_layers_compatible(captions, videos))
     # Process transforms BEFORE concat and captions; this maintains stable
     # subtitle/safe-zone coordinates and source-time mapping.
     try:
