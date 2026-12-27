@@ -61,7 +61,13 @@ export function App() {
   const [viewingPhase, setViewingPhase] = useState<PhaseKey>('content');
   const [activeArea, setActiveArea] = useState<StudioArea>(() => {
     const view = new URLSearchParams(window.location.search).get('view');
-    return view === 'library' ? 'library' : view === 'brand' ? 'brand' : 'workflow';
+    return view === 'library'
+      ? 'library'
+      : view === 'brand'
+        ? 'brand'
+        : view === 'sound'
+          ? 'sound'
+          : 'workflow';
   });
   const [syncedVariantKey, setSyncedVariantKey] = useState('');
   const [briefOpen, setBriefOpen] = useState(false);
@@ -585,7 +591,24 @@ export function App() {
         ) : null}
 
         {activeArea === 'brand' ? (
-          <div className="wf-workspace">{workflow ? <SoundPanel key={workflow.session + "/" + workflow.variant} workflow={workflow} /> : session && variant && !workflowQuery.isError ? <p>Caricamento libreria sonora…</p> : <SoundPanel />}<BrandKitView /></div>
+          <div className="wf-workspace"><BrandKitView /></div>
+        ) : activeArea === 'sound' ? (
+          <div className="wf-workspace">
+            {workflow ? (
+              <SoundPanel
+                key={workflow.session + '/' + workflow.variant}
+                workflow={workflow}
+                mode="page"
+              />
+            ) : session && variant && !workflowQuery.isError ? (
+              <div className="wf-empty">
+                <span className="wf-spinner" aria-hidden="true" />
+                <p>Caricamento identità sonora…</p>
+              </div>
+            ) : (
+              <SoundPanel mode="page" />
+            )}
+          </div>
         ) : activeArea === 'library' && session ? (
           <LibraryView
             sessions={sessions}

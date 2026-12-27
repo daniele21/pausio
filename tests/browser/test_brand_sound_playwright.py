@@ -44,8 +44,7 @@ class SoundStudioTest(unittest.TestCase):
                 headless=True, executable_path=os.getenv("PAUSIO_CHROMIUM_EXECUTABLE")
             )
             page = browser.new_page()
-            page.goto(f"http://127.0.0.1:{server.server_port}/workflow/?view=brand")
-            page.locator(".sound-panel > summary").click()
+            page.goto(f"http://127.0.0.1:{server.server_port}/workflow/?view=sound")
             expect(page.locator(".sound-panel")).to_contain_text("/75 locali")
             studio.mutate("create", {"session": "shoot", "title": "Test"})
             studio.mutate("variant", scope)
@@ -80,10 +79,9 @@ class SoundStudioTest(unittest.TestCase):
                 },
             )
             page.goto(
-                f"http://127.0.0.1:{server.server_port}/workflow/?session=shoot&variant=demo&view=brand"
+                f"http://127.0.0.1:{server.server_port}/workflow/?session=shoot&variant=demo&view=sound"
             )
             panel = page.locator(".sound-panel")
-            panel.locator("> summary").click()
             panel.get_by_role("button", name="Sincronizza da Drive").click()
             expect(panel.get_by_text("Libreria · 1/75 locali")).to_be_visible(timeout=10000)
             panel.get_by_role("button", name="UI Minimal").click()
@@ -114,7 +112,6 @@ class SoundStudioTest(unittest.TestCase):
             panel.get_by_role("button", name="Salva preferenze audio").click()
             expect(panel.get_by_text("Preferenze salvate.")).to_be_visible()
             page.reload()
-            panel.locator("> summary").click()
             panel.get_by_role("tab", name="Regia e preferenze").click()
             expect(panel.get_by_label("Profilo", exact=True)).to_have_value("documentary")
             panel.get_by_role("tab", name="Controllo qualità").click()
