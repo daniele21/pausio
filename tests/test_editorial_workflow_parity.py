@@ -190,6 +190,7 @@ class EditorialWorkflowParityTests(unittest.TestCase):
             with self.service.library() as lib:
                 sl.sync(lib)
             settings = call_tool("pausio_get_sound_library",scope,self.client)["settings"]
+            settings["smart_mix"].update(mode="on",music_duck_db=11)
             settings["director"].update(automatic=True,markers=[{"slot":"U07","at_ms":500}])
             for key,slot in settings["slots"].items():
                 if key != "U07":
@@ -205,6 +206,7 @@ class EditorialWorkflowParityTests(unittest.TestCase):
                     self.service,lib,"shoot","draft-a",tape,state,"video",
                     videos["alt1"]["analysis_id"],"clean")
                 self.assertEqual(len(candidate.view.audio_clips),1)
+                self.assertEqual(candidate.view.audio_mix["smart_mix"]["music_duck_db"],11)
                 self.assertEqual(candidate.view.audio_clips[0]["start_ms"],500)
                 self.assertEqual(tape.revision,0)
                 self.assertTrue(token)
@@ -216,7 +218,8 @@ class EditorialWorkflowParityTests(unittest.TestCase):
                                    dict(base,revision=1,version=1))
             self.assertEqual(status,200)
             self.assertEqual(plan,json.loads(raw))
-            self.assertEqual(plan["commands"][0]["type"],"audio.add")
+            self.assertEqual([x["type"] for x in plan["commands"]],["audio.mixer.configure","audio.add"])
+            self.assertEqual(plan["smart_mix"]["music_duck_db"],11)
             for bad in ({"scope":"0"*32},{"version":0},{"revision":0}):
                 with self.assertRaises(MCPToolError):
                     call_tool("pausio_plan_sound_direction",dict(args,**bad),self.client)

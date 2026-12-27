@@ -1,3 +1,4 @@
+import { SmartMix, type Mix } from './SmartMix';
 import { SoundDirection, type Director } from './SoundDirection';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import './sound.css';
 
 type Slot = { sound: string; gain_db: number; offset_ms: number };
 type Settings = {
+  smart_mix: Mix;
   director: Director;
   profile: string;
   intensity: string;
@@ -361,6 +363,7 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
                     Prova {assigned.name}
                   </button>
                 )}
+                <SmartMix value={settings.smart_mix} change={(smart_mix) => change({ smart_mix })} />
                 <SoundDirection
                   key={data.version}
                   session={w.session}

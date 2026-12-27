@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from typing import Any
-from . import sound_profile as _sounds
+from . import sound_profile as _sounds, smart_mix as _smart
 from .local_asr import ASR_MODELS, LANGUAGES
 from .caption_grouping import LIMIT_RANGES as _LIMIT_RANGES
 
@@ -116,6 +116,7 @@ _SOUND_SETTINGS = _object(
         offset_ms={"type":"integer","minimum":-5000,"maximum":5000})
         for k in _sounds.FIELDS}))
 
+_SOUND_SETTINGS["properties"]["smart_mix"] = _smart.schema(profile=True)
 _SOUND_SETTINGS["properties"]["director"] = _object(
     automatic={"type":"boolean"}, visuals={"type":"boolean"},
     hook_ms={**_TIME,"maximum":3600000}, spacing_ms={**_TIME,"maximum":10000},
@@ -131,7 +132,7 @@ MONTAGE_TOOLS = [
           _object(**_SOUND_SCOPE)),
     _tool("pausio_sync_sound_library", "Full Director. Start local Drive mirror sync. Poll get_sound_library until sync.status is done or failed. No paths accepted.",
           _object(**_SOUND_EDIT),read_only=False),
-    _tool("pausio_save_sound_profile", "Full Director. Replace this variant's Moltisanti Signature sound preferences using version and settings from get_sound_library. No timeline edits.",
+    _tool("pausio_save_sound_profile", "Full Director. Set smart_mix.mode to inherit/on/off. Music and effect duck depths are dB, times in ms. Replace this variant's Moltisanti Signature sound preferences using version and settings from get_sound_library. No timeline edits.",
           _object(**_SOUND_EDIT,version=_TIME,settings=_SOUND_SETTINGS),read_only=False),
     _tool("pausio_audition_brand_sound", "Full Director with audio consent. Read up to six seconds from a verified brand WAV.",
           _object(**_SOUND_SCOPE,sound_id=_SOUND_ID,start_ms=_TIME)),
@@ -586,6 +587,7 @@ def tools_fingerprint() -> str:
 # Flags describe what this build implements and which Studio grant each needs.
 # They never claim that the current session holds that grant.
 FEATURE_FLAGS = {
+    "smart_mix": {"available": True, "requires": ["studio_grant.edit", "composition_asset_consent"]},
     "multi_take_stage": {"available": True, "requires": ["studio_grant.edit"]},
     "multi_take_apply": {"available": True, "requires": ["studio_grant.edit", "ai_director_grant"]},
     "full_director": {"available": True, "requires": ["human_in_studio"]},
@@ -638,7 +640,7 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
                        "permission": "Studio proposal grant (15 min) or explicit AI Director grant (default 60 min; optional until revoke/final approval/Studio shutdown; selected modalities and unchanged quotas)",
                        "writes": "Stage for human review or apply reversible atomic batches under AI Director. Final approval/export stays human-only. Optional asset import is consented at grant.",
                        "director": "One complete process-lifetime scoped grant includes asset import, source/preview observation and direct draft editing/rendering; hourly/minute resource limits; no final approval or export",
-                       "composition": "Image PIP, silent video B-roll, source graphics, music/riser/SFX/voiceover buses, voice polish profiles (clean/broadcast), per-placement gains/mutes/source offsets/fades",
+                       "composition": "Image PIP, silent video B-roll, source graphics, music/riser/SFX/voiceover buses, smart_mix (speech ducking, accent priority, brand leveling, limiter), voice polish profiles (clean/broadcast), per-placement gains/mutes/source offsets/fades",
                        "face_reframe": "Optional local stable-face crop proposal; skips ambiguity, no dynamic tracking",
                        "not_supported": ["dynamic face tracking", "semantic auto-editing", "remote asset retrieval", "MCP source video import"],
                        "command_discovery": discovery_summary()},

@@ -21,6 +21,7 @@ from .captions import (CAPTION_BEHAVIORS, CAPTION_CONFIG_RANGES, CAPTION_FONTS, 
                        EMPHASIS_READABLE_MAX, MAX_CAPTION_LENGTH, MAX_CAPTION_WORDS, MAX_CAPTIONS,
                        MAX_EMPHASIS_PER_CUE, MIN_CAPTION_PART_MS)
 from . import style_profiles
+from .smart_mix import schema as _smart_schema
 from .graphic_overlays import ANIMATIONS, KINDS, MAX_GRAPHICS
 from .image_overlays import MAX_IMAGE_OVERLAYS
 from .montage_access import MAX_BATCH_BYTES, MAX_BATCH_EDITS, MONTAGE_EDIT_TYPES
@@ -240,7 +241,7 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
          "target_lufs": -14, "true_peak_tenths": -10}),
     "audio.mixer.configure": _d("none", _obj(
         {"voice_gain_db": _int(-36, 12, "dB"), "voice_muted": _BOOL, "fx_gain_db": _int(-36, 12, "dB"), "fx_muted": _BOOL},
-        {"buses": _obj({bus: _obj({"gain_db": _int(-36, 12, "dB"), "muted": _BOOL}) for bus in ("music", "riser", "sfx")},
+        {"smart_mix": _smart_schema(), "buses": _obj({bus: _obj({"gain_db": _int(-36, 12, "dB"), "muted": _BOOL}) for bus in ("music", "riser", "sfx")},
                        {"voiceover": _obj({"gain_db": _int(-36, 12, "dB"), "muted": _BOOL})})}),
         {"voice_gain_db": 0, "voice_muted": False, "fx_gain_db": -6, "fx_muted": False},
         consent=("all_audio_assets",)),

@@ -59,3 +59,52 @@ Il limite configurabile di 1–12 posizionamenti riguarda il piano, musica inclu
 2. Nel workflow v2 inserisci le istruzioni visive nella proposta Video. Pausio calcola i suoni dopo le istruzioni visive sul candidato. Non duplicarli nel payload Video. Rigenera la preview dopo le modifiche.
 3. Per una bozza già montata chiama `pausio_plan_sound_direction` con scope, variant, revision e version aggiornati. È una lettura. Controlla cues, skipped, missing e blocked. Verifica e applica i commands tramite gli strumenti di montaggio esistenti solo sulla stessa revisione. Salta i batch vuoti. Ricalcola dopo cambi di profilo o revisione.
 4. Verifica la voce e i raccordi su una preview renderizzata. La conferma finale resta umana.
+
+## M4 · Mix intelligente
+
+Apri **Brand Kit → Mix intelligente**, scegli la modalità e salva. Su una bozza usa **Calcola sulla bozza → Applica alla bozza**. Per le proposte Video abilita anche la regia automatica. Nel mixer voce / asset del montaggio puoi impostare gli stessi parametri direttamente sulla timeline.
+
+Con MCP leggi `pausio_get_sound_library`, conserva le altre proprietà e aggiorna `settings.smart_mix` con `pausio_save_sound_profile`. Invia la revisione e la versione correnti. Il profilo iniziale usa `inherit` per mantenere il mixer esistente. `on` lo configura al calcolo del piano, `off` rimuove soltanto la componente intelligente. Esempio di profilo attivo
+
+```json
+{
+  "mode": "on",
+  "music_duck_db": 9,
+  "effect_duck_db": 3,
+  "accent_duck_db": 4,
+  "threshold_db": -34,
+  "attack_ms": 15,
+  "release_ms": 350,
+  "level_match_db": 4,
+  "ceiling_db": -2
+}
+```
+
+Per le bozze già montate verifica il risultato di `pausio_plan_sound_direction` e applica il batch sulla stessa revisione. Il comando v11 `audio.mixer.configure` contiene il mixer completo con gain, mute e bus. Quando attivo include anche l'oggetto `smart_mix` senza il campo mode. Omettere smart_mix nel comando completo disabilita l'intervento. Anteprima ed export usano lo stesso grafo. Ricalcola l'anteprima per valutare il risultato.
+
+| Parametro | Intervallo | Funzione |
+| --- | --- | --- |
+| music_duck_db | 0–24 dB | Riduzione massima della musica durante il parlato |
+| effect_duck_db | 0–18 dB | Riduzione massima di riser ed effetti durante il parlato |
+| accent_duck_db | 0–12 dB | Riduzione massima della musica sotto gli accenti |
+| threshold_db | −55…−12 dB | Soglia RMS dei segnali di controllo |
+| attack_ms / release_ms | 1–200 / 50–2000 ms | Velocità di ingresso e ritorno |
+| level_match_db | 0–8 dB | Massima correzione per gli effetti del catalogo |
+| ceiling_db | −9…−1 dBFS | Limite dei picchi campionati dopo il mastering |
+
+Il segnale di controllo usa audio camera e voiceover dopo gain e mute. Il rilevatore misura il livello sonoro, quindi anche rumore forte può attivarlo. La riduzione effettiva dipende dalla soglia. Le riduzioni della musica per voce e accenti possono sommarsi. Ascolta il mix completo per valutare attacco e rilascio, specialmente se un estratto inizia a metà parola.
+
+Per i WAV del brand verificati con SHA-256, il campo max_momentary_lufs riporta il massimo momentaneo misurato con FFmpeg ebur128, finestre di 400 ms e 400 ms di silenzio in coda per gli eventi brevi. Solo i bus sfx e riser con effetti noti ricevono una correzione verso −20 LUFS momentanei entro il limite scelto, prima del guadagno creativo. Il limiter protegge il PCM del mix. Controlla separatamente i picchi reali del file AAC e l'eventuale card finale.
+
+### Aggiornare Studio e TunnelPulse sul Mac
+
+Chiudi Studio dopo aver terminato i job e disconnetti il profilo pausio in TunnelPulse. Nel checkout della versione desiderata esegui
+
+```bash
+source .venv/bin/activate
+python -m pip install -e .
+python scripts/check_audio_mcp.py
+pausio studio
+```
+
+Conserva la variabile Drive descritta in M1. Riconnetti il profilo pausio con lo stesso eseguibile della virtualenv e argomento mcp. Il controllo locale usa stdio e verifica tool e schema M4. Sul tunnel richiama pausio_get_capabilities e confronta tools_fingerprint con il valore locale. M3 e M4 hanno entrambi 67 tool. M4 espone anche feature_flags.smart_mix.available. Se necessario aggiorna il catalogo degli strumenti nel client.

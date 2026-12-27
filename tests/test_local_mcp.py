@@ -388,6 +388,8 @@ class DirectorProductionContract(unittest.TestCase):
             self.assertFalse(next(t for t in TOOLS if t["name"] == "pausio_"+name)["annotations"]["readOnlyHint"])
         self.assertEqual(len(schemas["pausio_audition_brand_sound"]["properties"]["sound_id"]["enum"]), 75)
         self.assertIn("version", schemas["pausio_plan_sound_direction"]["required"])
+        mix = schemas["pausio_save_sound_profile"]["properties"]["settings"]["properties"]["smart_mix"]
+        self.assertEqual(mix["properties"]["mode"]["enum"], ["inherit","on","off"])
         self.assertEqual(len(TOOLS), 67)
         review = schemas["pausio_save_editorial_analysis"]["properties"]
         self.assertEqual(review["alternatives"]["maxItems"], 4)

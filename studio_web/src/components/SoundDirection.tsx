@@ -16,6 +16,7 @@ type Plan = {
   hook_ms: number;
   missing: string[];
   manual_count: number;
+  smart_mix: { music_duck_db: number; ceiling_db: number } | null;
   blocked: boolean;
   cues: {
     slot: string;
@@ -226,10 +227,17 @@ export function SoundDirection({
             </details>
           )}
           {plan.missing.length > 0 && <p>Sincronizza da Drive · {plan.missing.join(', ')}</p>}
+          {plan.smart_mix && (
+            <p>
+              Mix intelligente · musica fino a −{plan.smart_mix.music_duck_db} dB · limite{' '}
+              {plan.smart_mix.ceiling_db} dBFS
+            </p>
+          )}
           {plan.commands.length > 0 ? (
             <button className="btn btn-primary btn-sm" type="button" onClick={() => run(true)}>
               Applica alla bozza · {plan.commands.filter((c) => c.type === 'audio.add').length}{' '}
               aggiunte, {plan.commands.filter((c) => c.type === 'audio.remove').length} rimozioni
+              {plan.commands.some((c) => c.type === 'audio.mixer.configure') ? ' · mixer' : ''}
             </button>
           ) : (
             <p>

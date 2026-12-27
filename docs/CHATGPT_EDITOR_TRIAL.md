@@ -428,3 +428,7 @@ their original masters. No auto-approval or export.
 ### M3 · Regia sonora
 
 [Le istruzioni per la regia](BRAND_SOUND_LIBRARY.md) coprono la modalità automatica nelle proposte Video e il piano sulla bozza. Usa `pausio_plan_sound_direction` con scope, variant, revision e version correnti. In Studio usa **Calcola sulla bozza**. Esamina le omissioni prima del batch v11 e verifica la preview. Il consenso Director completo rimane obbligatorio per MCP.
+
+### M4 · Mix intelligente
+
+In Brand Kit imposta **Mix intelligente** o usa settings.smart_mix con pausio_save_sound_profile. Controlla la bozza tramite pausio_plan_sound_direction. Il mixer multi-take e audio.mixer.configure usano lo stesso oggetto smart_mix senza mode. Verifica feature_flags.smart_mix.available sul bridge e ascolta il risultato prima della conferma umana. [Parametri e controllo del tunnel](BRAND_SOUND_LIBRARY.md).

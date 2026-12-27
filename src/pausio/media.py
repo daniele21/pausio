@@ -669,7 +669,11 @@ def render(
             # Range: effects keep their absolute placement, then start with the range.
             filters.extend(mix_chains(effects, mix, output_ms, piece_count, start_sample=sample_offset,
                                       denoise=denoise, voice_profile=voice_profile))
-            filters.append(f"[mixeda]{master_filter or 'anull'}[outa]")
+            final_mix = master_filter or "anull"
+            if "smart_mix" in mix:
+                from .smart_mix import limiter
+                final_mix += "," + limiter(mix["smart_mix"])
+            filters.append(f"[mixeda]{final_mix}[outa]")
         elif mixing:
             output_duration = sum(s.end_ms - s.start_ms for s in segments) / 1000
             if has_audio:
