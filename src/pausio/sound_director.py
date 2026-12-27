@@ -3,6 +3,7 @@
 import json
 from hashlib import sha256
 
+from . import smart_mix
 from . import sound_library as library
 from .media_library import LibraryError
 from .project_commands import multi_output_captions, multi_output_clips, output_time
@@ -216,6 +217,13 @@ def plan(tape, profile, available):
     commands.extend(
         {"type": "audio.add", "payload": {"clip": c}} for k, c in desired.items() if k not in owned
     )
+    mix = smart_mix.resolve(view.audio_mix, settings)
+    if mix != view.audio_mix:
+        commands.insert(0, {"type": "audio.mixer.configure", "payload": mix})
+    if len(commands) > 24:
+        raise LibraryError(
+            "Oltre 24 modifiche. Applica prima il mixer oppure riduci il limite eventi."
+        )
     if missing and owned:
         commands = []
     return {
@@ -227,6 +235,7 @@ def plan(tape, profile, available):
         "missing": sorted(missing),
         "commands": commands,
         "manual_count": len(manual),
+        "smart_mix": mix.get("smart_mix"),
         "blocked": bool(missing and owned),
     }
 

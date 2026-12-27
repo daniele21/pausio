@@ -31,7 +31,22 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
     for(const bus of audioBuses){
       const [gain,mute]=addFields(form,number(roles[bus]+' (dB)',m.buses?.[bus]?.gain_db??0,-36,12),check('Silenzia '+roles[bus],m.buses?.[bus]?.muted??false));buses[bus]=[gain,mute];
     }
-    submit(form,'Salva mixer',()=>command('audio.mixer.configure',{voice_gain_db:+voice.value,voice_muted:vm.checked,fx_gain_db:+fx.value,fx_muted:fm.checked,buses:Object.fromEntries(Object.entries(buses).map(([bus,[gain,mute]])=>[bus,{gain_db:+gain.value,muted:mute.checked}]))}));
+    const [enabled]=addFields(form,check('Mix intelligente',!!m.smart_mix));
+    const smart={}, advanced=element('fieldset');
+    advanced.append(element('legend','','Intervento del mixer'));
+    const toggle=()=>{advanced.disabled=advanced.hidden=!enabled.checked;};
+    enabled.addEventListener('change',toggle);toggle();form.append(advanced);
+    for(const [key,title,initial,min,max] of [
+      ['music_duck_db','Musica durante il parlato (dB)',9,0,24],
+      ['effect_duck_db','Effetti durante il parlato (dB)',3,0,18],
+      ['accent_duck_db','Musica sotto gli accenti (dB)',4,0,12],
+      ['threshold_db','Soglia (dB)',-34,-55,-12],
+      ['attack_ms','Attacco (ms)',15,1,200],
+      ['release_ms','Rilascio (ms)',350,50,2000],
+      ['level_match_db','Compensazione effetti brand (dB)',4,0,8],
+      ['ceiling_db','Limite picco (dBFS)',-2,-9,-1]
+    ]) [smart[key]]=addFields(advanced,number(title,m.smart_mix?.[key]??initial,min,max));
+    submit(form,'Salva mixer',()=>command('audio.mixer.configure',{...(enabled.checked?{smart_mix:Object.fromEntries(Object.entries(smart).map(([k,v])=>[k,+v.value]))}:{}),voice_gain_db:+voice.value,voice_muted:vm.checked,fx_gain_db:+fx.value,fx_muted:fm.checked,buses:Object.fromEntries(Object.entries(buses).map(([bus,[gain,mute]])=>[bus,{gain_db:+gain.value,muted:mute.checked}]))}));
     return form;
   }
   function itemForm(asset,item,p){
@@ -59,6 +74,7 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
           const m=p.audio_mix;
           const mixerPayload={voice_gain_db:m.voice_gain_db,voice_muted:true,fx_gain_db:m.fx_gain_db,fx_muted:m.fx_muted};
           if(m.buses)mixerPayload.buses=m.buses;
+          if(m.smart_mix)mixerPayload.smart_mix=m.smart_mix;
           perform(()=>post('command-batch',{...scope(),revision:p.revision,commands:[
             {type:'audio.add',payload:{clip:{...placement,...config,muted:false}}},
             {type:'audio.mixer.configure',payload:mixerPayload}

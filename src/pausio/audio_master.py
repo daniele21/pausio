@@ -169,6 +169,8 @@ def mix_chains(effects, mix, output_ms, input_count, *, voice="[joineda]", start
     started at that sample, so fades and offsets are unchanged."""
     voice_volume = "0" if mix["voice_muted"] else f'{mix["voice_gain_db"]}dB'
     chains = [f"{voice}aresample=48000,aformat=channel_layouts=stereo,volume={voice_volume}[voice]"]
+    from . import smart_mix
+    config = mix.get("smart_mix")
     labels = ["[voice]"]
     denoise_expr = _denoise_filter(denoise)
     polish_expr = voice_polish_filters(voice_profile)
@@ -184,7 +186,7 @@ def mix_chains(effects, mix, output_ms, input_count, *, voice="[joineda]", start
             volume = "0" if muted else f'{clip["gain_db"] + bus.get("gain_db", 0)}dB'
         else:
             muted = mix["fx_muted"] or clip.get("muted", False) or bus.get("muted", False)
-            volume = "0" if muted else f'{clip["gain_db"] + mix["fx_gain_db"] + bus.get("gain_db", 0)}dB'
+            volume = "0" if muted else f'{clip["gain_db"] + smart_mix.correction(clip, config) + mix["fx_gain_db"] + bus.get("gain_db", 0)}dB'
         offset = clip.get("source_start_ms", 0)
         fade_in, fade_out = clip.get("fade_in_ms", 0), clip.get("fade_out_ms", 0)
         fades = (f"afade=t=in:st=0:d={fade_in/1000:.3f}," if fade_in else "")
@@ -203,6 +205,9 @@ def mix_chains(effects, mix, output_ms, input_count, *, voice="[joineda]", start
                       f"{vo_chain}{fades}volume={volume},adelay={start}:all=1"
                       + (f",atrim=start_sample={start_sample},asetpts=PTS-STARTPTS" if start_sample else "") + f"[fx{i}]")
         labels.append(f"[fx{i}]")
+    if config:
+        smart_mix.combine(chains, effects, config, max(1, output_ms*48-start_sample))
+        return chains
     chains.append("".join(labels) + (f"amix=inputs={len(labels)}:duration=first:dropout_transition=0:normalize=0"
                   if len(labels)>1 else "anull") + "[mixeda]")
     return chains

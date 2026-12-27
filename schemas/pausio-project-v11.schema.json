@@ -1504,6 +1504,62 @@
                   "fx_muted": {
                     "type": "boolean"
                   },
+                  "smart_mix": {
+                    "type": "object",
+                    "properties": {
+                      "music_duck_db": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 24
+                      },
+                      "effect_duck_db": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 18
+                      },
+                      "accent_duck_db": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 12
+                      },
+                      "threshold_db": {
+                        "type": "integer",
+                        "minimum": -55,
+                        "maximum": -12
+                      },
+                      "attack_ms": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200
+                      },
+                      "release_ms": {
+                        "type": "integer",
+                        "minimum": 50,
+                        "maximum": 2000
+                      },
+                      "level_match_db": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 8
+                      },
+                      "ceiling_db": {
+                        "type": "integer",
+                        "minimum": -9,
+                        "maximum": -1
+                      }
+                    },
+                    "required": [
+                      "music_duck_db",
+                      "effect_duck_db",
+                      "accent_duck_db",
+                      "threshold_db",
+                      "attack_ms",
+                      "release_ms",
+                      "level_match_db",
+                      "ceiling_db"
+                    ],
+                    "additionalProperties": false
+                  },
                   "buses": {
                     "type": "object",
                     "additionalProperties": false,

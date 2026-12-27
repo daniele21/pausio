@@ -7,6 +7,7 @@ import json
 import os
 
 from . import editorial_workflow_store as store
+from . import smart_mix
 from . import sound_library as sounds
 from .media_library import LibraryError
 
@@ -47,6 +48,7 @@ def director_defaults():
 def defaults():
     return {
         "profile": "auto",
+        "smart_mix": {**smart_mix.DEFAULT, "mode": "inherit"},
         "director": director_defaults(),
         "intensity": "balanced",
         "slots": {
@@ -63,6 +65,12 @@ def validate(value):
 
     from .sound_director import validate as validate_director
 
+    if isinstance(value, dict) and "smart_mix" in value:
+        try:
+            smart_mix.validate(value["smart_mix"], profile=True)
+        except ValueError as exc:
+            raise LibraryError(str(exc)) from exc
+        value = {k: v for k, v in value.items() if k != "smart_mix"}
     if isinstance(value, dict) and "director" in value:
         names(value, ("profile", "intensity", "slots", "director"))
         validate_director(value["director"])
@@ -113,6 +121,7 @@ def read(db, session, variant, outro):
     settings = json.loads(row[1]) if row else defaults()
     validate(settings)
     settings.setdefault("director", director_defaults())
+    settings.setdefault("smart_mix", {**smart_mix.DEFAULT, "mode": "inherit"})
     return {
         "profile_id": BRAND,
         "version": row[0] if row else 0,
@@ -129,7 +138,7 @@ def save(lib, session, variant, args):
         previous = read(lib.db, session, variant, "A")
         if type(args["version"]) is not int or previous["version"] != args["version"]:
             raise LibraryError("Versione audio superata. Ricarica prima di salvare.")
-        value = {**value, "director": value.get("director", previous["settings"]["director"])}
+        value = {**previous["settings"], **value}
         lib.db.execute(
             "INSERT OR REPLACE INTO sound_profile_v1 VALUES (?,?,?,?)",
             (session, variant, args["version"] + 1, json.dumps(value)),

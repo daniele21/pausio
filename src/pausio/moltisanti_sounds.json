@@ -4,6 +4,7 @@
   "assets": [
     {
       "id": "01",
+      "max_momentary_lufs": -15.2,
       "name": "Tech Pulse",
       "category": "Musica",
       "role": "music",
@@ -18,6 +19,7 @@
     },
     {
       "id": "02",
+      "max_momentary_lufs": -9.9,
       "name": "Deep Thinking",
       "category": "Musica",
       "role": "music",
@@ -32,6 +34,7 @@
     },
     {
       "id": "03",
+      "max_momentary_lufs": -14.8,
       "name": "Digital Suspense",
       "category": "Musica",
       "role": "music",
@@ -46,6 +49,7 @@
     },
     {
       "id": "04",
+      "max_momentary_lufs": -13.7,
       "name": "Future Garage",
       "category": "Musica",
       "role": "music",
@@ -60,6 +64,7 @@
     },
     {
       "id": "05",
+      "max_momentary_lufs": -14.2,
       "name": "Ambient Minimal",
       "category": "Musica",
       "role": "music",
@@ -74,6 +79,7 @@
     },
     {
       "id": "H1",
+      "max_momentary_lufs": -29.4,
       "name": "Precision",
       "category": "Post-hook",
       "role": "sfx",
@@ -88,6 +94,7 @@
     },
     {
       "id": "H2",
+      "max_momentary_lufs": -15.2,
       "name": "Gravity",
       "category": "Post-hook",
       "role": "sfx",
@@ -102,6 +109,7 @@
     },
     {
       "id": "H3",
+      "max_momentary_lufs": -24.2,
       "name": "Crystal",
       "category": "Post-hook",
       "role": "sfx",
@@ -116,6 +124,7 @@
     },
     {
       "id": "H4",
+      "max_momentary_lufs": -22.0,
       "name": "Velocity",
       "category": "Post-hook",
       "role": "sfx",
@@ -130,6 +139,7 @@
     },
     {
       "id": "H5",
+      "max_momentary_lufs": -22.1,
       "name": "Neural",
       "category": "Post-hook",
       "role": "sfx",
@@ -144,6 +154,7 @@
     },
     {
       "id": "C1",
+      "max_momentary_lufs": -18.9,
       "name": "Relay",
       "category": "AI Complete",
       "role": "sfx",
@@ -158,6 +169,7 @@
     },
     {
       "id": "C2",
+      "max_momentary_lufs": -14.4,
       "name": "Bloom",
       "category": "AI Complete",
       "role": "sfx",
@@ -172,6 +184,7 @@
     },
     {
       "id": "C3",
+      "max_momentary_lufs": -19.4,
       "name": "Signal",
       "category": "AI Complete",
       "role": "sfx",
@@ -186,6 +199,7 @@
     },
     {
       "id": "A1",
+      "max_momentary_lufs": -15.7,
       "name": "Ivory",
       "category": "Outro A",
       "role": "sfx",
@@ -200,6 +214,7 @@
     },
     {
       "id": "A2",
+      "max_momentary_lufs": -14.9,
       "name": "Prism",
       "category": "Outro A",
       "role": "sfx",
@@ -214,6 +229,7 @@
     },
     {
       "id": "A3",
+      "max_momentary_lufs": -16.4,
       "name": "Linen",
       "category": "Outro A",
       "role": "sfx",
@@ -228,6 +244,7 @@
     },
     {
       "id": "B1",
+      "max_momentary_lufs": -16.6,
       "name": "Orbit",
       "category": "Outro B",
       "role": "sfx",
@@ -242,6 +259,7 @@
     },
     {
       "id": "B2",
+      "max_momentary_lufs": -16.5,
       "name": "Eclipse",
       "category": "Outro B",
       "role": "sfx",
@@ -256,6 +274,7 @@
     },
     {
       "id": "B3",
+      "max_momentary_lufs": -16.5,
       "name": "Vector",
       "category": "Outro B",
       "role": "sfx",
@@ -270,6 +289,7 @@
     },
     {
       "id": "R01-D",
+      "max_momentary_lufs": -18.6,
       "name": "Micro Lift",
       "category": "Riser Dry",
       "role": "riser",
@@ -286,6 +306,7 @@
     },
     {
       "id": "R01-I",
+      "max_momentary_lufs": -18.2,
       "name": "Micro Lift",
       "category": "Riser + impatto",
       "role": "riser",
@@ -302,6 +323,7 @@
     },
     {
       "id": "R02-D",
+      "max_momentary_lufs": -17.8,
       "name": "Quick Rise",
       "category": "Riser Dry",
       "role": "riser",
@@ -318,6 +340,7 @@
     },
     {
       "id": "R02-I",
+      "max_momentary_lufs": -17.8,
       "name": "Quick Rise",
       "category": "Riser + impatto",
       "role": "riser",
@@ -334,6 +357,7 @@
     },
     {
       "id": "R03-D",
+      "max_momentary_lufs": -16.0,
       "name": "Air Sweep",
       "category": "Riser Dry",
       "role": "riser",
@@ -350,6 +374,7 @@
     },
     {
       "id": "R03-I",
+      "max_momentary_lufs": -16.0,
       "name": "Air Sweep",
       "category": "Riser + impatto",
       "role": "riser",
@@ -366,6 +391,7 @@
     },
     {
       "id": "R04-D",
+      "max_momentary_lufs": -17.6,
       "name": "Digital Build",
       "category": "Riser Dry",
       "role": "riser",
@@ -382,6 +408,7 @@
     },
     {
       "id": "R04-I",
+      "max_momentary_lufs": -17.5,
       "name": "Digital Build",
       "category": "Riser + impatto",
       "role": "riser",
@@ -398,6 +425,7 @@
     },
     {
       "id": "R05-D",
+      "max_momentary_lufs": -18.7,
       "name": "Neural Rise",
       "category": "Riser Dry",
       "role": "riser",
@@ -414,6 +442,7 @@
     },
     {
       "id": "R05-I",
+      "max_momentary_lufs": -18.5,
       "name": "Neural Rise",
       "category": "Riser + impatto",
       "role": "riser",
@@ -430,6 +459,7 @@
     },
     {
       "id": "R06-D",
+      "max_momentary_lufs": -18.6,
       "name": "Cinematic Rise",
       "category": "Riser Dry",
       "role": "riser",
@@ -446,6 +476,7 @@
     },
     {
       "id": "R06-I",
+      "max_momentary_lufs": -16.6,
       "name": "Cinematic Rise",
       "category": "Riser + impatto",
       "role": "riser",
@@ -462,6 +493,7 @@
     },
     {
       "id": "R07-D",
+      "max_momentary_lufs": -20.8,
       "name": "Deep Tension",
       "category": "Riser Dry",
       "role": "riser",
@@ -478,6 +510,7 @@
     },
     {
       "id": "R07-I",
+      "max_momentary_lufs": -16.6,
       "name": "Deep Tension",
       "category": "Riser + impatto",
       "role": "riser",
@@ -494,6 +527,7 @@
     },
     {
       "id": "R08-D",
+      "max_momentary_lufs": -24.7,
       "name": "Suspense Pulse",
       "category": "Riser Dry",
       "role": "riser",
@@ -510,6 +544,7 @@
     },
     {
       "id": "R08-I",
+      "max_momentary_lufs": -19.3,
       "name": "Suspense Pulse",
       "category": "Riser + impatto",
       "role": "riser",
@@ -526,6 +561,7 @@
     },
     {
       "id": "R09-D",
+      "max_momentary_lufs": -19.8,
       "name": "Reverse Piano",
       "category": "Riser Dry",
       "role": "riser",
@@ -542,6 +578,7 @@
     },
     {
       "id": "R09-I",
+      "max_momentary_lufs": -16.5,
       "name": "Reverse Piano",
       "category": "Riser + impatto",
       "role": "riser",
@@ -558,6 +595,7 @@
     },
     {
       "id": "R10-D",
+      "max_momentary_lufs": -16.8,
       "name": "Glass Swell",
       "category": "Riser Dry",
       "role": "riser",
@@ -574,6 +612,7 @@
     },
     {
       "id": "R10-I",
+      "max_momentary_lufs": -16.8,
       "name": "Glass Swell",
       "category": "Riser + impatto",
       "role": "riser",
@@ -590,6 +629,7 @@
     },
     {
       "id": "R11-D",
+      "max_momentary_lufs": -19.4,
       "name": "Bass Build",
       "category": "Riser Dry",
       "role": "riser",
@@ -606,6 +646,7 @@
     },
     {
       "id": "R11-I",
+      "max_momentary_lufs": -16.6,
       "name": "Bass Build",
       "category": "Riser + impatto",
       "role": "riser",
@@ -622,6 +663,7 @@
     },
     {
       "id": "R12-D",
+      "max_momentary_lufs": -17.9,
       "name": "Signature Rise",
       "category": "Riser Dry",
       "role": "riser",
@@ -638,6 +680,7 @@
     },
     {
       "id": "R12-I",
+      "max_momentary_lufs": -17.9,
       "name": "Signature Rise",
       "category": "Riser + impatto",
       "role": "riser",
@@ -654,6 +697,7 @@
     },
     {
       "id": "U01-M",
+      "max_momentary_lufs": -25.4,
       "name": "UI Click",
       "category": "UI Minimal",
       "role": "sfx",
@@ -668,6 +712,7 @@
     },
     {
       "id": "U01-E",
+      "max_momentary_lufs": -22.8,
       "name": "UI Click",
       "category": "UI Expressive",
       "role": "sfx",
@@ -682,6 +727,7 @@
     },
     {
       "id": "U02-M",
+      "max_momentary_lufs": -31.9,
       "name": "Mouse Click",
       "category": "UI Minimal",
       "role": "sfx",
@@ -696,6 +742,7 @@
     },
     {
       "id": "U02-E",
+      "max_momentary_lufs": -23.6,
       "name": "Mouse Click",
       "category": "UI Expressive",
       "role": "sfx",
@@ -710,6 +757,7 @@
     },
     {
       "id": "U03-M",
+      "max_momentary_lufs": -21.4,
       "name": "Soft Pop",
       "category": "UI Minimal",
       "role": "sfx",
@@ -724,6 +772,7 @@
     },
     {
       "id": "U03-E",
+      "max_momentary_lufs": -20.3,
       "name": "Soft Pop",
       "category": "UI Expressive",
       "role": "sfx",
@@ -738,6 +787,7 @@
     },
     {
       "id": "U04-M",
+      "max_momentary_lufs": -19.7,
       "name": "Bubble Pop",
       "category": "UI Minimal",
       "role": "sfx",
@@ -752,6 +802,7 @@
     },
     {
       "id": "U04-E",
+      "max_momentary_lufs": -18.6,
       "name": "Bubble Pop",
       "category": "UI Expressive",
       "role": "sfx",
@@ -766,6 +817,7 @@
     },
     {
       "id": "U05-M",
+      "max_momentary_lufs": -25.0,
       "name": "Card Reveal",
       "category": "UI Minimal",
       "role": "sfx",
@@ -780,6 +832,7 @@
     },
     {
       "id": "U05-E",
+      "max_momentary_lufs": -23.0,
       "name": "Card Reveal",
       "category": "UI Expressive",
       "role": "sfx",
@@ -794,6 +847,7 @@
     },
     {
       "id": "U06-M",
+      "max_momentary_lufs": -24.6,
       "name": "Text Reveal",
       "category": "UI Minimal",
       "role": "sfx",
@@ -808,6 +862,7 @@
     },
     {
       "id": "U06-E",
+      "max_momentary_lufs": -21.4,
       "name": "Text Reveal",
       "category": "UI Expressive",
       "role": "sfx",
@@ -822,6 +877,7 @@
     },
     {
       "id": "U07-M",
+      "max_momentary_lufs": -32.1,
       "name": "Counter Tick",
       "category": "UI Minimal",
       "role": "sfx",
@@ -836,6 +892,7 @@
     },
     {
       "id": "U07-E",
+      "max_momentary_lufs": -28.7,
       "name": "Counter Tick",
       "category": "UI Expressive",
       "role": "sfx",
@@ -850,6 +907,7 @@
     },
     {
       "id": "U08-M",
+      "max_momentary_lufs": -29.3,
       "name": "Keyboard Tap",
       "category": "UI Minimal",
       "role": "sfx",
@@ -864,6 +922,7 @@
     },
     {
       "id": "U08-E",
+      "max_momentary_lufs": -24.6,
       "name": "Keyboard Tap",
       "category": "UI Expressive",
       "role": "sfx",
@@ -878,6 +937,7 @@
     },
     {
       "id": "U09-M",
+      "max_momentary_lufs": -27.3,
       "name": "Toggle Switch",
       "category": "UI Minimal",
       "role": "sfx",
@@ -892,6 +952,7 @@
     },
     {
       "id": "U09-E",
+      "max_momentary_lufs": -22.3,
       "name": "Toggle Switch",
       "category": "UI Expressive",
       "role": "sfx",
@@ -906,6 +967,7 @@
     },
     {
       "id": "U10-M",
+      "max_momentary_lufs": -19.8,
       "name": "Notification",
       "category": "UI Minimal",
       "role": "sfx",
@@ -920,6 +982,7 @@
     },
     {
       "id": "U10-E",
+      "max_momentary_lufs": -17.3,
       "name": "Notification",
       "category": "UI Expressive",
       "role": "sfx",
@@ -934,6 +997,7 @@
     },
     {
       "id": "U11-M",
+      "max_momentary_lufs": -13.4,
       "name": "Success",
       "category": "UI Minimal",
       "role": "sfx",
@@ -948,6 +1012,7 @@
     },
     {
       "id": "U11-E",
+      "max_momentary_lufs": -13.2,
       "name": "Success",
       "category": "UI Expressive",
       "role": "sfx",
@@ -962,6 +1027,7 @@
     },
     {
       "id": "U12-M",
+      "max_momentary_lufs": -14.4,
       "name": "Error",
       "category": "UI Minimal",
       "role": "sfx",
@@ -976,6 +1042,7 @@
     },
     {
       "id": "U12-E",
+      "max_momentary_lufs": -11.8,
       "name": "Error",
       "category": "UI Expressive",
       "role": "sfx",
@@ -990,6 +1057,7 @@
     },
     {
       "id": "U13-M",
+      "max_momentary_lufs": -20.1,
       "name": "Swipe",
       "category": "UI Minimal",
       "role": "sfx",
@@ -1004,6 +1072,7 @@
     },
     {
       "id": "U13-E",
+      "max_momentary_lufs": -18.1,
       "name": "Swipe",
       "category": "UI Expressive",
       "role": "sfx",
@@ -1018,6 +1087,7 @@
     },
     {
       "id": "U14-M",
+      "max_momentary_lufs": -17.0,
       "name": "Zoom In",
       "category": "UI Minimal",
       "role": "sfx",
@@ -1032,6 +1102,7 @@
     },
     {
       "id": "U14-E",
+      "max_momentary_lufs": -14.4,
       "name": "Zoom In",
       "category": "UI Expressive",
       "role": "sfx",
@@ -1046,6 +1117,7 @@
     },
     {
       "id": "U15-M",
+      "max_momentary_lufs": -20.6,
       "name": "Zoom Out",
       "category": "UI Minimal",
       "role": "sfx",
@@ -1060,6 +1132,7 @@
     },
     {
       "id": "U15-E",
+      "max_momentary_lufs": -15.2,
       "name": "Zoom Out",
       "category": "UI Expressive",
       "role": "sfx",
@@ -1074,6 +1147,7 @@
     },
     {
       "id": "U16-M",
+      "max_momentary_lufs": -21.7,
       "name": "Glitch",
       "category": "UI Minimal",
       "role": "sfx",
@@ -1088,6 +1162,7 @@
     },
     {
       "id": "U16-E",
+      "max_momentary_lufs": -17.3,
       "name": "Glitch",
       "category": "UI Expressive",
       "role": "sfx",

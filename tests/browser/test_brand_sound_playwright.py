@@ -99,6 +99,8 @@ class SoundStudioTest(unittest.TestCase):
             panel.get_by_label("Evento 1").select_option("U07")
             panel.get_by_label("Tempo (ms)", exact=True).fill("2100")
             panel.get_by_label("Fine hook (ms)").fill("1000")
+            panel.get_by_label("Modalità mixer").select_option("on")
+            panel.get_by_label("Musica sotto la voce (dB)").fill("12")
             panel.get_by_text("Salva preferenze audio").click()
             expect(panel.get_by_text("Preferenze salvate.")).to_be_visible()
             page.reload()
@@ -110,6 +112,7 @@ class SoundStudioTest(unittest.TestCase):
             expect(panel.get_by_text("Regia applicata", exact=False)).to_be_visible()
             with studio.library() as lib:
                 tape = studio._tape(lib, "shoot", "demo")
+                self.assertEqual(tape.view.audio_mix["smart_mix"]["music_duck_db"], 12)
                 self.assertEqual(tape.view.audio_clips[0]["start_ms"], 2100)
             for width in (320, 390, 1280):
                 page.set_viewport_size({"width": width, "height": 850})

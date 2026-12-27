@@ -294,6 +294,7 @@ class ExamplesReplayThroughRealStaging(unittest.TestCase):
     # declared optional field without an entry here fails, so descriptors
     # cannot advertise fields the reducer does not accept.
     OPTIONAL_SAMPLES = {
+        ("audio.mixer.configure", "smart_mix"): dict(music_duck_db=9, effect_duck_db=3, accent_duck_db=4, threshold_db=-34, attack_ms=15, release_ms=350, level_match_db=4, ceiling_db=-2),
         ("clip.add", "clip_id"): EXAMPLE["new_clip"],
         ("audio.add", "clip.muted"): True, ("audio.add", "clip.fade_in_ms"): 200,
         ("audio.add", "clip.fade_out_ms"): 300, ("audio.add", "clip.source_start_ms"): 1000,

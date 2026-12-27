@@ -346,9 +346,15 @@ MAX_VOICEOVER_CLIP_MS = 600_000
 
 def validate_audio_mix(raw: Any) -> dict:
     required = set(default_audio_mix())
-    if not isinstance(raw, dict) or not required <= set(raw) or set(raw) - required - {"buses"}:
+    if not isinstance(raw, dict) or not required <= set(raw) or set(raw) - required - {"buses","smart_mix"}:
         raise ProjectFormatError("Invalid audio mixer fields")
     mix = raw
+    if "smart_mix" in mix:
+        from .smart_mix import validate
+        try:
+            validate(mix["smart_mix"])
+        except ValueError as exc:
+            raise ProjectFormatError(str(exc)) from exc
     if "buses" in mix:
         buses = mix["buses"]
         if (not isinstance(buses, dict) or not _REQUIRED_AUDIO_BUSES <= set(buses)
