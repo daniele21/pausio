@@ -394,7 +394,10 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertTrue(qa["annotations"]["readOnlyHint"])
         self.assertEqual(set(qa["inputSchema"]["required"]), {"scope","variant","revision","version"})
         self.assertIn("quality", schemas["pausio_save_sound_profile"]["properties"]["settings"]["properties"])
-        self.assertEqual(len(TOOLS), 68)
+        self.assertIn("video_choices", schemas["pausio_select_editorial_alternative"]["properties"])
+        self.assertIn("pausio_branch_editorial_choices", schemas)
+        self.assertFalse(next(t for t in TOOLS if t["name"] == "pausio_branch_editorial_choices")["annotations"]["readOnlyHint"])
+        self.assertEqual(len(TOOLS), 69)
         review = schemas["pausio_save_editorial_analysis"]["properties"]
         self.assertEqual(review["alternatives"]["maxItems"], 4)
         self.assertFalse(review["restore_cut"]["additionalProperties"])

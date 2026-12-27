@@ -64,6 +64,7 @@ export function ContentWorkspace({
 
   const [inspectedId, setInspectedId] = useState<string>('');
   const pendingInspectId = useRef<string>('');
+  const [noteOpen, setNoteOpen] = useState(false);
   const [reason, setReason] = useState<string>('');
   const [activeTab, setActiveTab] = useState<string>('transcript');
   const [quickCutOpen, setQuickCutOpen] = useState(false);
@@ -271,13 +272,23 @@ export function ContentWorkspace({
           </div>
 
           <div className="wf-selection-bar-actions">
-            <input
-              className="wf-input wf-selection-note"
-              aria-label="Nota sulla scelta"
-              placeholder="Nota opzionale…"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
+            {noteOpen || reason ? (
+              <input
+                className="wf-input wf-selection-note"
+                aria-label="Nota sulla scelta"
+                placeholder="Nota opzionale…"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              aria-expanded={noteOpen || Boolean(reason)}
+              onClick={() => setNoteOpen((prev) => !prev)}
+            >
+              {noteOpen || reason ? 'Nascondi nota' : '+ Nota'}
+            </button>
             <button
               type="button"
               className="btn btn-primary btn-sm"

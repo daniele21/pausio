@@ -2047,6 +2047,69 @@ class EditorialWorkflowParityTests(unittest.TestCase):
             "Versione Uno",
         )
 
+    def test_video_multi_choices_apply_and_branch_variants(self):
+        scope = self._grant_full_director()
+        base = dict(session="shoot", variant="draft-a", revision=0)
+        self._http("POST", "/api/library/workflow-brief",
+                   dict(base, workflow_version=0, brief=dict(audience="Team", thesis="Multi video")))
+        clip = dict(asset_id=self.asset1, start_ms=0, end_ms=3000, reason="Test")
+        c_state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=1, phase="content",
+            summary="Base", alternatives=[dict(alternative_id="c1", rank=1, title="Base",
+                                               rationale="Test", tradeoffs="Test", clips=[clip])],
+            take_coverage=[
+                dict(asset_id=self.asset1, status="included", reason="Test"),
+                dict(asset_id=self.asset2, status="excluded", reason="Test")]), self.client)
+        c_ana = c_state["phases"]["content"]["analysis"]["analysis_id"]
+        c_sel = call_tool("pausio_select_editorial_alternative", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=c_state["workflow_version"],
+            phase="content", analysis_id=c_ana, alternative_id="c1", reason="Ok"), self.client)
+        a_state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=c_sel["workflow_version"],
+            phase="audio", summary="Audio", parent_selection_id=c_sel["phases"]["content"]["selection"]["selection_id"],
+            alternatives=[dict(alternative_id="a1", rank=1, title="Ritmo 1", rationale="Ok", tradeoffs="Ok",
+                               clips=[clip], pause_removed_ms=0, joins_count=0, protected_words_ok=True)]), self.client)
+        a_ana = a_state["phases"]["audio"]["analysis"]["analysis_id"]
+        a_sel = call_tool("pausio_select_editorial_alternative", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=a_state["workflow_version"],
+            phase="audio", analysis_id=a_ana, alternative_id="a1", reason="Ok"), self.client)
+        v_state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=a_sel["workflow_version"],
+            phase="video", summary="Due direzioni",
+            parent_selection_id=a_sel["phases"]["audio"]["selection"]["selection_id"],
+            alternatives=[
+                dict(alternative_id="v1", rank=1, title="Direzione Uno", rationale="A", tradeoffs="A",
+                     direction_label="Clean", style_profile="clean_tech", visual_beats=[], commands=[]),
+                dict(alternative_id="v2", rank=2, title="Direzione Due", rationale="B", tradeoffs="B",
+                     direction_label="Avorio", style_profile="ibrida_avorio", visual_beats=[], commands=[]),
+            ]), self.client)
+        v_ana = v_state["phases"]["video"]["analysis"]["analysis_id"]
+        choices = [
+            {"analysis_id": v_ana, "alternative_id": "v1"},
+            {"analysis_id": v_ana, "alternative_id": "v2"},
+        ]
+        v_sel = call_tool("pausio_select_editorial_alternative", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=v_state["workflow_version"],
+            phase="video", analysis_id=v_ana, alternative_id="v1",
+            video_choices=choices, reason="Due versioni"), self.client)
+        self.assertEqual(len(v_sel["phases"]["video"]["selection"]["video_choices"]), 2)
+
+        # Targeted apply of the second locked choice onto draft-a
+        applied = call_tool("pausio_apply_editorial_selection", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=v_sel["workflow_version"],
+            phase="video", analysis_id=v_ana, alternative_id="v2"), self.client)
+        self.assertGreater(applied["revision"], 0)
+
+        # Branch both locked choices into separate materialized, unapproved variants
+        branched = call_tool("pausio_branch_editorial_choices", dict(
+            scope=scope, variant="draft-a", revision=applied["revision"],
+            workflow_version=applied["workflow"]["workflow_version"]), self.client)
+        self.assertEqual(len(branched["created"]), 2)
+        for item in branched["created"]:
+            st = self.server.library_studio.state(session="shoot", variant=item["variant"])
+            self.assertFalse(st["project"]["approved"])
+            self.assertEqual(len(st["project"]["clips"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

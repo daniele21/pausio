@@ -199,10 +199,19 @@ export type AudioAnalysis = BaseAnalysis<AudioAlternative>;
 export type VideoAnalysis = BaseAnalysis<VideoAlternative>;
 
 export type AudioChoice = {analysis_id:string; alternative_id:string};
+export type VideoChoice = {analysis_id:string; alternative_id:string};
+export type LockedVideoChoice = VideoChoice & {
+  content_alternative_id?: string | null;
+  title: string;
+  direction_label?: string;
+  style_profile?: string;
+  duration_ms?: number;
+};
 export type VideoSource = AudioChoice & {content_alternative_id:string; title:string; clip_count:number; duration_ms:number};
 
 export interface Selection {
   video_sources?: VideoSource[];
+  video_choices?: LockedVideoChoice[];
   audio_sources?: Array<{alternative_id:string;title:string;duration_ms:number}>;
   content_alternative_id?:string;
   selection_id?: string;
@@ -384,6 +393,7 @@ export interface WorkflowAnalysisPayload {
 
 export interface WorkflowSelectPayload {
   audio_choices?:AudioChoice[];
+  video_choices?:VideoChoice[];
   alternative_ids?:string[];
   session: string;
   variant: string;
@@ -402,6 +412,19 @@ export interface WorkflowApplyPayload {
   workflow_version: number;
   revision: number;
   phase: EditablePhaseKey;
+  analysis_id?: string;
+  alternative_id?: string;
+}
+
+export interface WorkflowBranchChoicesResult {
+  source_variant: string;
+  created: Array<{
+    variant: string;
+    title: string;
+    analysis_id: string;
+    alternative_id: string;
+    revision: number;
+  }>;
 }
 
 export interface WorkflowRestorePayload {
@@ -452,6 +475,20 @@ export interface TakeItem {
   derived: TakeDerivedRecord[];
 }
 
+export interface AudioClipPlacement {
+  id: string;
+  asset_sha256: string;
+  filename: string;
+  start_ms: number;
+  duration_ms: number;
+  gain_db: number;
+  muted?: boolean;
+  bus?: 'fx' | 'music' | 'riser' | 'sfx' | 'voiceover';
+  source_start_ms?: number;
+  fade_in_ms?: number;
+  fade_out_ms?: number;
+}
+
 export interface ProjectSummary {
   revision: number;
   clips: Array<{
@@ -465,6 +502,7 @@ export interface ProjectSummary {
     speed_pct?: number;
     muted?: boolean;
   }>;
+  audio_clips?: AudioClipPlacement[];
   approved: boolean;
   can_undo: boolean;
   can_redo: boolean;

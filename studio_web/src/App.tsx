@@ -1,9 +1,10 @@
 import { SoundPanel } from './components/SoundPanel';
-import type { AudioChoice } from './api/types';
+import type { AudioChoice, VideoChoice } from './api/types';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   applyWorkflowPhase,
+  branchWorkflowChoices,
   createSession,
   createVariant,
   fetchLibraryState,
@@ -274,6 +275,7 @@ export function App() {
       alternativeId,
       alternativeIds,
       audioChoices,
+      videoChoices,
       reason,
     }: {
       phase: 'content' | 'audio' | 'video';
@@ -281,6 +283,7 @@ export function App() {
       alternativeId: string;
       alternativeIds?: string[];
       audioChoices?: AudioChoice[];
+      videoChoices?: VideoChoice[];
       reason: string;
     }) =>
       selectWorkflowAlternative({
@@ -293,6 +296,7 @@ export function App() {
         alternative_id: alternativeId,
         alternative_ids: alternativeIds,
         audio_choices: audioChoices,
+        video_choices: videoChoices,
         reason,
         decision_mode: 'human',
       }),
@@ -309,7 +313,7 @@ export function App() {
   });
 
   const applyMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (choice?: { analysisId: string; alternativeId: string }) => {
       const targetPhase: 'content' | 'audio' | 'video' =
         workflow!.phases.video.selection
           ? 'video'
@@ -322,6 +326,9 @@ export function App() {
         workflow_version: workflow!.workflow_version,
         revision: project?.revision ?? workflow!.revision,
         phase: targetPhase,
+        ...(choice
+          ? { analysis_id: choice.analysisId, alternative_id: choice.alternativeId }
+          : {}),
       });
     },
     onSuccess: (result) => {
@@ -335,6 +342,28 @@ export function App() {
     onError: (err: Error) => {
       setNotice({ kind: 'error', text: err.message });
       invalidateAll();
+    },
+  });
+
+  const branchChoicesMutation = useMutation({
+    mutationFn: () => {
+      if (!workflow) throw new Error('Workflow non caricato.');
+      return branchWorkflowChoices({
+        session,
+        variant,
+        workflow_version: workflow.workflow_version,
+        revision: project?.revision ?? workflow.revision,
+      });
+    },
+    onSuccess: (result) => {
+      setNotice({
+        kind: 'success',
+        text: `Create ${result.created.length} varianti pronte per anteprima ed export.`,
+      });
+      invalidateAll();
+    },
+    onError: (err: Error) => {
+      setNotice({ kind: 'error', text: err.message });
     },
   });
 
@@ -758,11 +787,12 @@ export function App() {
                 takes={takes}
                 selecting={selectMutation.isPending}
                 onGoToAudio={() => setViewingPhase('audio')}
-                onSelectAlternative={(analysisId, alternativeId, reason) =>
+                onSelectAlternative={(analysisId, alternativeId, reason, videoChoices) =>
                   selectMutation.mutate({
                     phase: 'video',
                     analysisId,
                     alternativeId,
+                    videoChoices,
                     reason,
                   })
                 }
@@ -775,8 +805,10 @@ export function App() {
                 takes={takes}
                 project={project}
                 job={job}
-                busy={anyBusy}
-                onApplyWorkflow={() => applyMutation.mutate()}
+                busy={anyBusy || branchChoicesMutation.isPending}
+                onApplyWorkflow={(choice) => applyMutation.mutate(choice)}
+                onBranchVideoChoices={() => branchChoicesMutation.mutateAsync()}
+                onSelectVariant={handleVariantChange}
                 onGeneratePreview={() => jobMutation.mutate('preview')}
                 onApproveMontage={() => approveMutation.mutate()}
                 onExportVideo={() => jobMutation.mutate('export')}

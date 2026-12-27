@@ -3,7 +3,7 @@ import { BrandControl } from './BrandControl';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative, workflowPreviewFrameUrl } from '../api/client';
-import type { TakeItem, VideoAlternative, WorkflowState } from '../api/types';
+import type { TakeItem, VideoAlternative, VideoChoice, WorkflowState } from '../api/types';
 import { formatMs, sumClipDurationMs } from '../utils/format';
 import { AlternativePreview } from './AlternativePreview';
 import { DetailTabs } from './DetailTabs';
@@ -32,6 +32,7 @@ interface VideoWorkspaceProps {
     analysisId: string,
     alternativeId: string,
     reason: string,
+    videoChoices?: VideoChoice[],
   ) => void;
   onGoToAudio: () => void;
 }
@@ -48,7 +49,6 @@ export function VideoWorkspace({
   const sources = [...(audioPhase.selection?.video_sources ?? []), ...previous.map(p => p.source)];
   const saved = new Map(previous.map(p => [p.source.content_alternative_id, p.analysis]));
   const analysisFor = (id: string) => saved.get(id) ?? workflow.phases.video.by_source?.[id];
-  const count = sources.reduce((n, src) => n + (analysisFor(src.content_alternative_id)?.alternatives.length ?? 0), 0);
   const [tab, setTab] = useState('');
   const current =
     sources.find((s) => s.content_alternative_id === tab) ??
@@ -63,11 +63,6 @@ export function VideoWorkspace({
   const lockedAudioAlt = audioPhase.analysis?.alternatives.find(
     (a) => a.alternative_id === audioSel?.alternative_id,
   );
-  const audioClipsCount =
-    audioSel?.clip_count ??
-    lockedAudioAlt?.clip_count ??
-    lockedAudioAlt?.clips?.length ??
-    0;
   const audioDurationMs =
     audioSel?.duration_ms ??
     lockedAudioAlt?.duration_ms ??
@@ -82,6 +77,68 @@ export function VideoWorkspace({
     phase.selection?.content_alternative_id === current.content_alternative_id
       ? phase.selection
       : null;
+  const savedVideoChoices: VideoChoice[] = (
+    phase.selection?.video_choices?.length
+      ? phase.selection.video_choices
+      : phase.selection
+        ? [{ analysis_id: phase.selection.analysis_id, alternative_id: phase.selection.alternative_id }]
+        : []
+  ).map((c) => ({ analysis_id: c.analysis_id, alternative_id: c.alternative_id }));
+  const [pickedChoices, setPickedChoices] = useState<VideoChoice[]>(savedVideoChoices);
+  const choiceKey = (c: VideoChoice) => `${c.analysis_id}::${c.alternative_id}`;
+  const savedKeysSignature = savedVideoChoices.map(choiceKey).join('|');
+  useEffect(() => {
+    setPickedChoices(savedVideoChoices);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workflow.session, workflow.variant, phase.selection?.selection_id, savedKeysSignature]);
+  const pickedSet = new Set(pickedChoices.map(choiceKey));
+  const choicesUnchanged =
+    pickedChoices.length === savedVideoChoices.length &&
+    pickedChoices.every((c, idx) => choiceKey(c) === choiceKey(savedVideoChoices[idx]));
+  const togglePicked = (analysisId: string, alternativeId: string) => {
+    const key = `${analysisId}::${alternativeId}`;
+    setPickedChoices((prev) => {
+      if (prev.some((c) => choiceKey(c) === key)) {
+        return prev.filter((c) => choiceKey(c) !== key);
+      }
+      if (prev.length >= 8) return prev;
+      return [...prev, { analysis_id: analysisId, alternative_id: alternativeId }];
+    });
+  };
+  const promotePrimary = (analysisId: string, alternativeId: string) => {
+    const key = `${analysisId}::${alternativeId}`;
+    setPickedChoices((prev) => {
+      const target = prev.find((c) => choiceKey(c) === key);
+      if (!target) return prev;
+      return [target, ...prev.filter((c) => choiceKey(c) !== key)];
+    });
+  };
+  const findPickedMeta = (c: VideoChoice) => {
+    for (const src of sources) {
+      const a = analysisFor(src.content_alternative_id);
+      if (a && a.analysis_id === c.analysis_id) {
+        const alt = a.alternatives.find((x) => x.alternative_id === c.alternative_id);
+        return {
+          title: alt?.title ?? c.alternative_id,
+          sourceId: src.content_alternative_id,
+          sourceTitle: src.title,
+          historical: saved.has(src.content_alternative_id),
+        };
+      }
+    }
+    const single = phase.analysis;
+    if (single && single.analysis_id === c.analysis_id) {
+      const alt = single.alternatives.find((x) => x.alternative_id === c.alternative_id);
+      return {
+        title: alt?.title ?? c.alternative_id,
+        sourceId: '',
+        sourceTitle: '',
+        historical: false,
+      };
+    }
+    return { title: c.alternative_id, sourceId: '', sourceTitle: '', historical: false };
+  };
+  const currentPickedMeta = pickedChoices.map((c) => ({ choice: c, ...findPickedMeta(c) }));
   const alternatives = [...(analysis?.alternatives ?? [])].sort(
     (a, b) => a.rank - b.rank,
   );
@@ -93,8 +150,17 @@ export function VideoWorkspace({
   const [quickCutOpen, setQuickCutOpen] = useState(false);
   const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
   const [beatFilter, setBeatFilter] = useState<'all' | 'visual' | 'camera'>('all');
+  const [showHistorical, setShowHistorical] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
   const [previewToken, setPreviewToken] = useState<string | null>(null);
   const [seekRequest, setSeekRequest] = useState<{ ms: number; seq: number } | null>(null);
+  const styleLabel = (id?: string | null) => {
+    if (!id) return 'Standard';
+    const match = workflow.brand_catalog?.find((b) => b.profile_id === id);
+    return match?.label ?? id.replace(/_/g, ' ');
+  };
+  const activeSources = sources.filter((s) => !saved.has(s.content_alternative_id));
+  const historicalSources = sources.filter((s) => saved.has(s.content_alternative_id));
 
   useEffect(() => {
     if (!alternatives.length) {
@@ -194,14 +260,6 @@ export function VideoWorkspace({
       ? detailQuery.data.preview_token ?? null
       : null);
 
-  const isLockedSelection = Boolean(
-    selection &&
-      analysis &&
-      selection.analysis_id === analysis.analysis_id &&
-      selection.alternative_id === inspectedId &&
-      phase.status === 'selected',
-  );
-
   if (!audioSel) {
     return (
       <div className="wf-empty">
@@ -224,69 +282,87 @@ export function VideoWorkspace({
 
   return (
     <div className="wf-workspace">
-      <div className="wf-context-bar">
-        <BrandControl key={workflow.session + "/" + workflow.variant} workflow={workflow} />
-        {previous.length > 0 && <h3>{count} proposte video</h3>}
-        {sources.length > 0 ? (
-          <div
-            className="wf-source-tabs"
-            role="group"
-            aria-label="Sorgenti audio per Video"
-          >
-            {sources.map((source) => {
-              const id = source.content_alternative_id;
-              const name = workflow.phases.content.selection?.audio_sources?.find(
-                (s) => s.alternative_id === id,
-              )?.title;
-              const isCurrent = current === source;
-              const ready = Boolean(analysisFor(id));
-              return (
+      <div className="wf-context-bar wf-context-bar-compact">
+        <div className="wf-context-top-row">
+          {sources.length > 0 ? (
+            <div
+              className="wf-source-tabs"
+              role="group"
+              aria-label="Sorgenti audio per Video"
+            >
+              {(showHistorical || historical ? sources : activeSources.length ? activeSources : sources).map((source) => {
+                const id = source.content_alternative_id;
+                const name = workflow.phases.content.selection?.audio_sources?.find(
+                  (s) => s.alternative_id === id,
+                )?.title;
+                const isCurrent = current === source;
+                const ready = Boolean(analysisFor(id));
+                const isHist = saved.has(id);
+                return (
+                  <button
+                    type="button"
+                    key={id}
+                    aria-pressed={isCurrent}
+                    className={`wf-source-pill${isCurrent ? ' is-active' : ''}`}
+                    onClick={() => setTab(id)}
+                  >
+                    <span className="wf-source-pill-title">
+                      {name && name !== source.title ? `${name} · ` : ''}
+                      {source.title}
+                    </span>
+                    <span
+                      className={`pill ${ready ? (isHist ? 'pill-muted' : 'pill-selected') : 'pill-muted'}`}
+                    >
+                      {ready
+                        ? `${analysisFor(id)?.alternatives.length}${isHist ? ' · storico' : ''}`
+                        : 'Da analizzare'}
+                    </span>
+                  </button>
+                );
+              })}
+              {historicalSources.length > 0 && activeSources.length > 0 && (
                 <button
                   type="button"
-                  key={id}
-                  aria-pressed={isCurrent}
-                  className={`wf-source-pill${isCurrent ? ' is-active' : ''}`}
-                  onClick={() => setTab(id)}
+                  className="btn btn-ghost btn-sm wf-history-toggle"
+                  aria-expanded={showHistorical || Boolean(historical)}
+                  onClick={() => setShowHistorical((prev) => !prev)}
                 >
-                  <span className="wf-source-pill-title">
-                    {name && name !== source.title ? `${name} · ` : ''}
-                    {source.title}
-                  </span>
-                  <span
-                    className={`pill ${ready ? 'pill-selected' : 'pill-muted'}`}
-                  >
-                    {ready ? analysisFor(id)?.alternatives.length + (saved.has(id) ? ' · storico' : ' · in corso') : 'Da analizzare'}
-                  </span>
+                  {showHistorical || historical
+                    ? 'Nascondi storico'
+                    : `Storico (${historicalSources.length})`}
                 </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div />
-        )}
+              )}
+            </div>
+          ) : (
+            <div />
+          )}
 
-        <div className="wf-context-meta">
-          <span>
-            <strong>Audio bloccato ✓</strong> ·{' '}
-            <span className="tabular">{audioClipsCount} clip</span> ·{' '}
-            <span className="mono">{formatMs(audioDurationMs)}</span>
-            {!current && lockedAudioAlt?.title ? ` · ${lockedAudioAlt.title}` : ''}
-          </span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onGoToAudio}
-          >
-            Rivedi Audio
-          </button>
+          <div className="wf-context-meta">
+            <span>
+              <strong>Audio ✓</strong> ·{' '}
+              <span className="mono">{formatMs(audioDurationMs)}</span>
+              {!current && lockedAudioAlt?.title ? ` · ${lockedAudioAlt.title}` : ''}
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onGoToAudio}
+            >
+              Rivedi Audio
+            </button>
+          </div>
         </div>
+
+        <BrandControl key={workflow.session + "/" + workflow.variant} workflow={workflow} />
       </div>
 
-      <div className="wf-phase-head">
-        <p className="wf-eyebrow">Fase 3 · Video</p>
-        <h1 className="wf-page-title">
-          Scegli la <em>direzione visiva</em>
-        </h1>
+      <div className="wf-phase-head wf-phase-head-compact">
+        <div className="wf-phase-head-inline">
+          <p className="wf-eyebrow" style={{ margin: 0 }}>Fase 3 · Video</p>
+          <h1 className="wf-page-title wf-page-title-compact">
+            Scegli la <em>direzione visiva</em>
+          </h1>
+        </div>
         {analysis?.summary ? (
           <p className="wf-secondary wf-phase-summary">{analysis.summary}</p>
         ) : null}
@@ -334,8 +410,12 @@ export function VideoWorkspace({
           >
             {alternatives.map((alt) => {
               const isInspected = alt.alternative_id === inspectedId;
+              const altKey = analysis ? `${analysis.analysis_id}::${alt.alternative_id}` : '';
+              const isPicked = Boolean(altKey && pickedSet.has(altKey));
+              const isPrimary =
+                pickedChoices.length > 0 && choiceKey(pickedChoices[0]) === altKey;
               const isLocked =
-                selection?.analysis_id === analysis.analysis_id &&
+                selection?.analysis_id === analysis?.analysis_id &&
                 selection?.alternative_id === alt.alternative_id;
 
               return (
@@ -347,7 +427,7 @@ export function VideoWorkspace({
                   className={[
                     'wf-alt-card',
                     isInspected ? 'is-inspected' : '',
-                    isLocked ? 'is-locked' : '',
+                    isPicked || isLocked ? 'is-locked' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
@@ -359,7 +439,9 @@ export function VideoWorkspace({
                       {alt.rank === 1 ? (
                         <span className="pill pill-accent">Consigliata</span>
                       ) : null}
-                      {isLocked ? (
+                      {isPrimary ? (
+                        <span className="pill pill-selected">★ Primaria</span>
+                      ) : isPicked || isLocked ? (
                         <span className="pill pill-selected">Scelta ✓</span>
                       ) : null}
                       {alt.direction_label ? (
@@ -377,9 +459,7 @@ export function VideoWorkspace({
                           (alt.clips?.length ? sumClipDurationMs(alt.clips) : audioDurationMs)),
                       )}
                     </span>
-                    <span>{alt.style_profile || 'Standard'}</span>
-                    <span>{alt.visual_beats?.length ?? 0} beat</span>
-                    <span>{alt.commands?.length ?? 0} comandi</span>
+                    <span>{styleLabel(alt.style_profile)}</span>
                   </div>
                 </button>
               );
@@ -392,9 +472,6 @@ export function VideoWorkspace({
               className="wf-detail-pane"
               aria-label="Dettaglio direzione visiva"
             >
-              {workflow.sound_profile?.settings.director.automatic && (
-                <p>Regia sonora automatica · Moltisanti Signature · {workflow.sound_profile.settings.intensity}</p>
-              )}
               <div className="wf-detail-with-preview">
                 <AlternativePreview key={analysis.analysis_id + detail.alternative_id + ':' + workflow.sound_profile?.version}
                   session={workflow.session}
@@ -433,34 +510,24 @@ export function VideoWorkspace({
                     </div>
                   </div>
 
-                  <div className="wf-metrics-grid">
-                    <div className="wf-metric-box">
-                      <div className="wf-metric-label">Durata</div>
-                      <div className="wf-metric-value mono">
-                        {formatMs(effectiveDurationMs)}
-                      </div>
-                    </div>
-                    <div className="wf-metric-box">
-                      <div className="wf-metric-label">Stile</div>
-                      <div
-                        className="wf-metric-value"
-                        style={{ fontSize: '14px' }}
-                      >
-                        {detail.style_profile || '—'}
-                      </div>
-                    </div>
-                    <div className="wf-metric-box">
-                      <div className="wf-metric-label">Visual e beat</div>
-                      <div className="wf-metric-value tabular">
-                        {mergedBeats.length}
-                      </div>
-                    </div>
-                    <div className="wf-metric-box">
-                      <div className="wf-metric-label">Comandi</div>
-                      <div className="wf-metric-value tabular">
-                        {detail.commands?.length ?? 0}
-                      </div>
-                    </div>
+                  <div className="wf-human-meta" aria-label="Caratteristiche principali">
+                    <span className="mono wf-human-dur">{formatMs(effectiveDurationMs)}</span>
+                    <span className="wf-human-sep" aria-hidden="true">·</span>
+                    <span>{styleLabel(detail.style_profile)}</span>
+                    {mergedBeats.length > 0 ? (
+                      <>
+                        <span className="wf-human-sep" aria-hidden="true">·</span>
+                        <span className="tabular">{mergedBeats.length} visual</span>
+                      </>
+                    ) : null}
+                    {workflow.sound_profile?.settings.director.automatic ? (
+                      <>
+                        <span className="wf-human-sep" aria-hidden="true">·</span>
+                        <span className="pill pill-keep">
+                          Audio {workflow.sound_profile.settings.intensity}
+                        </span>
+                      </>
+                    ) : null}
                   </div>
 
                   {detail.rationale ? (
@@ -497,35 +564,42 @@ export function VideoWorkspace({
                     </div>
                   ) : null}
 
-                  {historical ? <p>Proposta precedente con il suo audio originale · Solo anteprima</p> :
-                  <div className="wf-action-inline">
-                    <input
-                      type="text"
-                      className="wf-input wf-selection-note"
-                      aria-label="Nota sulla scelta (opzionale)"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      placeholder="Nota opzionale sulla scelta…"
-                      disabled={selecting}
-                    />
-                    <button
-                      type="button"
-                      className={`btn btn-wrap ${isLockedSelection ? 'btn-keep' : 'btn-primary'}`}
-                      disabled={selecting || isLockedSelection}
-                      onClick={() =>
-                        onSelectAlternative(
-                          analysis.analysis_id,
-                          detail.alternative_id,
-                          reason.trim(),
-                        )
-                      }
-                    >
-                      {selecting
-                        ? 'Salvataggio…'
-                        : isLockedSelection
-                          ? 'Direzione scelta ✓'
-                          : 'Scegli questa direzione'}
-                    </button>
+                  {historical ? <p className="wf-muted" style={{ margin: 0, fontSize: '12.5px' }}>Proposta precedente con il suo audio originale · Solo anteprima</p> :
+                  <div className="wf-action-compact-wrap">
+                    <div className="wf-action-inline">
+                      {(() => {
+                        const herePicked = pickedSet.has(`${analysis.analysis_id}::${detail.alternative_id}`);
+                        return (
+                          <button
+                            type="button"
+                            className={`btn btn-wrap ${herePicked ? 'btn-keep' : 'btn-primary'}`}
+                            disabled={selecting || (!herePicked && pickedChoices.length >= 8)}
+                            onClick={() => togglePicked(analysis.analysis_id, detail.alternative_id)}
+                          >
+                            {herePicked ? 'Selezionata ✓ (rimuovi)' : '+ Aggiungi alla selezione'}
+                          </button>
+                        );
+                      })()}
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-expanded={noteOpen || Boolean(reason)}
+                        onClick={() => setNoteOpen((prev) => !prev)}
+                      >
+                        {noteOpen || reason ? 'Nascondi nota' : '+ Nota'}
+                      </button>
+                    </div>
+                    {(noteOpen || reason) && (
+                      <input
+                        type="text"
+                        className="wf-input wf-selection-note"
+                        aria-label="Nota sulla scelta (opzionale)"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        placeholder="Nota opzionale sulla scelta…"
+                        disabled={selecting}
+                      />
+                    )}
                   </div>}
 
                   <DetailTabs
@@ -535,15 +609,15 @@ export function VideoWorkspace({
                     tabs={[
                       {
                         id: 'beats',
-                        label: renderedVisuals.length ? 'Visual e beat' : 'Storyboard beat',
+                        label: renderedVisuals.length ? 'Visual e beat' : 'Storyboard',
                         count: mergedBeats.length,
                       },
+                      { id: 'notes', label: 'Note e limiti' },
                       {
                         id: 'commands',
-                        label: 'Comandi tipizzati',
+                        label: 'Dettagli tecnici',
                         count: detail.commands?.length ?? 0,
                       },
-                      { id: 'notes', label: 'Note e limiti' },
                     ]}
                   />
 
@@ -716,6 +790,77 @@ export function VideoWorkspace({
           ) : null}
         </div>
       )}
+
+      {!historical && (pickedChoices.length > 0 || savedVideoChoices.length > 0) ? (
+        <section className="wf-video-picked-bar" aria-label="Direzioni video selezionate">
+          <div className="wf-video-picked-list">
+            {currentPickedMeta.length === 0 ? (
+              <span className="wf-muted" style={{ fontSize: '12.5px' }}>
+                Seleziona una o più direzioni visive (anche da proposte audio diverse).
+              </span>
+            ) : (
+              currentPickedMeta.map(({ choice, title, sourceId, sourceTitle }, idx) => (
+                <div
+                  key={choiceKey(choice)}
+                  className={`wf-video-picked-chip${idx === 0 ? ' is-primary' : ''}`}
+                >
+                  <button
+                    type="button"
+                    className="wf-video-picked-jump"
+                    onClick={() => {
+                      if (sourceId) setTab(sourceId);
+                      pendingInspectId.current = choice.alternative_id;
+                      setInspectedId(choice.alternative_id);
+                    }}
+                  >
+                    {idx === 0 ? <span className="pill pill-accent">★ Primaria</span> : null}
+                    {sourceTitle ? <span className="wf-muted">{sourceTitle} ·</span> : null}
+                    <strong>{title}</strong>
+                  </button>
+                  {idx > 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      title="Imposta come primaria (applicata al montaggio)"
+                      onClick={() => promotePrimary(choice.analysis_id, choice.alternative_id)}
+                    >
+                      ★
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    aria-label={`Rimuovi ${title}`}
+                    onClick={() => togglePicked(choice.analysis_id, choice.alternative_id)}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          <button
+            type="button"
+            className={`btn btn-sm ${choicesUnchanged && pickedChoices.length > 0 ? 'btn-keep' : 'btn-primary'}`}
+            disabled={selecting || pickedChoices.length === 0 || choicesUnchanged}
+            onClick={() => {
+              const primary = pickedChoices[0];
+              onSelectAlternative(
+                primary.analysis_id,
+                primary.alternative_id,
+                reason.trim(),
+                pickedChoices,
+              );
+            }}
+          >
+            {selecting
+              ? 'Salvataggio…'
+              : choicesUnchanged && pickedChoices.length > 0
+                ? `Selezione bloccata (${pickedChoices.length}) ✓`
+                : `Blocca selezione Video (${pickedChoices.length})`}
+          </button>
+        </section>
+      ) : null}
 
       {detail && analysis && videoEditClips.length ? (
         <QuickCutDrawer

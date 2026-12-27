@@ -1,9 +1,16 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { advancedEditorUrl, mediaStreamUrl } from '../api/client';
-import type { JobState, ProjectSummary, TakeItem, WorkflowState } from '../api/types';
+import type {
+  JobState,
+  ProjectSummary,
+  TakeItem,
+  WorkflowBranchChoicesResult,
+  WorkflowState,
+} from '../api/types';
 import { formatMs } from '../utils/format';
 import { QuickCutDrawer } from './QuickCutDrawer';
 import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
+import { SoundTimelineDrawer } from './SoundTimelineDrawer';
 
 interface ReviewWorkspaceProps {
   workflow: WorkflowState;
@@ -11,7 +18,9 @@ interface ReviewWorkspaceProps {
   project: ProjectSummary | null;
   job: JobState;
   busy: boolean;
-  onApplyWorkflow: () => void;
+  onApplyWorkflow: (choice?: { analysisId: string; alternativeId: string }) => void;
+  onBranchVideoChoices?: () => Promise<WorkflowBranchChoicesResult>;
+  onSelectVariant?: (nextVariant: string) => void;
   onGeneratePreview: () => void;
   onApproveMontage: () => void;
   onExportVideo: () => void;
@@ -25,14 +34,29 @@ export function ReviewWorkspace({
   job,
   busy,
   onApplyWorkflow,
+  onBranchVideoChoices,
+  onSelectVariant,
   onGeneratePreview,
   onApproveMontage,
   onExportVideo,
   onGoToPhase,
 }: ReviewWorkspaceProps) {
   const [quickCutOpen, setQuickCutOpen] = useState(false);
+  const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
+  const [playerTimeMs, setPlayerTimeMs] = useState(0);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
+  const [branchedVariants, setBranchedVariants] = useState<
+    WorkflowBranchChoicesResult['created']
+  >([]);
   const { content, audio, video, review } = workflow.phases;
+  const audioClipsCount = project?.audio_clips?.length ?? 0;
+  const videoChoices = video.selection?.video_choices ?? [];
+  const [selectedChoiceKey, setSelectedChoiceKey] = useState('');
+  const activeVideoChoice =
+    videoChoices.find((c) => `${c.analysis_id}::${c.alternative_id}` === selectedChoiceKey) ??
+    videoChoices[0] ??
+    null;
   const allSelected = Boolean(
     content.selection && audio.selection && video.selection,
   );
@@ -67,10 +91,15 @@ export function ReviewWorkspace({
     )?.title ??
     audio.selection?.title;
 
-  const videoTitle =
+  const videoChoicesCount = video.selection?.video_choices?.length ?? 0;
+  const videoTitleBase =
     video.analysis?.alternatives.find(
       (a) => a.alternative_id === video.selection?.alternative_id,
     )?.title ?? video.selection?.title;
+  const videoTitle =
+    videoTitleBase && videoChoicesCount > 1
+      ? `${videoTitleBase} (+${videoChoicesCount - 1})`
+      : videoTitleBase;
 
   // Highlight only the single next required action
   const currentStep: 'apply' | 'preview' | 'approve' | 'export' | 'done' =
@@ -166,6 +195,91 @@ export function ReviewWorkspace({
         </button>
       </section>
 
+      {videoChoices.length > 1 ? (
+        <section className="wf-review-multichoice" aria-label="Direzioni video selezionate in Fase 3">
+          <div className="wf-review-multichoice-head">
+            <div>
+              <p className="wf-eyebrow" style={{ margin: 0 }}>
+                {videoChoices.length} direzioni scelte in Fase 3
+              </p>
+              <p className="wf-muted" style={{ margin: '2px 0 0', fontSize: '12px' }}>
+                Applica una direzione su questa variante per provarla, oppure crea varianti
+                separate per renderizzarle ed esportarle tutte.
+              </p>
+            </div>
+            {onBranchVideoChoices ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy || isJobRunning}
+                onClick={() => {
+                  void onBranchVideoChoices().then((res) => {
+                    setBranchedVariants(res.created);
+                  });
+                }}
+              >
+                Crea {videoChoices.length} varianti esportabili
+              </button>
+            ) : null}
+          </div>
+
+          <div className="wf-review-multichoice-pills" role="group" aria-label="Scegli direzione da applicare">
+            {videoChoices.map((choice, idx) => {
+              const key = `${choice.analysis_id}::${choice.alternative_id}`;
+              const isSelected = activeVideoChoice
+                ? `${activeVideoChoice.analysis_id}::${activeVideoChoice.alternative_id}` === key
+                : idx === 0;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={isSelected}
+                  className={`wf-source-pill${isSelected ? ' is-active' : ''}`}
+                  disabled={busy || isJobRunning || approved}
+                  onClick={() => setSelectedChoiceKey(key)}
+                >
+                  {idx === 0 ? <span className="pill pill-accent">★ Primaria</span> : null}
+                  <span>{choice.title || choice.alternative_id}</span>
+                </button>
+              );
+            })}
+            {activeVideoChoice && !approved ? (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={busy || isJobRunning}
+                onClick={() =>
+                  onApplyWorkflow({
+                    analysisId: activeVideoChoice.analysis_id,
+                    alternativeId: activeVideoChoice.alternative_id,
+                  })
+                }
+              >
+                Applica «{activeVideoChoice.title || activeVideoChoice.alternative_id}» qui
+              </button>
+            ) : null}
+          </div>
+
+          {branchedVariants.length > 0 ? (
+            <div className="wf-review-branched-row">
+              <span className="wf-muted" style={{ fontSize: '12px' }}>
+                Varianti create:
+              </span>
+              {branchedVariants.map((item) => (
+                <button
+                  key={item.variant}
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => onSelectVariant?.(item.variant)}
+                >
+                  Apri {item.variant} →
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       {/* Layer 2: 2-column player + linear 4-step checklist */}
       <section className="wf-review-split" aria-label="Anteprima e consegna">
         <div className="wf-card wf-review-monitor">
@@ -191,14 +305,29 @@ export function ReviewWorkspace({
                 {previewReady ? 'Pronta' : 'Da generare'}
               </span>
               {hasClips && !approved ? (
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  disabled={busy}
-                  onClick={() => setQuickCutOpen(true)}
-                >
-                  ✂ Taglia / Velocità
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={busy}
+                    onClick={() => setQuickCutOpen(true)}
+                  >
+                    ✂ Taglia / Velocità
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={busy}
+                    onClick={() => {
+                      if (videoRef.current) {
+                        setPlayerTimeMs(Math.round(videoRef.current.currentTime * 1000));
+                      }
+                      setSoundDrawerOpen(true);
+                    }}
+                  >
+                    ♪ Suoni ({audioClipsCount})
+                  </button>
+                </>
               ) : null}
             </div>
           </div>
@@ -206,11 +335,14 @@ export function ReviewWorkspace({
           {previewReady ? (
             <div className="wf-video-frame">
               <video
+                ref={videoRef}
                 key={previewUrl}
                 controls
                 playsInline
                 preload="metadata"
                 src={previewUrl}
+                onTimeUpdate={(e) => setPlayerTimeMs(Math.round(e.currentTarget.currentTime * 1000))}
+                onSeeked={(e) => setPlayerTimeMs(Math.round(e.currentTarget.currentTime * 1000))}
               />
             </div>
           ) : (
@@ -255,7 +387,16 @@ export function ReviewWorkspace({
               type="button"
               className={`btn btn-sm ${currentStep === 'apply' ? 'btn-primary' : 'btn-outline'}`}
               disabled={busy || isJobRunning || !allSelected || approved}
-              onClick={onApplyWorkflow}
+              onClick={() =>
+                onApplyWorkflow(
+                  activeVideoChoice
+                    ? {
+                        analysisId: activeVideoChoice.analysis_id,
+                        alternativeId: activeVideoChoice.alternative_id,
+                      }
+                    : undefined,
+                )
+              }
             >
               Applica
             </button>
@@ -345,30 +486,46 @@ export function ReviewWorkspace({
         </div>
       </section>
       {project && hasClips && !approved ? (
-        <QuickCutDrawer
-          open={quickCutOpen}
-          onClose={() => setQuickCutOpen(false)}
-          step="review"
-          workflow={workflow}
-          takes={takes}
-          clips={project.clips.map((c) => ({
-            asset_id: c.source.sha256,
-            start_ms: c.start_ms,
-            end_ms: c.end_ms,
-            reason: c.source.filename,
-            speed_pct: c.speed_pct,
-            muted: c.muted,
-          }))}
-          projectClips={project.clips}
-          contextTitle={`Montaggio finale (rev ${revision})`}
-          onSaved={({ commandsCount }) => {
-            setUndoNotice({
-              phase: 'review',
-              commandsCount,
-              text: 'Modifica applicata al montaggio finale.',
-            });
-          }}
-        />
+        <>
+          <QuickCutDrawer
+            open={quickCutOpen}
+            onClose={() => setQuickCutOpen(false)}
+            step="review"
+            workflow={workflow}
+            takes={takes}
+            clips={project.clips.map((c) => ({
+              asset_id: c.source.sha256,
+              start_ms: c.start_ms,
+              end_ms: c.end_ms,
+              reason: c.source.filename,
+              speed_pct: c.speed_pct,
+              muted: c.muted,
+            }))}
+            projectClips={project.clips}
+            contextTitle={`Montaggio finale (rev ${revision})`}
+            onSaved={({ commandsCount }) => {
+              setUndoNotice({
+                phase: 'review',
+                commandsCount,
+                text: 'Modifica applicata al montaggio finale.',
+              });
+            }}
+          />
+          <SoundTimelineDrawer
+            open={soundDrawerOpen}
+            onClose={() => setSoundDrawerOpen(false)}
+            workflow={workflow}
+            project={project}
+            playerTimeMs={playerTimeMs}
+            onChanged={(text) => {
+              setUndoNotice({
+                phase: 'review',
+                commandsCount: 1,
+                text,
+              });
+            }}
+          />
+        </>
       ) : null}
     </div>
   );

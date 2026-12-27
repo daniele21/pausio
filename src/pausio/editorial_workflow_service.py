@@ -1266,7 +1266,7 @@ def select_alternative(studio: Any, args: dict[str, Any], access: Any | None = N
         "alternative_id",
         "reason",
     }
-    optional = {"decision_mode", "alternative_ids", "audio_choices"}
+    optional = {"decision_mode", "alternative_ids", "audio_choices", "video_choices"}
     if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
         raise LibraryError("Parametri non validi.")
     with studio.lock, studio.library() as lib, lib._write():
@@ -1356,6 +1356,36 @@ def select_alternative(studio: Any, args: dict[str, Any], access: Any | None = N
             if any(refs[0][key] != args[key] for key in refs[0]):
                 raise LibraryError("La prima scelta deve corrispondere al ritmo indicato.")
             selection_payload["video_sources"] = sources
+        if "video_choices" in args:
+            refs = args["video_choices"]
+            if phase != "video" or not isinstance(refs, list) or not 1 <= len(refs) <= 8:
+                raise LibraryError("Scegli da una a otto direzioni Video.")
+            video = state["phases"]["video"]
+            current = video.get("by_source") or {"single": video["analysis"]}
+            chosen = []
+            seen_pairs = set()
+            for ref in refs:
+                if not isinstance(ref, dict) or set(ref) != {"analysis_id", "alternative_id"}:
+                    raise LibraryError("Riferimento Video non valido.")
+                pair = (ref["analysis_id"], ref["alternative_id"])
+                if not all(isinstance(x, str) and x for x in pair) or pair in seen_pairs:
+                    raise LibraryError("Riferimento Video duplicato o non valido.")
+                seen_pairs.add(pair)
+                row = next((r for r in current.values() if r and r["analysis_id"] == ref["analysis_id"]), None)
+                if not row or row.get("parent_selection_id") != parent_selection_id:
+                    raise LibraryError("Analisi Video non corrente.")
+                alt = _find_alternative(row, ref["alternative_id"])
+                chosen.append({
+                    **ref,
+                    "content_alternative_id": row.get("content_alternative_id"),
+                    "title": alt.get("title", ""),
+                    "direction_label": alt.get("direction_label", ""),
+                    "style_profile": alt.get("style_profile", ""),
+                    "duration_ms": alt.get("duration_ms"),
+                })
+            if any(refs[0][k] != args[k] for k in ("analysis_id", "alternative_id")):
+                raise LibraryError("La prima scelta deve corrispondere alla direzione indicata.")
+            selection_payload["video_choices"] = chosen
         if phase in ("audio", "video") and "content_alternative_id" in analysis:
             selection_payload["content_alternative_id"] = analysis["content_alternative_id"]
         selection_id = f"sel-{phase}-{uuid.uuid4().hex[:16]}"
@@ -1401,7 +1431,12 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
     existing ``ProjectTape`` history.
     """
     key = "scope" if access is not None else "session"
-    studio._keys(args, (key, "variant", "workflow_version", "revision", "phase"))
+    required = {key, "variant", "workflow_version", "revision", "phase"}
+    optional = {"analysis_id", "alternative_id"}
+    if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
+        raise LibraryError("Parametri non validi.")
+    if ("analysis_id" in args) != ("alternative_id" in args):
+        raise LibraryError("Specifica sia analysis_id sia alternative_id.")
     with studio.lock, studio.library() as lib, lib._write():
         session, variant, tape, _, takes, _ = _resolve_context(
             studio, lib, args, access, key=key
@@ -1424,8 +1459,23 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
         if phase == "audio" and len(lock.get("video_sources", [])) > 1:
             raise LibraryError("Scegli il Video prima di applicare più ritmi.")
 
-        ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
-        alt = _find_alternative(ana, lock["alternative_id"])
+        target_ana_id = lock["analysis_id"]
+        target_alt_id = lock["alternative_id"]
+        if "analysis_id" in args:
+            if phase != "video":
+                raise LibraryError("La scelta puntuale è supportata solo nella fase Video.")
+            req_pair = (args["analysis_id"], args["alternative_id"])
+            allowed = {(lock["analysis_id"], lock["alternative_id"])} | {
+                (c["analysis_id"], c["alternative_id"])
+                for c in lock.get("video_choices", [])
+                if isinstance(c, dict) and "analysis_id" in c and "alternative_id" in c
+            }
+            if req_pair not in allowed:
+                raise LibraryError("La direzione richiesta non è tra quelle bloccate in fase Video.")
+            target_ana_id, target_alt_id = req_pair
+
+        ana = store.get_analysis(lib.db, session, variant, target_ana_id)
+        alt = _find_alternative(ana, target_alt_id)
         assert ana is not None
         proposed, _, _, applied_commands = _materialize_alt(
             studio,
@@ -1448,6 +1498,250 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
             "workflow": updated_state,
             "revision": proposed.revision,
             "applied_commands": applied_commands,
+        }
+
+
+def _slugify_variant(base: str, suffix: str, taken: set[str]) -> str:
+    clean_base = re.sub(r"[^a-z0-9_-]+", "-", base.lower()).strip("-_") or "bozza"
+    clean_suffix = re.sub(r"[^a-z0-9_-]+", "-", suffix.lower()).strip("-_") or "v"
+    prefix = f"{clean_base[:34]}-{clean_suffix[:18]}".strip("-_")
+    if not prefix or not prefix[0].isalnum():
+        prefix = f"v-{prefix}"
+    candidate = prefix[:58]
+    n = 2
+    while candidate in taken or not _VARIANT_SLUG_RE.fullmatch(candidate):
+        tail = f"-{n}"
+        candidate = f"{prefix[: 58 - len(tail)]}{tail}"
+        n += 1
+    taken.add(candidate)
+    return candidate
+
+
+def branch_video_choices(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
+    """Branch each locked Phase-3 video_choice into its own materialized, unapproved variant."""
+    from . import montage_variants
+
+    key = "scope" if access is not None else "session"
+    required = {key, "variant", "workflow_version", "revision"}
+    optional = {"prefix"}
+    if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
+        raise LibraryError("Parametri non validi.")
+    with studio.lock, studio.library() as lib, lib._write():
+        session, variant, tape, actor, takes, durations = _resolve_context(
+            studio, lib, args, access, key=key
+        )
+        if access is not None:
+            access.limit(access.starts, 6)
+        _check_revision(tape, args["revision"])
+        state = _compute_state(studio, lib, session, variant, tape, takes)
+        if args["workflow_version"] != state["workflow_version"]:
+            raise store.ConflictError("Versione del workflow superata. Rileggi lo stato.")
+        if state["brief_fingerprint"] is None or state["brief"] is None:
+            raise LibraryError("Salva prima il brief editoriale.")
+        video_lock = state["locks"].get("video")
+        audio_lock = state["locks"].get("audio")
+        content_lock = state["locks"].get("content")
+        if not video_lock or not audio_lock or not content_lock:
+            raise LibraryError("Blocca prima Contenuti, Audio e Video.")
+
+        choices = video_lock.get("video_choices") or [
+            {"analysis_id": video_lock["analysis_id"], "alternative_id": video_lock["alternative_id"]}
+        ]
+        if not 1 <= len(choices) <= 8:
+            raise LibraryError("Numero di direzioni Video non valido.")
+
+        raw_prefix = args.get("prefix")
+        base_prefix = raw_prefix.strip() if isinstance(raw_prefix, str) and raw_prefix.strip() else variant
+        existing_rows = lib.db.execute(
+            "SELECT variant FROM assemblies WHERE session_id=?", (session,)
+        ).fetchall()
+        taken = {r["variant"] for r in existing_rows}
+
+        brief = deepcopy(state["brief"])
+        brief_fp = state["brief_fingerprint"]
+        takes_fp = state["takes_fingerprint"]
+        created: list[dict[str, Any]] = []
+
+        for idx, choice in enumerate(choices, start=1):
+            src_v_ana = store.get_analysis(lib.db, session, variant, choice["analysis_id"])
+            if src_v_ana is None or src_v_ana.get("phase") != "video":
+                raise LibraryError("Analisi Video non trovata per una delle scelte.")
+            alt = _find_alternative(src_v_ana, choice["alternative_id"])
+            slug_hint = alt.get("title") or choice["alternative_id"]
+            target_variant = _slugify_variant(base_prefix, f"{idx}-{slug_hint}", taken)
+
+            new_tape = montage_variants.create(lib, session, target_variant)
+            if access is not None:
+                access.variants.add(target_variant)
+                access.agent_variants.add(target_variant)
+
+            ver = store.save_brief(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=0,
+                brief=brief,
+                brief_fp=brief_fp,
+            )
+
+            # Copy content lock
+            src_c_ana = store.get_analysis(lib.db, session, variant, content_lock["analysis_id"])
+            if src_c_ana is None:
+                raise LibraryError("Analisi Contenuti sorgente mancante.")
+            c_ana_id = f"ana-content-{uuid.uuid4().hex[:16]}"
+            ver = store.save_analysis(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=ver,
+                analysis_id=c_ana_id,
+                phase="content",
+                payload=_clean_analysis_payload(src_c_ana),
+                actor=actor,
+                brief_fp=brief_fp,
+                takes_fp=takes_fp,
+                parent_selection_id=None,
+            )["version"]
+            c_sel_id = f"sel-content-{uuid.uuid4().hex[:16]}"
+            ver = store.save_selection(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=ver,
+                selection_id=c_sel_id,
+                phase="content",
+                payload=_clean_selection_payload(content_lock),
+                actor=actor,
+                analysis_id=c_ana_id,
+                brief_fp=brief_fp,
+                takes_fp=takes_fp,
+                parent_selection_id=None,
+            )["version"]
+
+            # Copy matching audio lock (resolving source when multi-audio)
+            origin_cid = src_v_ana.get("content_alternative_id")
+            audio_entry = next(
+                (s for s in audio_lock.get("video_sources", []) if s.get("content_alternative_id") == origin_cid),
+                None,
+            )
+            src_a_ana_id = audio_entry["analysis_id"] if audio_entry else audio_lock["analysis_id"]
+            src_a_alt_id = audio_entry["alternative_id"] if audio_entry else audio_lock["alternative_id"]
+            src_a_ana = store.get_analysis(lib.db, session, variant, src_a_ana_id)
+            if src_a_ana is None:
+                raise LibraryError("Analisi Audio sorgente mancante.")
+            a_ana_payload = _clean_analysis_payload(src_a_ana)
+            if src_a_ana.get("content_alternative_id"):
+                a_ana_payload["content_alternative_id"] = src_a_ana["content_alternative_id"]
+            a_ana_id = f"ana-audio-{uuid.uuid4().hex[:16]}"
+            ver = store.save_analysis(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=ver,
+                analysis_id=a_ana_id,
+                phase="audio",
+                payload=a_ana_payload,
+                actor=actor,
+                brief_fp=brief_fp,
+                takes_fp=takes_fp,
+                parent_selection_id=c_sel_id,
+            )["version"]
+            a_sel_payload = _clean_selection_payload(audio_lock)
+            a_sel_payload["alternative_id"] = src_a_alt_id
+            a_sel_payload.pop("video_sources", None)
+            if src_a_ana.get("content_alternative_id"):
+                a_sel_payload["content_alternative_id"] = src_a_ana["content_alternative_id"]
+            a_sel_id = f"sel-audio-{uuid.uuid4().hex[:16]}"
+            ver = store.save_selection(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=ver,
+                selection_id=a_sel_id,
+                phase="audio",
+                payload=a_sel_payload,
+                actor=actor,
+                analysis_id=a_ana_id,
+                brief_fp=brief_fp,
+                takes_fp=takes_fp,
+                parent_selection_id=c_sel_id,
+            )["version"]
+
+            # Copy video analysis and single locked selection for this choice
+            v_ana_payload = _clean_analysis_payload(src_v_ana)
+            if origin_cid:
+                v_ana_payload["content_alternative_id"] = origin_cid
+            v_ana_id = f"ana-video-{uuid.uuid4().hex[:16]}"
+            ver = store.save_analysis(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=ver,
+                analysis_id=v_ana_id,
+                phase="video",
+                payload=v_ana_payload,
+                actor=actor,
+                brief_fp=brief_fp,
+                takes_fp=takes_fp,
+                parent_selection_id=a_sel_id,
+            )["version"]
+            v_sel_payload = wf.validate_selection(
+                "video",
+                src_v_ana,
+                choice["alternative_id"],
+                video_lock.get("reason", "") or f"Variante da {variant}",
+                decision_mode=video_lock.get("decision_mode", "human"),
+            )
+            if origin_cid:
+                v_sel_payload["content_alternative_id"] = origin_cid
+            v_sel_id = f"sel-video-{uuid.uuid4().hex[:16]}"
+            ver = store.save_selection(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=ver,
+                selection_id=v_sel_id,
+                phase="video",
+                payload=v_sel_payload,
+                actor=actor,
+                analysis_id=v_ana_id,
+                brief_fp=brief_fp,
+                takes_fp=takes_fp,
+                parent_selection_id=a_sel_id,
+            )["version"]
+
+            # Materialize directly onto the new variant's ProjectTape (unapproved)
+            target_state = _compute_state(studio, lib, session, target_variant, new_tape, takes)
+            target_v_ana = store.get_analysis(lib.db, session, target_variant, v_ana_id)
+            assert target_v_ana is not None
+            target_alt = _find_alternative(target_v_ana, choice["alternative_id"])
+            proposed, _, _, _ = _materialize_alt(
+                studio,
+                lib,
+                session,
+                target_variant,
+                new_tape,
+                target_state,
+                "video",
+                target_v_ana,
+                target_alt,
+                audio_lock=target_state["locks"].get("audio"),
+                allow_previous_video=False,
+            )
+            studio._check_sources(lib, session, proposed, verify=True)
+            studio._save(lib, session, target_variant, proposed)
+
+            created.append({
+                "variant": target_variant,
+                "title": alt.get("title", target_variant),
+                "analysis_id": v_ana_id,
+                "alternative_id": choice["alternative_id"],
+                "revision": proposed.revision,
+            })
+
+        return {
+            "source_variant": variant,
+            "created": created,
         }
 
 

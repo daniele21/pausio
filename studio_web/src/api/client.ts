@@ -10,6 +10,7 @@ import type {
   WorkflowAnalysisPayload,
   WorkflowApplyPayload,
   WorkflowApplyResult,
+  WorkflowBranchChoicesResult,
   WorkflowBriefPayload,
   WorkflowRestorePayload,
   WorkflowRestoreResult,
@@ -235,6 +236,19 @@ export function applyWorkflowPhase(
   payload: WorkflowApplyPayload,
 ): Promise<WorkflowApplyResult> {
   return apiPost<WorkflowApplyResult>('/api/library/workflow-apply', payload);
+}
+
+export function branchWorkflowChoices(payload: {
+  session: string;
+  variant: string;
+  workflow_version: number;
+  revision: number;
+  prefix?: string;
+}): Promise<WorkflowBranchChoicesResult> {
+  return apiPost<WorkflowBranchChoicesResult>(
+    '/api/library/workflow-branch-choices',
+    payload,
+  );
 }
 
 export function restoreWorkflowAnalysis(

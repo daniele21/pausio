@@ -121,6 +121,7 @@ export function AudioWorkspace({
   );
 
   const [picked, setPicked] = useState<Record<string, string>>(initialPicked);
+  const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState(phase.selection?.reason ?? '');
   const [inspectedId, setInspectedId] = useState<string>('');
   const pendingInspectId = useRef<string>('');
@@ -328,13 +329,23 @@ export function AudioWorkspace({
               <strong>Ascolta</strong> per valutare i raccordi senza effetti.
             </span>
             <div className="wf-selection-bar-actions">
-              <input
-                className="wf-input wf-selection-note"
-                aria-label="Nota sulla scelta audio"
-                placeholder="Nota opzionale…"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
+              {noteOpen || note ? (
+                <input
+                  className="wf-input wf-selection-note"
+                  aria-label="Nota sulla scelta audio"
+                  placeholder="Nota opzionale…"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                aria-expanded={noteOpen || Boolean(note)}
+                onClick={() => setNoteOpen((prev) => !prev)}
+              >
+                {noteOpen || note ? 'Nascondi nota' : '+ Nota'}
+              </button>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
