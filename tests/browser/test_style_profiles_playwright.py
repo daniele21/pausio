@@ -59,7 +59,7 @@ class StyleProfileUI(unittest.TestCase):
                     status.wait_for(state="visible")
                     self.assertIn("Nessuno stile applicato", status.inner_text())
                     choices = page.get_by_role("group", name="Profilo")
-                    self.assertEqual(choices.get_by_role("radio").count(), 5)
+                    self.assertEqual(choices.get_by_role("radio").count(), 6)
                     self.assertTrue(choices.get_by_role("radio", name="Editorial Tech").is_visible())
                     self.assertTrue(page.locator("#style-profile-moltisanti_signature").is_checked())
                     # Apply is never available before a preview of the exact draft.

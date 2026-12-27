@@ -451,7 +451,7 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     evidence=json.loads(evidence_file.read_text());self.assertEqual(len(evidence['takes']),2);self.assertFalse(evidence['transcripts_included'])
                     page.locator('#mode-edit').click()
                     if not page.locator('#director-consent').evaluate('el => el.open'):page.locator('#director-consent > summary').click()
-                    page.locator('#variant-name').fill('angle-a');page.locator('#create-variant button').click();wait_until(page, "() => !document.querySelector('#project-actions').hidden && !document.querySelector('#variant-name').disabled")
+                    page.locator('#variant-name').fill('angle-a');page.locator('#create-variant').get_by_role('button', name='Crea', exact=True).click();wait_until(page, "() => !document.querySelector('#project-actions').hidden && !document.querySelector('#variant-name').disabled")
                     take=page.locator('.library-take').nth(0);take.get_by_role('button',name='Guarda take-1.mp4').click()
                     wait_until(page, "() => document.querySelector('#take-player').readyState>=1",timeout=20000)
                     self.assertIn('proxy=',page.locator('#take-player').get_attribute('src'))
@@ -496,7 +496,7 @@ class SessionWorkbenchAudit(unittest.TestCase):
                     # Confirm persisted history after full page reload and independent B.
                     page.reload();wait_until(page, "() => document.querySelectorAll('.library-clip').length===2 && !document.querySelector('#download').hidden")
                     if not page.locator('#director-consent').evaluate('el => el.open'):page.locator('#director-consent > summary').click()
-                    page.locator('#variant-name').fill('angle-b');page.locator('#create-variant button').click();wait_until(page, "() => document.querySelector('#variant-picker').value==='angle-b' && document.querySelectorAll('.library-clip').length===0")
+                    page.locator('#variant-name').fill('angle-b');page.locator('#create-variant').get_by_role('button', name='Crea', exact=True).click();wait_until(page, "() => document.querySelector('#variant-picker').value==='angle-b' && document.querySelectorAll('.library-clip').length===0")
                     if not page.locator('#master-options').evaluate('el => el.open'):page.locator('#master-options > summary').click()
                     self.assertFalse(page.locator('#master-enabled').is_checked())
                     proposal={'format':'pausio.montage-proposal','schema_version':1,'session':evidence['session'],'variant':'angle-b','expected_revision':0,'clips':[{'asset_id':t['asset_id'],'start_ms':200,'end_ms':800} for t in evidence['takes']]}
