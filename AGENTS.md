@@ -25,7 +25,7 @@ Pausio is a local-first, reviewable editor for natural talking-head videos. Read
 
 ## Production tree v3 (in progress on `feature/production-tree`)
 
-New work on the creation process follows [docs/PRODUCTION_TREE_PLAN.md](docs/PRODUCTION_TREE_PLAN.md) and its ADR in `docs/DECISIONS.md`: one immutable proposal tree per project (Storie → Tagli → Grafica → Suono → Esporta), project-scoped AI Director grant, human-only approval of one or many final videos, and removal of `/` (v10) and `/library` after the parity checklist. For v3 code, the ADR supersedes the variant-bound grant, "final approval terminates the grant", "one variant selector" and `studio_static` classic-script rules below; legacy code keeps them until the switch. Respect the track file ownership and the frozen contracts in §7 of the plan.
+New work on the creation process follows [docs/PRODUCTION_TREE_PLAN.md](docs/PRODUCTION_TREE_PLAN.md) and its ADR in `docs/DECISIONS.md`: one immutable proposal tree per project (Storie → Tagli → Grafica → Suono → Esporta) whose proposals are authored only by the AI Director over MCP (Pausio serves evidence, validates, measures, renders and records author requests, never generates proposals), project-scoped AI Director grant, human-only approval of one or many final videos, and removal of `/` (v10) and `/library` after the parity checklist. For v3 code, the ADR supersedes the variant-bound grant, "final approval terminates the grant", "one variant selector" and `studio_static` classic-script rules below; legacy code keeps them until the switch. Respect the track file ownership and the frozen contracts in §7 of the plan.
 
 ## Relevant local agent skills
 

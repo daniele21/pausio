@@ -885,6 +885,13 @@ tools expose overlapping paths.
    revoke or widen its grant.
 6. The legacy v10 editor (`/`) and `/library` are removed after the parity
    checklist in the plan is green; `/workflow` becomes `/`. `/capture` stays.
+7. **Proposals are authored only by the AI Director** (e.g. ChatGPT over MCP)
+   at every stage. Pausio never generates proposals: it serves read-only
+   evidence (transcripts, word timing, VAD pauses, frames, audio), validates
+   and measures proposals server-side, renders, stores the tree and records the
+   author's requests to the Director. The author chooses, refines (derived
+   proposals) and asks for new proposals; automatic suggesters and rhythm
+   trials are retired.
 
 **Superseded rules (effective for v3 work now, for all code at the switch).**
 AGENTS.md rules on variant-bound grants, "final approval terminates" the grant,
