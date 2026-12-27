@@ -56,6 +56,7 @@ export function SoundDirection({
   const [result, setResult] = useState<Plan>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const plan = dirty || result?.revision !== revision ? undefined : result;
   const patch = (values: Partial<Director>) => {
     setResult(undefined);
@@ -94,106 +95,28 @@ export function SoundDirection({
       setBusy(false);
     }
   }
+  const hookSummary = config.hook_ms ? `${config.hook_ms} ms` : 'auto';
   return (
     <fieldset className="direction" disabled={busy}>
       <h3>Regia sonora</h3>
-      <label>
+      <label className="sp-check-row">
         <input
           type="checkbox"
           checked={config.automatic}
           onChange={(e) => patch({ automatic: e.target.checked })}
         />
-        Applica alle proposte Video di Moltisanti Signature
+        <span>Applica alle proposte Video di Moltisanti Signature</span>
       </label>
-      <label>
+      <label className="sp-check-row">
         <input
           type="checkbox"
           checked={config.visuals}
           onChange={(e) => patch({ visuals: e.target.checked })}
         />
-        Sincronizza con grafiche, scene, zoom e transizioni
+        <span>Sincronizza con grafiche, scene, zoom e transizioni</span>
       </label>
-      <div className="sound-grid">
-        {(
-          [
-            ['hook_ms', 'Fine hook (ms)', 0, 3600000],
-            ['spacing_ms', 'Distanza accenti (ms)', 0, 10000],
-            ['max_cues', 'Massimo eventi', 1, 12],
-          ] as const
-        ).map(([key, title, min, max]) => (
-          <label key={key}>
-            {title}
-            <input
-              type="number"
-              min={min}
-              max={max}
-              value={config[key]}
-              onChange={(e) => patch({ [key]: Number(e.target.value) })}
-            />
-          </label>
-        ))}
-      </div>
-      <p>
-        Con 0 la regia stima la fine dell’hook e usa la distanza del profilo. I marker hanno
-        priorità sugli effetti visivi.
-      </p>
-      {config.markers.map((m, i) => (
-        <div className="sound-grid" key={i}>
-          <label>
-            Evento {i + 1}
-            <select
-              value={m.slot}
-              onChange={(e) =>
-                patch({
-                  markers: config.markers.map((x, j) =>
-                    i === j ? { ...x, slot: e.target.value } : x,
-                  ),
-                })
-              }
-            >
-              {Object.keys(fields)
-                .filter((k) => k.startsWith('U') || k === 'complete')
-                .map((k) => (
-                  <option key={k} value={k}>
-                    {fields[k].label}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Tempo (ms)
-            <input
-              type="number"
-              min={0}
-              max={3600000}
-              value={m.at_ms}
-              onChange={(e) =>
-                patch({
-                  markers: config.markers.map((x, j) =>
-                    i === j ? { ...x, at_ms: Number(e.target.value) } : x,
-                  ),
-                })
-              }
-            />
-          </label>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => patch({ markers: config.markers.filter((_, j) => i !== j) })}
-          >
-            Rimuovi marker
-          </button>
-        </div>
-      ))}
-      <div className="sound-grid">
-        <button
-          className="btn btn-outline btn-sm"
-          type="button"
-          disabled={config.markers.length >= 12}
-          onClick={() => patch({ markers: [...config.markers, { slot: 'complete', at_ms: 0 }] })}
-        >
-          Aggiungi marker
-        </button>
+
+      <div className="sp-action-row">
         <button
           className="btn btn-outline btn-sm"
           type="button"
@@ -202,22 +125,42 @@ export function SoundDirection({
         >
           Calcola sulla bozza
         </button>
+        {dirty && (
+          <span className="sp-card-hint">
+            Salva prima le modifiche per calcolare sulla bozza.
+          </span>
+        )}
       </div>
+
       {plan && (
-        <div>
-          <p>
-            Hook a {plan.hook_ms} ms · {plan.manual_count} tracce manuali preservate
-          </p>
-          {plan.cues.map((c, i) => (
-            <p key={i}>
-              <strong>
-                {c.start_ms} ms · {c.sound}
-              </strong>{' '}
-              · {c.reason} · {c.duration_ms} ms · {c.gain_db} dB
-            </p>
-          ))}
+        <div className="sp-plan-card">
+          <div className="sp-plan-head">
+            <span>
+              Hook a <strong className="tabular">{plan.hook_ms} ms</strong>
+            </span>
+            <span className="pill pill-muted">
+              {plan.manual_count} tracce manuali preservate
+            </span>
+          </div>
+          {plan.cues.length > 0 && (
+            <div className="sp-cue-list">
+              {plan.cues.map((c, i) => (
+                <div className="sp-cue-row" key={i}>
+                  <span>
+                    <strong>
+                      {c.start_ms} ms · {c.sound}
+                    </strong>{' '}
+                    · {c.reason}
+                  </span>
+                  <span className="sp-cue-meta">
+                    {c.duration_ms} ms · {c.gain_db} dB
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
           {plan.skipped.length > 0 && (
-            <details>
+            <details className="sp-inline-details">
               <summary>Eventi esclusi ({plan.skipped.length})</summary>
               {plan.skipped.map((c, i) => (
                 <p key={i}>
@@ -226,27 +169,150 @@ export function SoundDirection({
               ))}
             </details>
           )}
-          {plan.missing.length > 0 && <p>Sincronizza da Drive · {plan.missing.join(', ')}</p>}
+          {plan.missing.length > 0 && (
+            <p className="sp-callout">Sincronizza da Drive · {plan.missing.join(', ')}</p>
+          )}
           {plan.smart_mix && (
-            <p>
+            <p className="sp-card-hint">
               Mix intelligente · musica fino a −{plan.smart_mix.music_duck_db} dB · limite{' '}
               {plan.smart_mix.ceiling_db} dBFS
             </p>
           )}
           {plan.commands.length > 0 ? (
-            <button className="btn btn-primary btn-sm" type="button" onClick={() => run(true)}>
-              Applica alla bozza · {plan.commands.filter((c) => c.type === 'audio.add').length}{' '}
-              aggiunte, {plan.commands.filter((c) => c.type === 'audio.remove').length} rimozioni
-              {plan.commands.some((c) => c.type === 'audio.mixer.configure') ? ' · mixer' : ''}
-            </button>
+            <div className="sp-action-row">
+              <button className="btn btn-primary btn-sm" type="button" onClick={() => run(true)}>
+                Applica alla bozza · {plan.commands.filter((c) => c.type === 'audio.add').length}{' '}
+                aggiunte, {plan.commands.filter((c) => c.type === 'audio.remove').length} rimozioni
+                {plan.commands.some((c) => c.type === 'audio.mixer.configure') ? ' · mixer' : ''}
+              </button>
+            </div>
           ) : (
-            <p>
+            <p className="sp-card-hint">
               {plan.blocked ? 'Sincronizza prima di sostituire la regia.' : 'Nessuna modifica.'}
             </p>
           )}
         </div>
       )}
-      <div role="status">{busy ? 'Calcolo in corso…' : message}</div>
+
+      <div className="sp-disclosure">
+        <button
+          type="button"
+          className="sp-disclosure-btn"
+          aria-expanded={advancedOpen}
+          onClick={() => setAdvancedOpen((prev) => !prev)}
+        >
+          <strong>Tempi e marker manuali</strong>
+          <span className="sp-disclosure-meta">
+            <span className="pill pill-muted tabular">
+              Hook {hookSummary} · {config.markers.length} marker
+            </span>
+            <svg
+              className="sp-chevron"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 6l4 4 4-4" />
+            </svg>
+          </span>
+        </button>
+        {advancedOpen && (
+          <div className="sp-disclosure-body">
+            <div className="sound-grid">
+              {(
+                [
+                  ['hook_ms', 'Fine hook (ms)', 0, 3600000],
+                  ['spacing_ms', 'Distanza accenti (ms)', 0, 10000],
+                  ['max_cues', 'Massimo eventi', 1, 12],
+                ] as const
+              ).map(([key, title, min, max]) => (
+                <label key={key}>
+                  {title}
+                  <input
+                    type="number"
+                    min={min}
+                    max={max}
+                    value={config[key]}
+                    onChange={(e) => patch({ [key]: Number(e.target.value) })}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="sp-card-hint">
+              Con 0 la regia stima la fine dell’hook e usa la distanza del profilo. I marker hanno
+              priorità sugli effetti visivi.
+            </p>
+            {config.markers.map((m, i) => (
+              <div className="sp-marker-row" key={i}>
+                <label>
+                  Evento {i + 1}
+                  <select
+                    value={m.slot}
+                    onChange={(e) =>
+                      patch({
+                        markers: config.markers.map((x, j) =>
+                          i === j ? { ...x, slot: e.target.value } : x,
+                        ),
+                      })
+                    }
+                  >
+                    {Object.keys(fields)
+                      .filter((k) => k.startsWith('U') || k === 'complete')
+                      .map((k) => (
+                        <option key={k} value={k}>
+                          {fields[k].label}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Tempo (ms)
+                  <input
+                    type="number"
+                    min={0}
+                    max={3600000}
+                    value={m.at_ms}
+                    onChange={(e) =>
+                      patch({
+                        markers: config.markers.map((x, j) =>
+                          i === j ? { ...x, at_ms: Number(e.target.value) } : x,
+                        ),
+                      })
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => patch({ markers: config.markers.filter((_, j) => i !== j) })}
+                >
+                  Rimuovi marker
+                </button>
+              </div>
+            ))}
+            <div className="sp-action-row">
+              <button
+                className="btn btn-outline btn-sm"
+                type="button"
+                disabled={config.markers.length >= 12}
+                onClick={() =>
+                  patch({ markers: [...config.markers, { slot: 'complete', at_ms: 0 }] })
+                }
+              >
+                Aggiungi marker
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="sp-status" role="status">
+        {busy ? 'Calcolo in corso…' : message}
+      </div>
     </fieldset>
   );
 }

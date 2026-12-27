@@ -1,7 +1,7 @@
 import { QualityControls, SoundQuality, type QualitySettings } from './SoundQuality';
 import { SmartMix, type Mix } from './SmartMix';
 import { SoundDirection, type Director } from './SoundDirection';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiPost } from '../api/client';
 import type { WorkflowState } from '../api/types';
@@ -42,6 +42,96 @@ type Result = {
     | { status: 'failed' | 'idle' }
     | { status: 'done'; added: string[]; unchanged: string[]; failed: Record<string, string> };
 };
+type TabKey = 'library' | 'preferences' | 'quality';
+
+const CATEGORY_ORDER = [
+  'Musica',
+  'Post-hook',
+  'Riser Dry',
+  'Riser + impatto',
+  'UI Minimal',
+  'UI Expressive',
+  'AI Complete',
+  'Outro A',
+  'Outro B',
+];
+
+const CATEGORY_HINTS: Record<string, string> = {
+  Musica: 'Basi musicali da 90 s per il letto del video',
+  'Post-hook': 'Accenti netti subito dopo l’apertura',
+  'Riser Dry': 'Salite pulite senza colpo finale',
+  'Riser + impatto': 'Salite con impatto integrato',
+  'UI Minimal': 'Tocchi discreti per grafiche, numeri e micro-interazioni',
+  'UI Expressive': 'Varianti più presenti per grafiche e transizioni',
+  'AI Complete': 'Segnali di conferma per risposte e risultati',
+  'Outro A': 'Firme sonore per chiusura chiara / avorio',
+  'Outro B': 'Firme sonore per chiusura scura / navy',
+};
+
+const PROFILE_LABELS: Record<string, string> = {
+  auto: 'Auto (adattivo)',
+  creator: 'Creator (parlato diretto)',
+  dynamic: 'Dynamic (ritmo veloce)',
+  documentary: 'Documentary (disteso)',
+};
+
+const INTENSITY_LABELS: Record<string, string> = {
+  off: 'Off (disattivato)',
+  minimal: 'Minimal (essenziale)',
+  balanced: 'Balanced (equilibrato)',
+  expressive: 'Expressive (marcato)',
+};
+
+const DEFAULT_OPEN_GROUPS = new Set(['Musica', 'Post-hook']);
+
+function formatDuration(ms: number): string {
+  if (ms >= 60000) {
+    const totalSec = Math.round(ms / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = String(totalSec % 60).padStart(2, '0');
+    return `${mins}:${secs}`;
+  }
+  if (ms >= 1000) {
+    return `${(ms / 1000).toLocaleString('it-IT', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 2,
+    })} s`;
+  }
+  return `${ms} ms`;
+}
+
+function Chevron() {
+  return (
+    <svg
+      className="sp-chevron"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6l4 4 4-4" />
+    </svg>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path d="M4 2.8v10.4a.6.6 0 0 0 .92.51l8.2-5.2a.6.6 0 0 0 0-1.02l-8.2-5.2A.6.6 0 0 0 4 2.8Z" />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <rect x="3.5" y="3.5" width="9" height="9" rx="1.6" />
+    </svg>
+  );
+}
 
 export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
   const cache = useQueryClient();
@@ -49,19 +139,39 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
   const [draft, setDraft] = useState<{ version: number; settings: Settings }>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [slot, setSlot] = useState('music');
-  const [id, setId] = useState('');
-  const [audio, setAudio] = useState<{ url: string; name: string }>();
-  useEffect(
-    () => () => {
-      if (audio) URL.revokeObjectURL(audio.url);
-    },
-    [audio],
-  );
-  const scope = w ? { session: w.session, variant: w.variant } : {};
+  const [tab, setTab] = useState<TabKey>('library');
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set(DEFAULT_OPEN_GROUPS));
+  const [slotsOpen, setSlotsOpen] = useState(false);
   const [open, setOpen] = useState(false);
+
+  // Non-blocking audio preview & local blob cache
+  const [loadingSoundId, setLoadingSoundId] = useState<string | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const [audio, setAudio] = useState<{ id: string; url: string; name: string; category: string }>();
+  const blobCacheRef = useRef<Map<string, string>>(new Map());
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const reqTokenRef = useRef(0);
+
+  const clearAudioCache = () => {
+    reqTokenRef.current += 1;
+    audioRef.current?.pause();
+    for (const url of blobCacheRef.current.values()) {
+      URL.revokeObjectURL(url);
+    }
+    blobCacheRef.current.clear();
+    setAudio(undefined);
+    setPlayingId(null);
+    setLoadingSoundId(null);
+  };
+
+  useEffect(() => () => clearAudioCache(), []);
+
+  const scope = w ? { session: w.session, variant: w.variant } : {};
+
   useEffect(() => {
     if (!open || data?.sync.status !== 'running') return;
     let active = true;
@@ -79,9 +189,11 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
       clearTimeout(timer);
     };
   }, [open, data, w?.session, w?.variant]);
+
   async function run(op: string, fields: object = {}) {
     setBusy(true);
     setMessage('');
+    setErrorMsg('');
     try {
       const reading = op === 'get-sound-library';
       const next = await apiPost<Result>(
@@ -100,15 +212,42 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
         });
       }
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Operazione non riuscita.');
+      setErrorMsg(e instanceof Error ? e.message : 'Operazione non riuscita.');
     } finally {
       setBusy(false);
     }
   }
+
   async function listen(item: Item) {
-    setBusy(true);
-    setMessage('');
-    setAudio(undefined);
+    setErrorMsg('');
+    // Toggle pause/stop if clicking the currently active track
+    if (audio?.id === item.id && audioRef.current) {
+      if (!audioRef.current.paused && !audioRef.current.ended) {
+        audioRef.current.pause();
+        setPlayingId(null);
+      } else {
+        audioRef.current.currentTime = 0;
+        try {
+          await audioRef.current.play();
+          setPlayingId(item.id);
+        } catch {
+          setPlayingId(null);
+        }
+      }
+      return;
+    }
+
+    const cachedUrl = blobCacheRef.current.get(item.id);
+    if (cachedUrl) {
+      reqTokenRef.current += 1;
+      setLoadingSoundId(null);
+      setAudio({ id: item.id, url: cachedUrl, name: item.name, category: item.category });
+      setPlayingId(item.id);
+      return;
+    }
+
+    const token = ++reqTokenRef.current;
+    setLoadingSoundId(item.id);
     try {
       const res = await fetch('/api/library/audition-brand-sound', {
         method: 'POST',
@@ -116,322 +255,752 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
         body: JSON.stringify({ ...scope, start_ms: 0, sound_id: item.id }),
       });
       if (!res.ok) throw new Error('Audio non disponibile. Ripeti la sincronizzazione.');
-      setAudio({ url: URL.createObjectURL(await res.blob()), name: item.name });
+      const url = URL.createObjectURL(await res.blob());
+      if (token !== reqTokenRef.current) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      blobCacheRef.current.set(item.id, url);
+      setAudio({ id: item.id, url, name: item.name, category: item.category });
+      setPlayingId(item.id);
     } catch (e) {
-      setMessage(String(e));
+      if (token === reqTokenRef.current) {
+        setErrorMsg(e instanceof Error ? e.message : 'Audio non disponibile.');
+        setPlayingId(null);
+      }
     } finally {
-      setBusy(false);
+      if (token === reqTokenRef.current) {
+        setLoadingSoundId(null);
+      }
     }
   }
+
+  function closePlayer() {
+    reqTokenRef.current += 1;
+    audioRef.current?.pause();
+    setAudio(undefined);
+    setPlayingId(null);
+    setLoadingSoundId(null);
+  }
+
   const settings = draft?.settings ?? data?.settings;
   const change = (patch: Partial<Settings>) => {
-    if (data && settings)
+    if (data && settings) {
       setDraft({
         version: draft?.version ?? data.version,
         settings: { ...settings, ...patch },
       });
+    }
   };
   const entry = settings?.slots[slot];
   const edit = (patch: Partial<Slot>) => {
-    if (settings && entry) change({ slots: { ...settings.slots, [slot]: { ...entry, ...patch } } });
+    if (settings && entry) {
+      change({ slots: { ...settings.slots, [slot]: { ...entry, ...patch } } });
+    }
   };
+
   const resolved = data?.resolved[slot];
   const assigned = data?.catalog.find(
     (a) => a.id === (entry?.sound === 'auto' ? resolved : entry?.sound),
   );
-  const matches =
-    data?.catalog.filter(
-      (a) =>
-        (!category || a.category === category) &&
-        [a.name, a.id, a.description, a.use].join(' ').toLowerCase().includes(search.toLowerCase()),
-    ) ?? [];
-  const item = matches.find((a) => a.id === id) ?? matches[0];
+
+  const cachedCount = data ? data.catalog.filter((x) => x.cached).length : 0;
+  const totalCount = data ? data.catalog.length : 0;
+
+  const query = search.trim().toLowerCase();
+  const orderedCategories = useMemo(() => {
+    if (!data) return [];
+    const present = [...new Set(data.catalog.map((x) => x.category))];
+    const known = CATEGORY_ORDER.filter((c) => present.includes(c));
+    const extras = present.filter((c) => !CATEGORY_ORDER.includes(c));
+    return [...known, ...extras];
+  }, [data]);
+
+  const searchMatches = useMemo(() => {
+    if (!data) return [];
+    if (!query) return data.catalog;
+    return data.catalog.filter((a) =>
+      [a.name, a.id, a.description, a.use, a.category].join(' ').toLowerCase().includes(query),
+    );
+  }, [data, query]);
+
+  const countsByCategory = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of searchMatches) {
+      map.set(item.category, (map.get(item.category) ?? 0) + 1);
+    }
+    return map;
+  }, [searchMatches]);
+
+  const groupedMatches = useMemo(() => {
+    const targetCats = category ? [category] : orderedCategories;
+    const groups: { category: string; items: Item[] }[] = [];
+    for (const cat of targetCats) {
+      const items = searchMatches.filter((a) => a.category === cat);
+      if (items.length > 0) groups.push({ category: cat, items });
+    }
+    return groups;
+  }, [searchMatches, orderedCategories, category]);
+
+  const activeSoundIds = useMemo(() => {
+    const set = new Set<string>();
+    if (!data || !settings) return set;
+    for (const [k, s] of Object.entries(settings.slots)) {
+      if (s.sound === 'off') continue;
+      if (s.sound === 'auto') {
+        const res = data.resolved[k];
+        if (res) set.add(res);
+      } else {
+        set.add(s.sound);
+      }
+    }
+    return set;
+  }, [data, settings]);
+
+  const customizedSlotCount = useMemo(() => {
+    if (!settings) return 0;
+    return Object.values(settings.slots).filter(
+      (s) => s.sound !== 'auto' || s.offset_ms !== 0,
+    ).length;
+  }, [settings]);
+
+  const forceExpand = Boolean(category || query);
+  const allGroupsExpanded =
+    orderedCategories.length > 0 && orderedCategories.every((c) => openGroups.has(c));
+
+  const toggleGroup = (cat: string) => {
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(cat)) next.delete(cat);
+      else next.add(cat);
+      return next;
+    });
+  };
+
+  const toggleAllGroups = () => {
+    setOpenGroups(allGroupsExpanded ? new Set() : new Set(orderedCategories));
+  };
+
+  const findSlotForItem = (soundId: string) => {
+    if (!data) return undefined;
+    return Object.keys(data.fields).find((k) => data.fields[k].choices.includes(soundId));
+  };
+
+  const handleAssignItem = (item: Item) => {
+    if (!data || !settings) return;
+    const target = findSlotForItem(item.id);
+    if (!target) return;
+    setSlot(target);
+    change({
+      slots: {
+        ...settings.slots,
+        [target]: {
+          ...settings.slots[target],
+          sound: item.id,
+        },
+      },
+    });
+    setErrorMsg('');
+    setMessage('Selezionato per ' + data.fields[target].label + '. Salva per confermare.');
+  };
+
+  const summaryPill = data ? (
+    <span className={cachedCount === totalCount ? 'pill pill-keep tabular' : 'pill pill-accent tabular'}>
+      {cachedCount}/{totalCount} locali
+    </span>
+  ) : (
+    <span className="pill pill-muted">Apri</span>
+  );
+
   return (
     <details
       className="sound-panel"
       onToggle={(e) => {
         if (e.target !== e.currentTarget) return;
-        setOpen(e.currentTarget.open);
-        if (!e.currentTarget.open) setAudio(undefined);
+        const isOpen = e.currentTarget.open;
+        setOpen(isOpen);
+        if (!isOpen) clearAudioCache();
         else if (!busy && !draft) void run('get-sound-library');
       }}
     >
-      <summary>Identità sonora · Moltisanti Signature</summary>
-      <p>
-        {w
-          ? w.session + ' / ' + w.variant + ' · Le preferenze guidano il Director.'
-          : 'Scegli una variante per salvare le preferenze.'}{' '}
-        I suoni locali sono disponibili in tutti i montaggi.
-      </p>
-      <fieldset disabled={busy}>
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          onClick={() => run('get-sound-library')}
-        >
-          {draft ? 'Scarta modifiche e ricarica' : 'Ricarica'}
-        </button>
+      <summary className="sp-summary">
+        <div className="sp-summary-main">
+          <span className="sp-summary-title">Identità sonora · Moltisanti Signature</span>
+          <span className="sp-summary-sub">
+            {w
+              ? `${w.session} / ${w.variant} · Libreria suoni, regia e mix`
+              : 'Catalogo locale · 75 suoni divisi per categoria'}
+          </span>
+        </div>
+        <div className="sp-summary-meta">
+          {draft && <span className="pill pill-accent">Modifiche non salvate</span>}
+          {summaryPill}
+          <Chevron />
+        </div>
+      </summary>
+
+      <div className="sp-body">
         {data && settings && entry && (
-          <>
-            <h3>
-              Libreria · {data.catalog.filter((x) => x.cached).length}/{data.catalog.length} locali
-            </h3>
+          <div className="sp-tabs" role="tablist" aria-label="Sezioni identità sonora">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'library'}
+              className={`sp-tab${tab === 'library' ? ' is-active' : ''}`}
+              onClick={() => setTab('library')}
+            >
+              <span>Libreria suoni</span>
+              <span className="sp-tab-badge">
+                {cachedCount}/{totalCount}
+              </span>
+            </button>
+            {w && (
+              <>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'preferences'}
+                  className={`sp-tab${tab === 'preferences' ? ' is-active' : ''}`}
+                  onClick={() => setTab('preferences')}
+                >
+                  <span>Regia e preferenze</span>
+                  <span className="sp-tab-badge">{settings.intensity}</span>
+                  {draft && <span className="sp-unsaved-dot" aria-label="Modifiche non salvate" />}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'quality'}
+                  className={`sp-tab${tab === 'quality' ? ' is-active' : ''}`}
+                  onClick={() => setTab('quality')}
+                >
+                  <span>Controllo qualità</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
+        {!data && (
+          <div className="sp-action-row">
             <button
               type="button"
               className="btn btn-outline btn-sm"
-              disabled={data.sync.status === 'running'}
-              onClick={() => run('sync-sound-library')}
+              disabled={busy}
+              onClick={() => run('get-sound-library')}
             >
-              Sincronizza da Drive
+              Ricarica
             </button>
-            <div role="status">
-              {data.sync.status === 'running' && (
-                <>
-                  Verifica in corso · {data.sync.done}/{data.catalog.length}
-                </>
-              )}
-              {data.sync.status === 'failed' &&
-                'Sincronizzazione interrotta. Verifica la cartella locale e riprova.'}
-              {data.sync.status === 'done' && (
-                <>
-                  {data.sync.added.length} nuovi, {data.sync.unchanged.length} già verificati.{' '}
-                  {Object.keys(data.sync.failed).length
-                    ? 'File mancanti o non validi: ' + Object.keys(data.sync.failed).join(', ')
-                    : 'Sincronizzazione completa.'}
-                </>
-              )}
-            </div>
-            {!data.drive_configured && (
-              <p>
-                Avvia Studio con PAUSIO_DRIVE_VIDEO_ASSETS impostato sulla cartella locale “05 —
-                Video Assets” di Drive per desktop.
-              </p>
-            )}
-            <div className="sound-grid">
-              <label>
-                Cerca
-                <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
-              </label>
-              <label>
-                Categoria
-                <select value={category} onChange={(e) => setCategory(e.target.value)}>
-                  <option value="">Tutte</option>
-                  {[...new Set(data.catalog.map((x) => x.category))].map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {item ? (
-              <>
-                <label>
-                  Suoni ({matches.length})
-                  <select value={item.id} onChange={(e) => setId(e.target.value)}>
-                    {matches.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.id} · {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>
-                  {item.description} {item.use} · {item.duration_ms} ms · Picco {item.peak_ms} ms
-                </p>
-                <div className="sound-grid">
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    disabled={!item.cached}
-                    onClick={() => listen(item)}
-                  >
-                    Ascolta {item.id}
-                  </button>
-                  {w && (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => {
-                        const target = Object.keys(data.fields).find((k) =>
-                          data.fields[k].choices.includes(item.id),
+          </div>
+        )}
+
+        <fieldset disabled={busy}>
+          {data && settings && entry && (
+            <>
+              {tab === 'library' && (
+                <div className="sp-tabpanel" role="tabpanel" aria-label="Libreria suoni">
+                  <div className="sp-lib-bar">
+                    <div className="sp-lib-title">
+                      <h3>
+                        Libreria · {cachedCount}/{totalCount} locali
+                      </h3>
+                      <span
+                        className={data.drive_configured ? 'pill pill-keep' : 'pill pill-accent'}
+                      >
+                        {data.drive_configured ? 'Drive pronto' : 'Drive non configurato'}
+                      </span>
+                    </div>
+                    <div className="sp-lib-actions">
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={data.sync.status === 'running'}
+                        onClick={() => run('sync-sound-library')}
+                      >
+                        Sincronizza da Drive
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => run('get-sound-library')}
+                      >
+                        {draft ? 'Scarta modifiche e ricarica' : 'Ricarica'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="sp-status" role="status">
+                    {data.sync.status === 'running' && (
+                      <>
+                        Verifica in corso · {data.sync.done}/{totalCount}
+                      </>
+                    )}
+                    {data.sync.status === 'failed' &&
+                      'Sincronizzazione interrotta. Verifica la cartella locale e riprova.'}
+                    {data.sync.status === 'done' && (
+                      <>
+                        {data.sync.added.length} nuovi, {data.sync.unchanged.length} già verificati.{' '}
+                        {Object.keys(data.sync.failed).length
+                          ? 'File mancanti o non validi: ' + Object.keys(data.sync.failed).join(', ')
+                          : 'Sincronizzazione completa.'}
+                      </>
+                    )}
+                  </div>
+
+                  {!data.drive_configured && (
+                    <p className="sp-callout">
+                      Avvia Studio con <code>PAUSIO_DRIVE_VIDEO_ASSETS</code> impostato sulla
+                      cartella locale “05 — Video Assets” di Drive per desktop.
+                    </p>
+                  )}
+
+                  {audio && (
+                    <div className="sp-player-dock" role="region" aria-label="Lettore anteprima">
+                      <div className="sp-player-meta">
+                        <span className="sp-id">{audio.id}</span>
+                        <strong>{audio.name}</strong>
+                        <span className="pill pill-muted">{audio.category}</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={closePlayer}
+                      >
+                        Chiudi
+                      </button>
+                      <audio
+                        ref={audioRef}
+                        aria-label={audio.name}
+                        controls
+                        autoPlay
+                        src={audio.url}
+                        onPlay={() => setPlayingId(audio.id)}
+                        onPause={() => setPlayingId((prev) => (prev === audio.id ? null : prev))}
+                        onEnded={() => setPlayingId((prev) => (prev === audio.id ? null : prev))}
+                      />
+                    </div>
+                  )}
+
+                  <div className="sp-filter-bar">
+                    <div className="sp-search-row">
+                      <div className="sp-search-wrap">
+                        <input
+                          type="search"
+                          aria-label="Cerca suono"
+                          placeholder="Cerca per nome, codice (es. U07-M, H1) o uso…"
+                          value={search}
+                          onChange={(e) => setSearch(e.target.value)}
+                        />
+                        {search && (
+                          <button
+                            type="button"
+                            className="sp-search-clear"
+                            aria-label="Pulisci ricerca"
+                            onClick={() => setSearch('')}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                      {!forceExpand && orderedCategories.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={toggleAllGroups}
+                        >
+                          {allGroupsExpanded ? 'Comprimi tutte' : 'Espandi tutte'}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="sp-cat-pills" role="group" aria-label="Filtra per categoria">
+                      <button
+                        type="button"
+                        className={`sp-cat-pill${category === '' ? ' is-active' : ''}`}
+                        aria-pressed={category === ''}
+                        onClick={() => setCategory('')}
+                      >
+                        <span>Tutte</span>
+                        <span className="sp-cat-count">{searchMatches.length}</span>
+                      </button>
+                      {orderedCategories.map((cat) => {
+                        const count = countsByCategory.get(cat) ?? 0;
+                        const active = category === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            className={`sp-cat-pill${active ? ' is-active' : ''}`}
+                            aria-pressed={active}
+                            onClick={() => setCategory(active ? '' : cat)}
+                          >
+                            <span>{cat}</span>
+                            <span className="sp-cat-count">{count}</span>
+                          </button>
                         );
-                        if (!target) return;
-                        setSlot(target);
-                        change({
-                          slots: {
-                            ...settings.slots,
-                            [target]: {
-                              ...settings.slots[target],
-                              sound: item.id,
-                            },
-                          },
-                        });
-                        setMessage(
-                          'Selezionato per ' +
-                            data.fields[target].label +
-                            '. Salva per confermare.',
+                      })}
+                    </div>
+                  </div>
+
+                  {groupedMatches.length > 0 ? (
+                    <div className="sp-groups">
+                      {groupedMatches.map(({ category: cat, items }) => {
+                        const isExpanded = forceExpand || openGroups.has(cat);
+                        return (
+                          <section className="sp-group" key={cat} aria-label={cat}>
+                            <button
+                              type="button"
+                              className="sp-group-head"
+                              aria-expanded={isExpanded}
+                              onClick={() => toggleGroup(cat)}
+                              disabled={forceExpand}
+                            >
+                              <span className="sp-group-head-main">
+                                <strong>{cat}</strong>
+                                {CATEGORY_HINTS[cat] && <span>{CATEGORY_HINTS[cat]}</span>}
+                              </span>
+                              <span className="sp-group-head-meta">
+                                <span className="pill pill-muted tabular">{items.length}</span>
+                                <Chevron />
+                              </span>
+                            </button>
+
+                            {isExpanded && (
+                              <div className="sp-group-list">
+                                {items.map((item) => {
+                                  const isPlaying = playingId === item.id;
+                                  const isLoading = loadingSoundId === item.id;
+                                  const targetSlot = w ? findSlotForItem(item.id) : undefined;
+                                  const explicitlyAssigned =
+                                    Boolean(targetSlot) &&
+                                    settings.slots[targetSlot!].sound === item.id;
+                                  const isInUse = activeSoundIds.has(item.id);
+                                  return (
+                                    <div
+                                      key={item.id}
+                                      className={`sp-row${isPlaying ? ' is-playing' : ''}`}
+                                    >
+                                      <button
+                                        type="button"
+                                        className={`sp-play-btn${isPlaying ? ' is-playing' : ''}`}
+                                        aria-label={`${isPlaying ? 'Ferma' : 'Ascolta'} ${item.id}`}
+                                        disabled={!item.cached || isLoading}
+                                        onClick={() => void listen(item)}
+                                      >
+                                        {isPlaying ? <StopIcon /> : <PlayIcon />}
+                                        <span>
+                                          {isLoading ? 'Carico…' : isPlaying ? 'Ferma' : 'Ascolta'}
+                                        </span>
+                                      </button>
+
+                                      <div className="sp-row-body">
+                                        <div className="sp-row-title">
+                                          <span className="sp-id">{item.id}</span>
+                                          <span className="sp-row-name">{item.name}</span>
+                                          <span className="sp-dur">
+                                            {formatDuration(item.duration_ms)}
+                                          </span>
+                                          {isInUse && <span className="pill pill-keep">In uso</span>}
+                                          {!item.cached && (
+                                            <span className="pill pill-muted">Non locale</span>
+                                          )}
+                                        </div>
+                                        <span className="sp-row-use">{item.use}</span>
+                                        <span className="sp-row-desc">
+                                          {item.description} · Picco {item.peak_ms} ms
+                                        </span>
+                                      </div>
+
+                                      {w && targetSlot && (
+                                        <div className="sp-row-actions">
+                                          {explicitlyAssigned ? (
+                                            <span className="pill pill-accent">Assegnato</span>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              className="btn btn-outline btn-sm"
+                                              aria-label={`Usa ${item.id} per ${data.fields[targetSlot].label}`}
+                                              onClick={() => handleAssignItem(item)}
+                                            >
+                                              Usa
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </section>
                         );
-                      }}
-                    >
-                      Usa per questo evento
-                    </button>
+                      })}
+                    </div>
+                  ) : (
+                    <div className="sp-empty">
+                      <p>Nessun suono trovato per i filtri selezionati.</p>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => {
+                          setSearch('');
+                          setCategory('');
+                        }}
+                      >
+                        Mostra tutti i suoni
+                      </button>
+                    </div>
                   )}
                 </div>
-              </>
-            ) : (
-              <p>Nessun suono trovato.</p>
-            )}
-            {audio && <audio aria-label={audio.name} controls autoPlay src={audio.url} />}
-            {w && (
-              <>
-                <h3>Preferenze di questa variante</h3>
-                <div className="sound-grid">
-                  <label>
-                    Profilo
-                    <select
-                      aria-label="Profilo"
-                      value={settings.profile}
-                      onChange={(e) => change({ profile: e.target.value })}
+              )}
+
+              {tab === 'preferences' && w && (
+                <div className="sp-tabpanel" role="tabpanel" aria-label="Regia e preferenze">
+                  <div className="sp-card">
+                    <h3>Preferenze di questa variante</h3>
+                    <p className="sp-card-hint">
+                      {w.session} / {w.variant} · Le preferenze guidano il Director. I suoni
+                      locali sono disponibili in tutti i montaggi.
+                    </p>
+                    <div className="sound-grid">
+                      <label>
+                        Profilo
+                        <select
+                          aria-label="Profilo"
+                          value={settings.profile}
+                          onChange={(e) => change({ profile: e.target.value })}
+                        >
+                          {data.profiles.map((x) => (
+                            <option key={x} value={x}>
+                              {PROFILE_LABELS[x] ?? x}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Intensità
+                        <select
+                          aria-label="Intensità"
+                          value={settings.intensity}
+                          onChange={(e) => change({ intensity: e.target.value })}
+                        >
+                          {data.intensities.map((x) => (
+                            <option key={x} value={x}>
+                              {INTENSITY_LABELS[x] ?? x}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+
+                  <SoundDirection
+                    key={data.version}
+                    session={w.session}
+                    variant={w.variant}
+                    revision={data.revision}
+                    version={data.version}
+                    config={settings.director}
+                    dirty={!!draft}
+                    fields={data.fields}
+                    change={(director) => change({ director })}
+                    reload={() => run('get-sound-library')}
+                  />
+
+                  <section className="sp-disclosure" aria-label="Personalizza singoli eventi">
+                    <button
+                      type="button"
+                      className="sp-disclosure-btn"
+                      aria-expanded={slotsOpen}
+                      onClick={() => setSlotsOpen((prev) => !prev)}
                     >
-                      {data.profiles.map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Intensità
-                    <select
-                      value={settings.intensity}
-                      onChange={(e) => change({ intensity: e.target.value })}
-                    >
-                      {data.intensities.map((x) => (
-                        <option key={x}>{x}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Evento
-                    <select value={slot} onChange={(e) => setSlot(e.target.value)}>
-                      {Object.entries(data.fields).map(([k, f]) => (
-                        <option key={k} value={k}>
-                          {f.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Suono assegnato
-                    <select value={entry.sound} onChange={(e) => edit({ sound: e.target.value })}>
-                      {data.fields[slot].choices.map((x) => (
-                        <option key={x} value={x}>
-                          {x} {data.catalog.find((a) => a.id === x)?.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Volume · {entry.gain_db} dB
-                    <input
-                      type="range"
-                      min="-36"
-                      max="12"
-                      value={entry.gain_db}
-                      onChange={(e) => edit({ gain_db: Number(e.target.value) })}
-                    />
-                  </label>
-                  <label>
-                    Offset (ms)
-                    <input
-                      type="number"
-                      min="-5000"
-                      max="5000"
-                      value={entry.offset_ms}
-                      onChange={(e) => edit({ offset_ms: Number(e.target.value) })}
-                    />
-                  </label>
+                      <strong>
+                        Personalizza singoli eventi ({Object.keys(data.fields).length} slot)
+                      </strong>
+                      <span className="sp-disclosure-meta">
+                        <span
+                          className={
+                            customizedSlotCount > 0 ? 'pill pill-accent' : 'pill pill-muted'
+                          }
+                        >
+                          {customizedSlotCount > 0
+                            ? `${customizedSlotCount} personalizzati`
+                            : 'Tutti auto'}
+                        </span>
+                        <Chevron />
+                      </span>
+                    </button>
+                    {slotsOpen && (
+                      <div className="sp-disclosure-body">
+                        <div className="sound-grid">
+                          <label>
+                            Evento
+                            <select value={slot} onChange={(e) => setSlot(e.target.value)}>
+                              {Object.entries(data.fields).map(([k, f]) => (
+                                <option key={k} value={k}>
+                                  {f.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Suono assegnato
+                            <select
+                              value={entry.sound}
+                              onChange={(e) => edit({ sound: e.target.value })}
+                            >
+                              {data.fields[slot].choices.map((x) => {
+                                const catalogItem = data.catalog.find((a) => a.id === x);
+                                const resolvedItem = data.catalog.find((a) => a.id === resolved);
+                                const labelText =
+                                  x === 'auto'
+                                    ? `Auto (${resolved ? resolved + (resolvedItem ? ' · ' + resolvedItem.name : '') : 'disattivato'})`
+                                    : x === 'off'
+                                      ? 'Disattivato'
+                                      : `${x}${catalogItem ? ' · ' + catalogItem.name : ''}`;
+                                return (
+                                  <option key={x} value={x}>
+                                    {labelText}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </label>
+                          <label>
+                            Volume · {entry.gain_db} dB
+                            <input
+                              type="range"
+                              min="-36"
+                              max="12"
+                              value={entry.gain_db}
+                              onChange={(e) => edit({ gain_db: Number(e.target.value) })}
+                            />
+                          </label>
+                          <label>
+                            Offset (ms)
+                            <input
+                              type="number"
+                              min="-5000"
+                              max="5000"
+                              value={entry.offset_ms}
+                              onChange={(e) => edit({ offset_ms: Number(e.target.value) })}
+                            />
+                          </label>
+                        </div>
+                        <p className="sp-card-hint">
+                          Scelta salvata per questo evento · {resolved ?? 'disattivato'}{' '}
+                          {data.catalog.find((a) => a.id === resolved)?.name}
+                        </p>
+                        {settings.slots.riser.sound.endsWith('-I') && (
+                          <p className="sp-callout">
+                            Il riser include già il colpo. L’accento dopo l’hook viene sospeso.
+                          </p>
+                        )}
+                        {assigned && entry.sound !== 'auto' && (
+                          <div className="sp-action-row">
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              disabled={!assigned.cached || loadingSoundId === assigned.id}
+                              onClick={() => void listen(assigned)}
+                            >
+                              {playingId === assigned.id
+                                ? `Ferma ${assigned.name}`
+                                : `Prova ${assigned.name}`}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+
+                  <SmartMix
+                    value={settings.smart_mix}
+                    change={(smart_mix) => change({ smart_mix })}
+                  />
                 </div>
-                <p>
-                  Scelta salvata per questo evento · {resolved ?? 'disattivato'}{' '}
-                  {data.catalog.find((a) => a.id === resolved)?.name}
-                </p>
-                {settings.slots.riser.sound.endsWith('-I') && (
-                  <p>Il riser include già il colpo. L’accento dopo l’hook viene sospeso.</p>
-                )}
-                {assigned && entry.sound !== 'auto' && (
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    disabled={!assigned.cached}
-                    onClick={() => listen(assigned)}
-                  >
-                    Prova {assigned.name}
-                  </button>
-                )}
-                <SmartMix
-                  value={settings.smart_mix}
-                  change={(smart_mix) => change({ smart_mix })}
-                />
-                <SoundDirection
-                  key={data.version}
-                  session={w.session}
-                  variant={w.variant}
-                  revision={data.revision}
-                  version={data.version}
-                  config={settings.director}
-                  dirty={!!draft}
-                  fields={data.fields}
-                  change={(director) => change({ director })}
-                  reload={() => run('get-sound-library')}
-                />
-                <QualityControls
-                  value={settings.quality}
-                  change={(quality) => change({ quality })}
-                />
-                {draft && <p>Modifiche da salvare · versione {draft.version}</p>}
+              )}
+
+              {tab === 'quality' && w && (
+                <div className="sp-tabpanel" role="tabpanel" aria-label="Controllo qualità">
+                  {open && !busy && (
+                    <SoundQuality
+                      key={[
+                        w.session,
+                        w.variant,
+                        w.workflow_version,
+                        w.revision,
+                        w.sound_profile?.version,
+                        data.revision,
+                        data.version,
+                        data.sync.status,
+                        !!draft,
+                      ].join('/')}
+                      scope={{
+                        session: w.session,
+                        variant: w.variant,
+                        revision: data.revision,
+                        version: data.version,
+                      }}
+                      disabledReason={
+                        draft
+                          ? 'Salva o scarta le modifiche prima del controllo.'
+                          : data.sync.status === 'running'
+                            ? 'Attendi la sincronizzazione dei suoni.'
+                            : w.revision > data.revision ||
+                                (w.sound_profile?.version ?? 0) > data.version
+                              ? 'Ricarica la bozza prima del controllo.'
+                              : ''
+                      }
+                    />
+                  )}
+                  <QualityControls
+                    value={settings.quality}
+                    change={(quality) => change({ quality })}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </fieldset>
+
+        {w && data && (draft || tab === 'preferences') && (
+          <div className={`sp-savebar${draft ? ' is-dirty' : ''}`}>
+            <span>
+              {draft
+                ? `Modifiche da salvare · versione ${draft.version}`
+                : 'Tutte le preferenze sono salvate.'}
+            </span>
+            <div className="sp-savebar-actions">
+              {draft && (
                 <button
                   type="button"
-                  disabled={!draft}
-                  className="btn btn-primary btn-sm"
-                  onClick={() => run('save-sound-profile', draft)}
+                  className="btn btn-outline btn-sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setDraft(undefined);
+                    setMessage('Modifiche scartate.');
+                  }}
                 >
-                  Salva preferenze audio
+                  Scarta
                 </button>
-                {open && !busy && (
-                  <SoundQuality
-                    key={[
-                      w.session,
-                      w.variant,
-                      w.workflow_version,
-                      w.revision,
-                      w.sound_profile?.version,
-                      data.revision,
-                      data.version,
-                      data.sync.status,
-                      !!draft,
-                    ].join('/')}
-                    scope={{
-                      session: w.session,
-                      variant: w.variant,
-                      revision: data.revision,
-                      version: data.version,
-                    }}
-                    disabledReason={
-                      draft
-                        ? 'Salva o scarta le modifiche prima del controllo.'
-                        : data.sync.status === 'running'
-                          ? 'Attendi la sincronizzazione dei suoni.'
-                          : w.revision > data.revision ||
-                              (w.sound_profile?.version ?? 0) > data.version
-                            ? 'Ricarica la bozza prima del controllo.'
-                            : ''
-                    }
-                  />
-                )}
-              </>
-            )}
-          </>
+              )}
+              <button
+                type="button"
+                disabled={!draft || busy}
+                className="btn btn-primary btn-sm"
+                onClick={() => run('save-sound-profile', draft)}
+              >
+                Salva preferenze audio
+              </button>
+            </div>
+          </div>
         )}
-      </fieldset>
-      <div role="status">{busy ? 'Operazione in corso…' : message}</div>
+
+        <div className={`sp-status${errorMsg ? ' sp-status-error' : ''}`} role="status">
+          {busy ? 'Operazione in corso…' : errorMsg || message}
+        </div>
+      </div>
     </details>
   );
 }

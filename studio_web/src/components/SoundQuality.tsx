@@ -33,6 +33,12 @@ const labels = {
   fail: 'Problema rilevato',
   pending: 'Da misurare',
 };
+const pillClass = {
+  pass: 'pill pill-keep',
+  review: 'pill pill-accent',
+  fail: 'pill pill-danger',
+  pending: 'pill pill-muted',
+};
 
 function level(value: number | null, unit: string) {
   return typeof value === 'number'
@@ -85,21 +91,30 @@ export function SoundQuality({ scope, disabledReason }: { scope: Scope; disabled
   }
   const metrics = report?.metrics;
   return (
-    <section className="sound-quality" aria-label="Controllo qualità audio">
-      <h3>Controllo qualità audio</h3>
-      <p>
+    <section className="sp-card sound-quality" aria-label="Controllo qualità audio">
+      <div className="sp-plan-head">
+        <h3>Controllo qualità audio</h3>
+        {report && (
+          <span className={pillClass[report.status]} data-result={report.status}>
+            {labels[report.status]} · Revisione {report.revision}
+          </span>
+        )}
+      </div>
+      <p className="sp-card-hint">
         {disabledReason ||
           'Verifica gli eventi della bozza e misura il mix se è disponibile l’anteprima di questa revisione.'}
       </p>
-      <button
-        type="button"
-        className="btn btn-outline btn-sm"
-        disabled={busy || !!disabledReason}
-        onClick={check}
-      >
-        Verifica audio
-      </button>
-      <div role="status">
+      <div className="sp-action-row">
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          disabled={busy || !!disabledReason}
+          onClick={check}
+        >
+          Verifica audio
+        </button>
+      </div>
+      <div className="sp-status" role="status">
         {busy
           ? 'Controllo in corso…'
           : error ||
@@ -111,14 +126,14 @@ export function SoundQuality({ scope, disabledReason }: { scope: Scope; disabled
       </div>
       {report && metrics && (
         <>
-          <p>
+          <p className="sp-card-hint">
             {metrics.preview_measured
               ? 'Anteprima misurata. Riascolta il parlato e verifica i raccordi prima della conferma.'
               : report.preview_available
                 ? 'Audio non misurato. Verifica la traccia dell’anteprima e ripeti il controllo.'
                 : 'Solo timeline. Genera l’anteprima della bozza e ripeti il controllo per misurare il mix.'}
           </p>
-          <dl className="sound-grid">
+          <dl className="sp-metrics">
             {metrics.preview_measured && (
               <>
                 <div>
@@ -156,7 +171,7 @@ export function SoundQuality({ scope, disabledReason }: { scope: Scope; disabled
               <dd>{metrics.missing_cues}</dd>
             </div>
           </dl>
-          <ul>
+          <ul className="sp-check-list">
             {report.checks.map((row) => (
               <li key={row.id}>
                 <strong data-result={row.status}>{labels[row.status]}</strong> · {row.message}
@@ -166,7 +181,7 @@ export function SoundQuality({ scope, disabledReason }: { scope: Scope; disabled
         </>
       )}
       {history.length > 0 && !disabledReason && (
-        <details>
+        <details className="sp-inline-details">
           <summary>Confronta le ultime misure ({history.length}/3)</summary>
           <p>
             Storico temporaneo della sessione. Ogni misura si riferisce alla revisione indicata.
@@ -174,7 +189,10 @@ export function SoundQuality({ scope, disabledReason }: { scope: Scope; disabled
           </p>
           <div className="sound-grid">
             {history.map((item) => (
-              <div key={JSON.stringify([item.variant, item.revision, item.version, item.brand])}>
+              <div
+                className="sp-history-card"
+                key={JSON.stringify([item.variant, item.revision, item.version, item.brand])}
+              >
                 <strong>
                   {item.variant} · rev. {item.revision}
                 </strong>
@@ -186,18 +204,21 @@ export function SoundQuality({ scope, disabledReason }: { scope: Scope; disabled
                   {level(item.metrics.true_peak_dbtp, 'dBTP')}
                 </p>
                 <p>
-                  {item.metrics.accent_count} accenti · {item.metrics.overlap_count} sovrapposizioni
+                  {item.metrics.accent_count} accenti · {item.metrics.overlap_count}{' '}
+                  sovrapposizioni
                 </p>
               </div>
             ))}
           </div>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => cache.setQueryData(key, [])}
-          >
-            Svuota confronto
-          </button>
+          <div className="sp-action-row" style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => cache.setQueryData(key, [])}
+            >
+              Svuota confronto
+            </button>
+          </div>
         </details>
       )}
     </section>
@@ -225,29 +246,58 @@ export function QualityControls({
   value?: QualitySettings;
   change: (next: QualitySettings) => void;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <section>
-      <h3>Soglie di controllo audio</h3>
-      <p>Le soglie regolano gli avvisi. Il mix resta invariato.</p>
-      <div className="sound-grid">
-        {controls.map(([key, title, min, max]) => {
-          const scale = key === 'peak_tenths' ? 10 : 1;
-          return (
-            <label key={key}>
-              {title}
-              <input
-                type="number"
-                min={min / scale}
-                max={max / scale}
-                step={1 / scale}
-                value={Number.isFinite(value[key]) ? value[key] / scale : ''}
-                required
-                onChange={(e) => change({ ...value, [key]: e.target.valueAsNumber * scale })}
-              />
-            </label>
-          );
-        })}
-      </div>
+    <section className="sp-disclosure" aria-label="Soglie di controllo audio">
+      <button
+        type="button"
+        className="sp-disclosure-btn"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <strong>Soglie di controllo audio</strong>
+        <span className="sp-disclosure-meta">
+          <span className="pill pill-muted tabular">
+            Silenzio ≥ {value.silence_ms} ms · Tolleranza {value.sync_tolerance_ms} ms
+          </span>
+          <svg
+            className="sp-chevron"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </span>
+      </button>
+      {open && (
+        <div className="sp-disclosure-body">
+          <p className="sp-card-hint">Le soglie regolano gli avvisi. Il mix resta invariato.</p>
+          <div className="sound-grid">
+            {controls.map(([key, title, min, max]) => {
+              const scale = key === 'peak_tenths' ? 10 : 1;
+              return (
+                <label key={key}>
+                  {title}
+                  <input
+                    type="number"
+                    min={min / scale}
+                    max={max / scale}
+                    step={1 / scale}
+                    value={Number.isFinite(value[key]) ? value[key] / scale : ''}
+                    required
+                    onChange={(e) => change({ ...value, [key]: e.target.valueAsNumber * scale })}
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
