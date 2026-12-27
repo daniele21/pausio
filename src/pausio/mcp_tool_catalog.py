@@ -116,6 +116,9 @@ _SOUND_SETTINGS = _object(
         offset_ms={"type":"integer","minimum":-5000,"maximum":5000})
         for k in _sounds.FIELDS}))
 
+_SOUND_SETTINGS["properties"]["quality"] = _object(**{
+    k:{"type":"integer","minimum":low,"maximum":high}
+    for k,(_,low,high) in _sounds.QUALITY_RANGES.items()})
 _SOUND_SETTINGS["properties"]["smart_mix"] = _smart.schema(profile=True)
 _SOUND_SETTINGS["properties"]["director"] = _object(
     automatic={"type":"boolean"}, visuals={"type":"boolean"},
@@ -126,6 +129,8 @@ _SOUND_SETTINGS["properties"]["director"] = _object(
         at_ms={**_TIME,"maximum":3600000})})
 
 MONTAGE_TOOLS = [
+    _tool("pausio_check_sound_quality", "Full Director and audio consent. Check the current montage against sound cues and measure the current full preview if available. Get revision and version from get_sound_library. Review checks, preview_available and metrics.preview_measured. No approval or edit.",
+          _object(**_SOUND_EDIT,version=_TIME)),
     _tool("pausio_plan_sound_direction", "Full Director. Read-only v11 sound plan for a draft. Use revision/version from get_sound_library. Inspect missing/skipped and stage returned commands with stage_montage_edits on same revision. For automatic Video proposals save settings.director.automatic=true. hook_ms and spacing_ms 0 mean auto. Markers use output ms.",
           _object(**_SOUND_EDIT,version=_TIME)) ,
     _tool("pausio_get_sound_library", "Full Director. Read Moltisanti Signature catalog, cached IDs, variant settings and version. Use cached asset_id and asset_filename directly in audio.add clip.asset_sha256 and clip.filename. No import.",
@@ -587,6 +592,7 @@ def tools_fingerprint() -> str:
 # Flags describe what this build implements and which Studio grant each needs.
 # They never claim that the current session holds that grant.
 FEATURE_FLAGS = {
+    "sound_quality": {"available": True, "requires": ["full_director", "audio"]},
     "smart_mix": {"available": True, "requires": ["studio_grant.edit", "composition_asset_consent"]},
     "multi_take_stage": {"available": True, "requires": ["studio_grant.edit"]},
     "multi_take_apply": {"available": True, "requires": ["studio_grant.edit", "ai_director_grant"]},

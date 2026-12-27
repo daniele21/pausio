@@ -80,7 +80,7 @@ class StudioClient:
         req = urllib.request.Request(self._base + path, data=data, headers=headers, method=method)
         try:
             timeout = 35 if path == "/api/library/session-tools" and payload and payload.get("operation") in (
-                "pausio_get_montage_frame","pausio_get_montage_audio","pausio_get_take_frame","pausio_get_take_audio") else 15
+                "pausio_check_sound_quality","pausio_get_montage_frame","pausio_get_montage_audio","pausio_get_take_frame","pausio_get_take_audio") else 15
             with self._opener.open(req, timeout=timeout) as resp:
                 raw = resp.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:

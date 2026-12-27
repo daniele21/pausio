@@ -1,3 +1,4 @@
+import { QualityControls, SoundQuality, type QualitySettings } from './SoundQuality';
 import { SmartMix, type Mix } from './SmartMix';
 import { SoundDirection, type Director } from './SoundDirection';
 import { useEffect, useState } from 'react';
@@ -8,6 +9,7 @@ import './sound.css';
 
 type Slot = { sound: string; gain_db: number; offset_ms: number };
 type Settings = {
+  quality?: QualitySettings;
   smart_mix: Mix;
   director: Director;
   profile: string;
@@ -148,6 +150,7 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
     <details
       className="sound-panel"
       onToggle={(e) => {
+        if (e.target !== e.currentTarget) return;
         setOpen(e.currentTarget.open);
         if (!e.currentTarget.open) setAudio(undefined);
         else if (!busy && !draft) void run('get-sound-library');
@@ -363,7 +366,10 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
                     Prova {assigned.name}
                   </button>
                 )}
-                <SmartMix value={settings.smart_mix} change={(smart_mix) => change({ smart_mix })} />
+                <SmartMix
+                  value={settings.smart_mix}
+                  change={(smart_mix) => change({ smart_mix })}
+                />
                 <SoundDirection
                   key={data.version}
                   session={w.session}
@@ -376,6 +382,10 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
                   change={(director) => change({ director })}
                   reload={() => run('get-sound-library')}
                 />
+                <QualityControls
+                  value={settings.quality}
+                  change={(quality) => change({ quality })}
+                />
                 {draft && <p>Modifiche da salvare · versione {draft.version}</p>}
                 <button
                   type="button"
@@ -385,6 +395,37 @@ export function SoundPanel({ workflow: w }: { workflow?: WorkflowState }) {
                 >
                   Salva preferenze audio
                 </button>
+                {open && !busy && (
+                  <SoundQuality
+                    key={[
+                      w.session,
+                      w.variant,
+                      w.workflow_version,
+                      w.revision,
+                      w.sound_profile?.version,
+                      data.revision,
+                      data.version,
+                      data.sync.status,
+                      !!draft,
+                    ].join('/')}
+                    scope={{
+                      session: w.session,
+                      variant: w.variant,
+                      revision: data.revision,
+                      version: data.version,
+                    }}
+                    disabledReason={
+                      draft
+                        ? 'Salva o scarta le modifiche prima del controllo.'
+                        : data.sync.status === 'running'
+                          ? 'Attendi la sincronizzazione dei suoni.'
+                          : w.revision > data.revision ||
+                              (w.sound_profile?.version ?? 0) > data.version
+                            ? 'Ricarica la bozza prima del controllo.'
+                            : ''
+                    }
+                  />
+                )}
               </>
             )}
           </>

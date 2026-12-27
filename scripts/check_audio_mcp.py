@@ -37,13 +37,15 @@ def main():
     descriptors = results[4]["structuredContent"]["command_descriptors"]
     if not (
         summary["feature_flags"].get("smart_mix", {}).get("available")
+        and summary["feature_flags"].get("sound_quality", {}).get("available")
+        and "pausio_check_sound_quality" in tools
         and "pausio_plan_sound_direction" in tools
         and "smart_mix"
         in tools["pausio_save_sound_profile"]["inputSchema"]["properties"]["settings"]["properties"]
         and "smart_mix" in descriptors[0]["payload"]["properties"]
         and len(tools) == summary["tool_count"]
     ):
-        raise SystemExit("Bridge locale privo di M4. Controlla la versione installata.")
+        raise SystemExit("Bridge locale privo di M4 o M5. Controlla la versione installata.")
     print("Bridge stdio locale verificato.")
     print("Eseguibile previsto", Path(sys.executable).parent / "pausio")
     print("Tool", len(tools), "· fingerprint", summary["tools_fingerprint"])

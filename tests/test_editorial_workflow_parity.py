@@ -171,6 +171,48 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertEqual(len(sessions), 1)
         return sessions[0]["scope"]
 
+    def test_quality_scope_preview_and_ui_parity(self):
+        from unittest.mock import patch
+        from pausio import sound_quality
+
+        base = {"session": "shoot", "variant": "draft-a"}
+        self.service.mutate("command", dict(base, revision=0, type="clip.add",
+            payload={"asset_id": self.asset1, "start_ms": 0, "end_ms": 2400}))
+        scope = self._grant_full_director()
+        args = {"scope": scope, "variant": "draft-a", "revision": 1, "version": 0}
+        local = dict(base, revision=1, version=0)
+        tool = "pausio_check_sound_quality"
+        def check(**updates):
+            return call_tool(tool, dict(args, **updates), self.client)
+        def compare():
+            status, _, raw = self._http("POST", "/api/library/check-sound-quality", local)
+            self.assertEqual(status, 200, raw)
+            self.assertNotIn(str(self.root), raw.decode())
+            result = check()
+            self.assertEqual(result, json.loads(raw))
+            return result
+        for bad in ({"scope":"0"*32},{"version":True},{"version":3},{"revision":0},
+                    {"variant":"other"},{"preview":"/tmp/test.mp4"}):
+            with self.assertRaises(MCPToolError):
+                check(**bad)
+        self.assertFalse(compare()["preview_available"])
+        self.service.start_job(dict(base, kind="preview", revision=1))
+        self.service.worker.join(25)
+        self.assertEqual(self.service.job["status"],"done", self.service.job)
+        result = compare()
+        self.assertTrue(result["preview_available"])
+        self.assertTrue(result["metrics"]["preview_measured"])
+        self.assertEqual(result["status"], "fail")  # fixture audio is digital silence
+        with self.service.quality_lock, self.assertRaises(MCPToolError):
+            check()
+        def revoke(*args):
+            self.service.access.revoke()
+            return {"private":"not returned"}
+        with patch.object(sound_quality,"report",side_effect=revoke), self.assertRaises(MCPToolError):
+            check()
+        with self.service.library() as lib:
+            self.assertEqual(self.service._tape(lib,"shoot","draft-a").revision,1)
+
     def test_auto_sound_video_and_plan_parity(self):
         import hashlib
         import os

@@ -1111,3 +1111,7 @@ Il limite C2 è 10 minuti. Solo il rendering FFmpeg mostra il movimento definiti
 ### M4 · Mix intelligente
 
 In Brand Kit imposta **Mix intelligente** o usa settings.smart_mix con pausio_save_sound_profile. Controlla la bozza tramite pausio_plan_sound_direction. Il mixer multi-take e audio.mixer.configure usano lo stesso oggetto smart_mix senza mode. Verifica feature_flags.smart_mix.available sul bridge e ascolta il risultato prima della conferma umana. [Parametri e controllo del tunnel](BRAND_SOUND_LIBRARY.md).
+
+### M5 · Controllo qualità
+
+In Brand Kit usa **Verifica audio**. Via MCP chiama `pausio_check_sound_quality` con scope, variant, revision e version da `pausio_get_sound_library`. Confronta soltanto anteprime con metrics.preview_measured vero. [Procedura e soglie](BRAND_SOUND_LIBRARY.md).
