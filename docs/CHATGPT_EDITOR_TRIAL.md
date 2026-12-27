@@ -385,3 +385,17 @@ Su macOS, con Studio locale già aggiornato, `python scripts/apply_rattle_04.py`
 usa la porta pubblicata da Studio e applica il profilo a tutte le proposte Video
 aperte di rattle/montaggio. Verifica che la timeline sia invariata e ogni proposta
 abbia una preview. Non seleziona una proposta e non avvia l'export.
+
+### Local brand endings
+
+Install the two licensed masters privately under ~/.pausio/outros/ as
+<sha256>.mp4 (see brand_outro.CARDS). Neither media nor local paths are sent
+over MCP. In Video > Brand select A (editorial, 4600 ms), B (navy, 2900 ms)
+or off. Use pausio_apply_editorial_brand with optional outro A/B/off for
+the same preference scoped to session, variant and profile. Applying the
+brand still restyles all current proposals. Endings default only on new IDs.
+To compare endings without a bulk restyle, retain prior alternatives and add
+siblings via pausio_save_editorial_analysis with a single Video directive
+{"type":"style.outro.set","payload":{"template":"B"}}. This compiles to
+style.profile.apply.payload.outro. Clip clocks exclude the end card.
+Full previews and exports append the master with sound after all C2 layers.

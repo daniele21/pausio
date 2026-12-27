@@ -324,6 +324,7 @@ def render(
     audio_report: dict | None = None,
     range_window: tuple[int, int] | None = None,
     graphic_style: dict | None = None,
+    brand_outro: dict | None = None,
     ivory_brand: bool = False,
     range_audio: dict | None = None,
 ) -> list[str]:
@@ -725,6 +726,13 @@ def render(
                 audio_label = "[rangea]"
         else:
             video_label, audio_label = append_window_filters(filters, output_window, audio_label=audio_out)
+        if brand_outro and not plan and output_window is None:
+            from .brand_outro import append_card
+            try:
+                video_label, audio_label = append_card(
+                    args, filters, brand_outro, size, output_ms, video_label, audio_label)
+            except (OSError, ValueError) as exc:
+                raise MediaError(str(exc)) from exc
         args.extend(["-filter_complex", ";".join(filters), "-map", video_label])
         if audio_label:
             args.extend(["-map", audio_label,

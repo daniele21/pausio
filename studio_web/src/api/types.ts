@@ -269,6 +269,7 @@ export interface ArchivedRecord {
 
 export interface WorkflowState {
   previous_video_sources?: Array<{source: VideoSource; analysis: VideoAnalysis}>;
+  brand_outros?: Record<string, string>;
   brand_profile?: string | null;
   brand_catalog?: BrandProfileItem[];
   schema_version: 2;

@@ -102,12 +102,14 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
   const [profile, setProfile] = useState(
     workflow.brand_profile ?? catalog[0]?.profile_id ?? 'ibrida_avorio',
   );
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const outro = choices[profile] ?? workflow.brand_outros?.[profile] ?? 'A';
   const [progress, setProgress] = useState('');
 
   const update = useMutation({
     mutationFn: async () => {
       setProgress('Salvataggio delle proposte…');
-      let job = await applyBrand(workflow, profile);
+      let job = await applyBrand(workflow, profile, outro);
       while (job.kind === 'brand-previews' && job.status === 'running') {
         setProgress(`Anteprime pronte ${job.done} di ${job.total}`);
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -221,6 +223,14 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
           </select>
         )}
 
+        <label>Outro per le nuove proposte · richiede il pacchetto locale
+          <select value={outro} disabled={update.isPending}
+            onChange={event => setChoices({ ...choices, [profile]: event.target.value })}>
+            <option value="A">A · Editoriale · 4,6 s</option>
+            <option value="B">B · Navy · 2,9 s</option>
+            <option value="off">Nessuna</option>
+          </select>
+        </label>
         <div className="brand-kit-actions">
           <button
             type="button"

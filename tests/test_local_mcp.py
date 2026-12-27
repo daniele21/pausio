@@ -380,6 +380,9 @@ class DirectorProductionContract(unittest.TestCase):
         # +1 D4 draft comparison (no snapshot tool: drafts come from the existing history),
         # +1 SP-06 experiment log write (its reads ride on compare's experiment_log),
         # +6 sequential editorial workflow v2 tools, +3 variant list/create/duplicate.
+        brand = schemas["pausio_apply_editorial_brand"]
+        self.assertNotIn("outro", brand["required"])
+        self.assertEqual(brand["properties"]["outro"]["enum"], ["A", "B", "off"])
         self.assertIn("ibrida_avorio", schemas["pausio_apply_editorial_brand"]["properties"]["profile_id"]["enum"])
         self.assertEqual(len(TOOLS), 62)
         review = schemas["pausio_save_editorial_analysis"]["properties"]

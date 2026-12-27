@@ -107,6 +107,17 @@ def _compute_state(
     row = lib.db.execute("SELECT profile_id FROM editorial_brand_v2 WHERE session=? AND variant=?",
                          (session, variant)).fetchone()
     state["brand_profile"] = row[0] if row else None
+    state["brand_outros"] = dict(lib.db.execute(
+        "SELECT profile_id, template FROM editorial_outro_v1 WHERE session=? AND variant=?",
+        (session, variant)))
+    # A pack is scoped by explicit usage in this variant. Never attach topic
+    # specific copy to unrelated sessions, or change existing proposal IDs.
+    if state["brand_profile"] and any(
+        c["type"] == "style.outro.set" and c["payload"].get("template") in ("A", "B")
+        for analysis in (state["phases"]["video"].get("by_source") or {}).values()
+        for alt in analysis.get("alternatives", []) for c in alt.get("commands", [])
+    ):
+        state["brand_outros"].setdefault(state["brand_profile"], "A")
     state["brand_catalog"] = _all_brand_profiles(lib.db)
     _reason_labels = {
         "brief_missing": "Brief editoriale mancante.",
@@ -321,7 +332,10 @@ def branded(payload, profile, *, db=None):
 
 def apply_brand(studio, args, access=None):
     key = "scope" if access is not None else "session"
-    studio._keys(args, (key, "variant", "revision", "workflow_version", "profile_id"))
+    fields = (key, "variant", "revision", "workflow_version", "profile_id")
+    studio._keys(args, fields + (("outro",) if "outro" in args else ()))
+    if "outro" in args and args["outro"] not in ("A", "B", "off"):
+        raise LibraryError("Outro non valida.")
     with studio.mutation():
         with studio.library() as lib, lib._write():
             session, variant, tape, actor, takes, durations = _resolve_context(
@@ -338,11 +352,16 @@ def apply_brand(studio, args, access=None):
             if not lock or video["stale"] or not video.get("by_source") or state["locks"].get("video"):
                 raise LibraryError("Servono proposte Video aggiornate e non bloccate.")
             profile = args["profile_id"]
+            if "outro" in args:
+                lib.db.execute("INSERT OR REPLACE INTO editorial_outro_v1 VALUES (?, ?, ?, ?)",
+                               (session, variant, profile, args["outro"]))
             items = []
             for origin, analysis in video["by_source"].items():
                 if analysis["parent_selection_id"] != lock["selection_id"]:
                     raise LibraryError("Selezione Audio cambiata.")
                 payload = branded({k: analysis[k] for k in ("summary", "alternatives")}, profile, db=lib.db)
+                for alt in payload["alternatives"]:
+                    alt.pop("duration_ms", None)
                 try:
                     normalized = wf.validate_analysis("video", payload, durations=durations,
                         parent_selection=lock, parent_clips=None, take_ids=set(durations))
@@ -758,6 +777,13 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
             if phase == "video" and not created_alt_id:
                 if state["brand_profile"]:
                     payload = branded(payload, state["brand_profile"], db=lib.db)
+                    default = state["brand_outros"].get(state["brand_profile"])
+                    prior = (state["phases"]["video"].get("by_source") or {}).get(origin, {})
+                    existing = {a["alternative_id"] for a in prior.get("alternatives", [])}
+                    for alt in payload["alternatives"]:
+                        if (default and default != "off" and alt.get("alternative_id") not in existing
+                                and not any(c["type"] == "style.outro.set" for c in alt["commands"])):
+                            alt["commands"].append({"type": "style.outro.set", "payload": {"template": default}})
                 elif isinstance(payload.get("alternatives"), list):
                     # Default only new caption proposals without an explicit visual choice.
                     payload = deepcopy(payload)
@@ -858,6 +884,13 @@ def _video_commands(video_alt: dict[str, Any]) -> list[dict[str, Any]]:
                     "payload": {"profile_id": sp, "version": 1, "overrides": {}},
                 },
             )
+    outro = next((c["payload"] for c in cmds if c["type"] == "style.outro.set"), None)
+    if outro is not None:
+        cmds = deepcopy([c for c in cmds if c["type"] != "style.outro.set"])
+        style = next((c for c in reversed(cmds) if c["type"] == "style.profile.apply"), None)
+        if not style:
+            raise LibraryError("Seleziona un profilo brand per la chiusura.")
+        style["payload"]["outro"] = outro
     return cmds
 
 

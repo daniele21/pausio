@@ -272,6 +272,16 @@ def resolve(profile_id: Any, version: Any, overrides: Any) -> dict:
     return validate_tokens(tokens)
 
 
+def _with_outro(raw, result):
+    if "outro" in raw:
+        from .brand_outro import validate
+        try:
+            result["outro"] = validate(raw["outro"])
+        except ValueError as exc:
+            raise StyleProfileError(str(exc)) from exc
+    return result
+
+
 def request_payload(raw: Any) -> dict:
     """Expand a client request ``{profile_id, version, overrides[, graphics_mapping]}``.
 
@@ -282,7 +292,7 @@ def request_payload(raw: Any) -> dict:
     stored v1 event (no key) keeps rendering exactly as before.
     """
     keys = {"profile_id", "version", "overrides"}
-    if not isinstance(raw, dict) or not keys <= set(raw) <= keys | {"graphics_mapping"}:
+    if not isinstance(raw, dict) or not keys <= set(raw) <= keys | {"graphics_mapping", "outro"}:
         raise StyleProfileError("style.profile.apply: usa esattamente profile_id, version e overrides "
                                 "(i valori risolti li calcola Pausio).")
     mapping = raw.get("graphics_mapping", GRAPHICS_MAPPING)
@@ -293,7 +303,7 @@ def request_payload(raw: Any) -> dict:
                "resolved": resolve(raw["profile_id"], raw["version"], overrides)}
     if mapping == 2:
         payload["graphics_mapping"] = 2
-    return payload
+    return _with_outro(raw, payload)
 
 
 def validate_applied(raw: Any) -> dict:
@@ -304,7 +314,7 @@ def validate_applied(raw: Any) -> dict:
     changes or drops that built-in version.
     """
     keys = {"profile_id", "version", "overrides", "resolved"}
-    if not isinstance(raw, dict) or not keys <= set(raw) <= keys | {"graphics_mapping"}:
+    if not isinstance(raw, dict) or not keys <= set(raw) <= keys | {"graphics_mapping", "outro"}:
         raise StyleProfileError("style.profile.apply: campi obbligatori o sconosciuti.")
     if "graphics_mapping" in raw and (type(raw["graphics_mapping"]) is not int or raw["graphics_mapping"] != 2):
         raise StyleProfileError("style.profile.apply: graphics_mapping non valido.")
@@ -322,7 +332,7 @@ def validate_applied(raw: Any) -> dict:
     out = {"profile_id": ident, "version": version, "overrides": overrides, "resolved": resolved}
     if "graphics_mapping" in raw:
         out["graphics_mapping"] = 2
-    return out
+    return _with_outro(raw, out)
 
 
 # --------------------------------------------------------------- v1 mappings
