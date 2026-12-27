@@ -1,5 +1,7 @@
 # Pausio Studio vNext — regia AI sequenziale e frontend strutturato
 
+> **Superato** per modello di selezione e UI da [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md) (albero delle proposte v3). Il v2 resta in funzione fino allo switch.
+
 **Stato:** proposta architetturale da approvare; non descrive funzionalità già implementate.  
 **Baseline verificata:** main `59bcde70c624c1e485245eb82dd9b3ba864fcd7d` (PR #119).  
 **Priorità:** P0, prima di estendere ulteriormente gli effetti grafici.  

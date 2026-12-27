@@ -853,3 +853,46 @@ the v11 `ProjectTape` without modifying the timeline reducer; applying commands
 to the montage continues through the existing typed batch/review/approve flow.
 The v1 notebook remains intact and read-only from v2 so existing sessions can
 be inspected without losing history.
+
+## ADR — Albero delle proposte v3, accesso di progetto e rimozione degli editor legacy
+
+**Status.** Accepted 2026-12-28 by the owner; implementation pending on
+`feature/production-tree`. Plan: [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md).
+
+**Context.** Workflow v2 models one selection lock per phase inside one
+`(session, variant)`. Multi-selection was added later (`audio_sources`,
+`video_sources`, `video_choices`): only one rhythm per content cut can move
+forward, re-selecting a set invalidates every downstream branch, one global
+`workflow_version` serialises unrelated branches, branches become variants only
+at Review, and approval/export is one variant at a time. Three process
+generations (v10 `/`, `/library` with notebook v1, `/workflow` v2) and 69 MCP
+tools expose overlapping paths.
+
+**Decision.**
+1. Model production as an immutable **proposal tree** per session: stages
+   story → cut → look → sound, nodes with `parent_id`, `derived_from` and a
+   `kept/discarded/proposed` status. Editing creates a derived node; there is no
+   cross-branch invalidation. Output still comes only from typed commands
+   replayed by the v11 reducer on a composed path.
+2. No product cap on how many proposals are created or kept; only documented
+   technical abuse bounds (payload size, MCP quotas, render queue).
+3. Sound (effects and background) is a stage with proposals, after look.
+4. Final approval can be given per final video or to an explicit list of
+   videos; it stays human-only, same-origin, bound to the composed digest.
+5. The full AI Director grant is **project-scoped** (all nodes and final videos
+   of a session). Approving a final video makes it read-only for the agent and
+   no longer terminates the grant. The agent still cannot approve, export,
+   revoke or widen its grant.
+6. The legacy v10 editor (`/`) and `/library` are removed after the parity
+   checklist in the plan is green; `/workflow` becomes `/`. `/capture` stays.
+
+**Superseded rules (effective for v3 work now, for all code at the switch).**
+AGENTS.md rules on variant-bound grants, "final approval terminates" the grant,
+"one variant selector", classic deferred scripts in `studio_static`
+(`app.js`, `*_ui.js`), legacy restricted/proposal grants, and the
+`pausio-mcp-trust-boundary` variant-bound wording. Until the switch, legacy
+code keeps its current rules.
+
+**Consequences.** New schema `pausio-production-tree-v3`, `/api/v3` routes and a
+reduced MCP catalog; idempotent non-destructive migration from v2; the
+trust-boundary change needs adversarial tests before merge to `main`.

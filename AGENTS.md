@@ -23,6 +23,10 @@ Pausio is a local-first, reviewable editor for natural talking-head videos. Read
 - Do not vendor third-party media/editor code or distribute binaries/weights without documented licensing approval.
 - Reject destructive changes, unstated fallback behaviors, silent speech removal and unreviewed AI decisions.
 
+## Production tree v3 (in progress on `feature/production-tree`)
+
+New work on the creation process follows [docs/PRODUCTION_TREE_PLAN.md](docs/PRODUCTION_TREE_PLAN.md) and its ADR in `docs/DECISIONS.md`: one immutable proposal tree per project (Storie → Tagli → Grafica → Suono → Esporta), project-scoped AI Director grant, human-only approval of one or many final videos, and removal of `/` (v10) and `/library` after the parity checklist. For v3 code, the ADR supersedes the variant-bound grant, "final approval terminates the grant", "one variant selector" and `studio_static` classic-script rules below; legacy code keeps them until the switch. Respect the track file ownership and the frozen contracts in §7 of the plan.
+
 ## Relevant local agent skills
 
 Skills follow the [Agent Skills specification](https://agentskills.io/specification). Use the narrowest matching `.agents/skills/*/SKILL.md`; read its references only when needed. Skills are **engineering guidance**, not proof that a feature is implemented.
