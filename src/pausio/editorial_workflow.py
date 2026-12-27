@@ -300,6 +300,14 @@ def _validate_commands(value: Any, *, phase: str) -> list[dict[str, Any]]:
         )
         if payload is None:
             raise WorkflowValidationError(f"Il payload del comando #{idx + 1} deve essere un oggetto.")
+        if cmd_type == "style.outro.set":
+            from .brand_outro import validate
+            if any(c["type"] == cmd_type for c in result):
+                raise WorkflowValidationError("Una sola outro per proposta.")
+            try:
+                validate(payload)
+            except ValueError as exc:
+                raise WorkflowValidationError(str(exc)) from exc
         result.append({"type": cmd_type, "payload": payload})
     return result
 

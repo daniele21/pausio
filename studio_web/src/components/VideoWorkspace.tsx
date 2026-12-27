@@ -1,3 +1,4 @@
+import { SignatureEnding } from './SignatureEnding';
 import { BrandControl } from './BrandControl';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -8,6 +9,11 @@ import { AlternativePreview } from './AlternativePreview';
 import { DetailTabs } from './DetailTabs';
 import { QuickCutDrawer } from './QuickCutDrawer';
 import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
+
+function endingMs(alt?: VideoAlternative | null) {
+  const template = alt?.commands?.find(c => c.type === 'style.outro.set')?.payload.template;
+  return template === 'A' ? 4600 : template === 'B' ? 2900 : 0;
+}
 
 const GRAPHIC_CMD_PREFIXES = [
   'graphic.overlay.',
@@ -157,8 +163,8 @@ export function VideoWorkspace({
       : inspectedSummary;
 
   const effectiveDurationMs =
-    detail?.duration_ms ??
-    (detail?.clips?.length ? sumClipDurationMs(detail.clips) : audioDurationMs);
+    endingMs(detail) + (detail?.duration_ms ??
+    (detail?.clips?.length ? sumClipDurationMs(detail.clips) : audioDurationMs));
   const videoEditClips = detail?.clips?.length ? detail.clips : detailQuery.data?.source_clips ?? [];
   const renderedVisuals =
     detailQuery.data?.alternative_id === inspectedId
@@ -292,6 +298,13 @@ export function VideoWorkspace({
         </div>
       ) : null}
 
+      {current && analysis && detail && !historical && !phase.selection && !phase.stale_reason && (
+        <SignatureEnding key={analysis.analysis_id + detail.alternative_id}
+          workflow={workflow} source={current.content_alternative_id}
+          analysisId={analysis.analysis_id} base={detail} full={alternatives.length >= 4}
+          onCreated={id => { pendingInspectId.current = id; }} />
+      )}
+
       <QuickCutBanner
         workflow={workflow}
         notice={undoNotice}
@@ -358,8 +371,8 @@ export function VideoWorkspace({
                   <div className="wf-alt-meta tabular">
                     <span className="mono">
                       {formatMs(
-                        alt.duration_ms ??
-                          (alt.clips?.length ? sumClipDurationMs(alt.clips) : audioDurationMs),
+                        endingMs(alt) + (alt.duration_ms ??
+                          (alt.clips?.length ? sumClipDurationMs(alt.clips) : audioDurationMs)),
                       )}
                     </span>
                     <span>{alt.style_profile || 'Standard'}</span>

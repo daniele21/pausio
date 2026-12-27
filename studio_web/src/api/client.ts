@@ -372,10 +372,10 @@ export function advancedEditorUrl(session: string, variant: string): string {
   return qs ? `/library?${qs}` : '/library?mode=edit';
 }
 
-export function applyBrand(w: WorkflowState, profile_id: string) {
+export function applyBrand(w: WorkflowState, profile_id: string, outro?: string) {
   const { session, variant, revision, workflow_version } = w;
   return apiPost<JobState>('/api/library/workflow-brand', {
-    session, variant, revision, workflow_version, profile_id,
+    session, variant, revision, workflow_version, profile_id, outro,
   });
 }
 

@@ -44,6 +44,51 @@ def _make_video(path: Path, duration_s: int = 4) -> None:
 
 
 class EditorialWorkflowParityTests(unittest.TestCase):
+    def test_director_signature_copy(self):
+        _, params, videos = self._video_sources()
+        alt = dict(alternative_id="signature", title="Signature", rank=2,
+                   rationale="Test", tradeoffs="Test", direction_label="C2",
+                   commands=[dict(type="style.outro.set", payload=dict(
+                       text="Il dato resta sul dispositivo.", topic="AI locale"))])
+        first = videos["alt1"]["alternatives"][0]
+        state = call_tool("pausio_save_editorial_analysis", dict(
+            params, phase="video", workflow_version=9, content_alternative_id="alt1",
+            summary="Test Director", alternatives=[first, alt]), self.client)
+        saved = state["phases"]["video"]["by_source"]["alt1"]["alternatives"]
+        self.assertEqual(saved[0], first)
+        self.assertEqual(saved[1]["caption_settings"]["behavior"], "compact_vivo")
+        self.assertEqual(saved[1]["commands"][0]["payload"]["template"], "A")
+        self.assertEqual(saved[1]["commands"][0]["payload"]["text"], "Il dato resta sul dispositivo.")
+
+    def test_signature_outro(self):
+        base, params, videos = self._video_sources()
+        original = videos["alt1"]["alternatives"][0]
+        self.assertEqual(original["style_profile"], "ibrida_avorio")
+        current = videos["alt1"]
+        for version, choice in enumerate([{"text": "Il dato resta sul dispositivo."},
+                                          {"template": "B", "text": "Più dati ≠ più valore"},
+                                          {"template": "off"}, {"template": "off"}], start=9):
+            args = dict(phase="video", workflow_version=version, content_alternative_id="alt1",
+                        alternatives=[], summary="Confronto", create_outro=dict(
+                            analysis_id=current["analysis_id"], alternative_id="clean", outro=choice))
+            if version == 12:
+                status, _, _ = self._http("POST", "/api/library/workflow-analysis", dict(base, **args))
+                self.assertNotEqual(status, 200)
+                break
+            if version == 10:
+                status, _, raw = self._http("POST", "/api/library/workflow-analysis", dict(base, **args))
+                self.assertEqual(status, 200, raw)
+                state = json.loads(raw)
+            else:
+                state = call_tool("pausio_save_editorial_analysis", dict(params, **args), self.client)
+            self.assertEqual(state["brand_default"], "moltisanti_signature")
+            self.assertEqual(state["revision"], 0)
+            current = state["phases"]["video"]["by_source"]["alt1"]
+            self.assertEqual(current["alternatives"][0], original)
+            self.assertEqual(len(current["alternatives"]), version-7)
+            self.assertEqual(current["alternatives"][-1]["commands"][-1]["payload"],
+                             {"template": "A", **choice})
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)

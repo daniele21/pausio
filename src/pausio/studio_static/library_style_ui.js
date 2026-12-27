@@ -170,7 +170,7 @@ function createLibraryStyleUI({element,button,post,scope,command,report}){
     drawChoices();
     if(key!==context){
       context=key;previewed=null;result.replaceChildren();
-      chosen=p.style_profile?.profile_id&&catalog.profiles.some(x=>x.profile_id===p.style_profile.profile_id)?p.style_profile.profile_id:(catalog.profiles.find(x=>x.profile_id==='ibrida_avorio')||catalog.profiles[0]).profile_id;
+      chosen=p.style_profile?.profile_id&&catalog.profiles.some(x=>x.profile_id===p.style_profile.profile_id)?p.style_profile.profile_id:(catalog.profiles.find(x=>x.profile_id==='moltisanti_signature')||catalog.profiles[0]).profile_id;
       fill();
       // Show the active profile's stored overrides as the starting draft.
       const o=p.style_profile?.profile_id===chosen?p.style_profile.overrides:{};
