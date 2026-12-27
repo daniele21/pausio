@@ -517,6 +517,12 @@ export function ReviewWorkspace({
             workflow={workflow}
             project={project}
             playerTimeMs={playerTimeMs}
+            onSeekPlayer={(ms) => {
+              setPlayerTimeMs(ms);
+              if (videoRef.current && Number.isFinite(ms)) {
+                videoRef.current.currentTime = ms / 1000;
+              }
+            }}
             onChanged={(text) => {
               setUndoNotice({
                 phase: 'review',

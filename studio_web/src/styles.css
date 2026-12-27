@@ -2876,6 +2876,48 @@ a {
   min-height: 84px;
 }
 
+/* WaveSurfer v8 Shadow DOM layout — keeps waveform, progress, cursor, and
+   regions aligned under Pausio's strict `style-src 'self'` CSP (which blocks
+   WaveSurfer's inline shadow <style>). */
+.qcd-wave-canvas ::part(scroll) {
+  overflow-x: auto;
+  overflow-y: hidden;
+  width: 100%;
+  position: relative;
+}
+
+.qcd-wave-canvas ::part(wrapper) {
+  position: relative;
+  overflow: visible;
+  z-index: 2;
+}
+
+.qcd-wave-canvas ::part(canvases) {
+  position: relative;
+  pointer-events: none;
+}
+
+.qcd-wave-canvas ::part(progress) {
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.qcd-wave-canvas ::part(cursor) {
+  pointer-events: none;
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 0;
+  height: 100%;
+  border-radius: 2px;
+}
+
 .qcd-wave-timeline {
   margin-top: 4px;
   min-height: 18px;

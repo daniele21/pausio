@@ -32,8 +32,12 @@ interface SoundTimelineDrawerProps {
   workflow: WorkflowState;
   project: ProjectSummary;
   playerTimeMs: number;
+  onSeekPlayer?: (ms: number) => void;
   onChanged: (text: string) => void;
 }
+
+type BusKey = 'music' | 'riser' | 'sfx' | 'voiceover';
+type LaneKey = 'voiceover' | 'music' | 'riser' | 'sfx';
 
 const BUS_LABELS: Record<string, string> = {
   music: 'Musica',
@@ -42,6 +46,12 @@ const BUS_LABELS: Record<string, string> = {
   fx: 'SFX',
   voiceover: 'Voce',
 };
+
+const BASE_AUDIO_LANES: Array<{ key: LaneKey; label: string }> = [
+  { key: 'music', label: 'Musica' },
+  { key: 'riser', label: 'Riser' },
+  { key: 'sfx', label: 'SFX' },
+];
 
 const CATEGORY_ORDER = [
   'Musica',
@@ -62,12 +72,52 @@ type ClipDraft = {
   fade_in_ms: number;
   fade_out_ms: number;
   gain_db: number;
-  bus: 'music' | 'riser' | 'sfx' | 'voiceover';
+  bus: BusKey;
 };
 
-function normalizeBus(bus?: string): 'music' | 'riser' | 'sfx' | 'voiceover' {
+type DragPreview = {
+  clipId: string;
+  mode: 'move' | 'resize-l' | 'resize-r';
+  start_ms: number;
+  source_start_ms: number;
+  duration_ms: number;
+  snapMs: number | null;
+};
+
+function normalizeBus(bus?: string): BusKey {
   if (bus === 'music' || bus === 'riser' || bus === 'voiceover') return bus;
   return 'sfx';
+}
+
+function laneForBus(bus?: string): LaneKey {
+  const b = normalizeBus(bus);
+  if (b === 'voiceover') return 'voiceover';
+  if (b === 'music') return 'music';
+  if (b === 'riser') return 'riser';
+  return 'sfx';
+}
+
+function formatClipLabel(clip: AudioClipPlacement, info?: CatalogSound): string {
+  if (info) return `${info.id} · ${info.name}`;
+  const raw = clip.filename || clip.id;
+  if (/^[0-9a-f]{20,}(\.[a-z0-9]+)?$/i.test(raw)) {
+    const busName = BUS_LABELS[normalizeBus(clip.bus)] ?? 'Audio';
+    return `${busName} · ${raw.slice(0, 8)}`;
+  }
+  return raw;
+}
+
+function busForRole(role: string): LaneKey {
+  if (role === 'music') return 'music';
+  if (role === 'riser') return 'riser';
+  return 'sfx';
+}
+
+function formatTick(ms: number): string {
+  const totalSec = Math.round(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = String(totalSec % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
 }
 
 function PlayIcon() {
@@ -92,6 +142,7 @@ export function SoundTimelineDrawer({
   workflow,
   project,
   playerTimeMs,
+  onSeekPlayer,
   onChanged,
 }: SoundTimelineDrawerProps) {
   const queryClient = useQueryClient();
@@ -102,9 +153,16 @@ export function SoundTimelineDrawer({
   const [qaOpen, setQaOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
-  const [insertStartMs, setInsertStartMs] = useState(0);
+  const [cursorMs, setCursorMs] = useState(0);
+  const [zoom, setZoom] = useState<1 | 2 | 4>(1);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [hoverSound, setHoverSound] = useState<CatalogSound | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<ClipDraft | null>(null);
+  const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
+
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const dragMovedRef = useRef(false);
 
   // Non-blocking audition preview
   const [loadingSoundId, setLoadingSoundId] = useState<string | null>(null);
@@ -119,6 +177,55 @@ export function SoundTimelineDrawer({
     [project.audio_clips],
   );
 
+  const visibleLanes = useMemo(() => {
+    const hasVoice = clips.some((c) => normalizeBus(c.bus) === 'voiceover');
+    return hasVoice
+      ? [{ key: 'voiceover' as LaneKey, label: 'Voce' }, ...BASE_AUDIO_LANES]
+      : BASE_AUDIO_LANES;
+  }, [clips]);
+
+  // Video reference segments on the output clock
+  const videoSpans = useMemo(() => {
+    let acc = 0;
+    return project.clips.map((c, idx) => {
+      const start = typeof c.output_start_ms === 'number' ? c.output_start_ms : acc;
+      const rawDur = Math.max(1, c.end_ms - c.start_ms);
+      const speed = c.speed_pct && c.speed_pct > 0 ? c.speed_pct / 100 : 1;
+      const end =
+        typeof c.output_end_ms === 'number'
+          ? c.output_end_ms
+          : start + Math.round(rawDur / speed);
+      acc = end;
+      return { index: idx + 1, start_ms: start, end_ms: end, dur_ms: Math.max(1, end - start) };
+    });
+  }, [project.clips]);
+
+  // Magnetic snap points: 0, all video cut boundaries, montage end, and current playhead
+  const snapPoints = useMemo(() => {
+    const pts = new Set<number>([0, totalMs, cursorMs]);
+    for (const seg of videoSpans) {
+      pts.add(seg.start_ms);
+      pts.add(seg.end_ms);
+    }
+    return [...pts].sort((a, b) => a - b);
+  }, [videoSpans, totalMs, cursorMs]);
+
+  const snapValue = (rawMs: number, skipSnap: boolean): { value: number; snapped: number | null } => {
+    const clamped = Math.min(totalMs, Math.max(0, Math.round(rawMs)));
+    if (!snapEnabled || skipSnap) return { value: clamped, snapped: null };
+    const threshold = Math.max(120, Math.round(totalMs / (zoom * 140)));
+    let best: number | null = null;
+    let bestDist = threshold + 1;
+    for (const pt of snapPoints) {
+      const d = Math.abs(pt - clamped);
+      if (d <= threshold && d < bestDist) {
+        best = pt;
+        bestDist = d;
+      }
+    }
+    return best !== null ? { value: best, snapped: best } : { value: clamped, snapped: null };
+  };
+
   const clearAudio = () => {
     tokenRef.current += 1;
     audioRef.current?.pause();
@@ -131,12 +238,16 @@ export function SoundTimelineDrawer({
   useEffect(() => () => clearAudio(), []);
 
   useEffect(() => {
+    setCursorMs(Math.min(Math.max(0, Math.round(playerTimeMs)), Math.max(0, totalMs - 1)));
+  }, [playerTimeMs, totalMs, open]);
+
+  useEffect(() => {
     if (!open) {
       clearAudio();
+      setDragPreview(null);
       return;
     }
     setError('');
-    setInsertStartMs(Math.min(Math.max(0, Math.round(playerTimeMs)), Math.max(0, totalMs - 100)));
     let active = true;
     apiPost<SoundLibResponse>('/api/library/get-sound-library', {
       session: workflow.session,
@@ -151,7 +262,7 @@ export function SoundTimelineDrawer({
     return () => {
       active = false;
     };
-  }, [open, workflow.session, workflow.variant, project.revision, playerTimeMs, totalMs]);
+  }, [open, workflow.session, workflow.variant, project.revision]);
 
   useEffect(() => {
     if (!open) return;
@@ -187,13 +298,202 @@ export function SoundTimelineDrawer({
     );
   }, [lib, category, search]);
 
+  const rulerTicks = useMemo(() => {
+    const targetTicks = Math.max(5, Math.min(24, 6 * zoom));
+    const rawStepSec = totalMs / 1000 / targetTicks;
+    const niceSteps = [1, 2, 5, 10, 15, 30, 60];
+    const stepSec = niceSteps.find((s) => s >= rawStepSec) ?? 60;
+    const ticks: number[] = [];
+    for (let ms = 0; ms <= totalMs; ms += stepSec * 1000) {
+      ticks.push(ms);
+    }
+    return ticks;
+  }, [totalMs, zoom]);
+
   if (!open) return null;
+
+  const setPlayhead = (ms: number) => {
+    const clamped = Math.min(Math.max(0, Math.round(ms)), Math.max(0, totalMs - 1));
+    setCursorMs(clamped);
+    onSeekPlayer?.(clamped);
+  };
+
+  const msFromClientX = (clientX: number): number => {
+    const el = canvasRef.current;
+    if (!el) return cursorMs;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return cursorMs;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    return Math.round(ratio * totalMs);
+  };
+
+  const handleRulerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const { value } = snapValue(msFromClientX(e.clientX), e.altKey);
+    setPlayhead(value);
+  };
+
+  const handleRulerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const { value } = snapValue(msFromClientX(e.clientX), e.altKey);
+    setPlayhead(value);
+  };
+
+  const handleLaneClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    const { value } = snapValue(msFromClientX(e.clientX), e.altKey);
+    setPlayhead(value);
+  };
 
   const refreshState = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['library-state', workflow.session, workflow.variant] }),
       queryClient.invalidateQueries({ queryKey: ['workflow-state', workflow.session, workflow.variant] }),
     ]);
+  };
+
+  async function commitDirectUpdate(
+    clip: AudioClipPlacement,
+    next: { start_ms: number; source_start_ms: number; duration_ms: number },
+  ) {
+    const start_ms = Math.min(Math.max(0, Math.round(next.start_ms)), Math.max(0, totalMs - 1));
+    const source_start_ms = Math.max(0, Math.round(next.source_start_ms));
+    const duration_ms = Math.max(
+      50,
+      Math.min(Math.round(next.duration_ms), Math.max(1, totalMs - start_ms)),
+    );
+    const fade_in_ms = Math.min(clip.fade_in_ms ?? 0, duration_ms);
+    const fade_out_ms = Math.min(clip.fade_out_ms ?? 0, Math.max(0, duration_ms - fade_in_ms));
+    if (
+      start_ms === clip.start_ms &&
+      source_start_ms === (clip.source_start_ms ?? 0) &&
+      duration_ms === clip.duration_ms
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await sendProjectCommand(
+        workflow.session,
+        workflow.variant,
+        project.revision,
+        'audio.update',
+        {
+          clip_id: clip.id,
+          start_ms,
+          source_start_ms,
+          duration_ms,
+          fade_in_ms,
+          fade_out_ms,
+          gain_db: clip.gain_db,
+          bus: normalizeBus(clip.bus),
+        },
+      );
+      await refreshState();
+      onChanged(`Clip aggiornata (${formatMs(start_ms)} → ${formatMs(start_ms + duration_ms)}).`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Spostamento non riuscito.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const startClipPointerDrag = (
+    e: React.PointerEvent,
+    clip: AudioClipPlacement,
+    mode: 'move' | 'resize-l' | 'resize-r',
+  ) => {
+    if (e.button !== 0 || busy) return;
+    e.stopPropagation();
+    const el = canvasRef.current;
+    if (!el) return;
+    const width = el.getBoundingClientRect().width;
+    if (width <= 0) return;
+
+    const originX = e.clientX;
+    const initStart = clip.start_ms;
+    const initSource = clip.source_start_ms ?? 0;
+    const initDur = clip.duration_ms;
+    const info = bySha.get(clip.asset_sha256);
+    const maxSourceDur = info?.duration_ms ?? 180000;
+    dragMovedRef.current = false;
+
+    let latest: DragPreview = {
+      clipId: clip.id,
+      mode,
+      start_ms: initStart,
+      source_start_ms: initSource,
+      duration_ms: initDur,
+      snapMs: null,
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - originX;
+      if (!dragMovedRef.current && Math.abs(dx) < 3) return;
+      dragMovedRef.current = true;
+      const deltaMs = Math.round((dx / width) * totalMs);
+
+      if (mode === 'move') {
+        const rawStart = Math.min(Math.max(0, initStart + deltaMs), Math.max(0, totalMs - initDur));
+        const { value, snapped } = snapValue(rawStart, ev.altKey);
+        const clampedStart = Math.min(value, Math.max(0, totalMs - initDur));
+        latest = {
+          clipId: clip.id,
+          mode,
+          start_ms: clampedStart,
+          source_start_ms: initSource,
+          duration_ms: initDur,
+          snapMs: snapped,
+        };
+      } else if (mode === 'resize-r') {
+        const rawEnd = initStart + initDur + deltaMs;
+        const { value, snapped } = snapValue(rawEnd, ev.altKey);
+        const maxDur = Math.min(maxSourceDur - initSource, totalMs - initStart);
+        const nextDur = Math.max(50, Math.min(maxDur, value - initStart));
+        latest = {
+          clipId: clip.id,
+          mode,
+          start_ms: initStart,
+          source_start_ms: initSource,
+          duration_ms: nextDur,
+          snapMs: snapped,
+        };
+      } else {
+        const rawStart = initStart + deltaMs;
+        const { value, snapped } = snapValue(rawStart, ev.altKey);
+        const minStart = Math.max(0, initStart - initSource);
+        const maxStart = initStart + initDur - 50;
+        const nextStart = Math.max(minStart, Math.min(maxStart, value));
+        const shift = nextStart - initStart;
+        latest = {
+          clipId: clip.id,
+          mode,
+          start_ms: nextStart,
+          source_start_ms: Math.max(0, initSource + shift),
+          duration_ms: Math.max(50, initDur - shift),
+          snapMs: snapped,
+        };
+      }
+      setDragPreview(latest);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setDragPreview(null);
+      if (dragMovedRef.current) {
+        void commitDirectUpdate(clip, latest);
+      } else if (mode === 'move') {
+        startEdit(clip);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   async function audition(item: CatalogSound) {
@@ -263,10 +563,8 @@ export function SoundTimelineDrawer({
     setBusy(true);
     setError('');
     try {
-      const bus: 'music' | 'riser' | 'sfx' =
-        item.role === 'music' ? 'music' : item.role === 'riser' ? 'riser' : 'sfx';
-      const rawStart = bus === 'music' && insertStartMs === 0 ? 0 : Math.round(insertStartMs);
-      const start_ms = Math.min(Math.max(0, rawStart), Math.max(0, totalMs - 1));
+      const bus = busForRole(item.role);
+      const start_ms = Math.min(Math.max(0, Math.round(cursorMs)), Math.max(0, totalMs - 1));
       const maxRemaining = Math.max(1, totalMs - start_ms);
       const duration_ms = Math.max(1, Math.min(item.duration_ms, maxRemaining));
       const fade_in_ms = bus === 'music' ? Math.min(250, Math.floor(duration_ms / 4)) : 0;
@@ -289,7 +587,7 @@ export function SoundTimelineDrawer({
         },
       });
       await refreshState();
-      setPickerOpen(false);
+      setHoverSound(null);
       onChanged(`Aggiunto ${item.id} · ${item.name} a ${formatMs(start_ms)}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Inserimento suono non riuscito.');
@@ -417,7 +715,10 @@ export function SoundTimelineDrawer({
     }
   }
 
-  const playheadPct = Math.min(100, Math.max(0, (playerTimeMs / totalMs) * 100));
+  const playheadPct = Math.min(100, Math.max(0, (cursorMs / totalMs) * 100));
+  const ghostItem = pickerOpen ? hoverSound ?? filteredCatalog[0] ?? null : null;
+  const ghostLane = ghostItem ? busForRole(ghostItem.role) : null;
+  const ghostDurMs = ghostItem ? Math.min(ghostItem.duration_ms, Math.max(1, totalMs - cursorMs)) : 0;
 
   return (
     <div
@@ -434,12 +735,12 @@ export function SoundTimelineDrawer({
           <div>
             <p className="wf-eyebrow">Fase 4 · Suoni e mix</p>
             <h2 className="wf-card-title" style={{ margin: 0 }}>
-              Clip sonore sulla timeline
+              Timeline audio multi-corsia
             </h2>
             <p className="wf-muted" style={{ margin: '2px 0 0', fontSize: '12px' }}>
               <span className="tabular">{clips.length}/16 clip</span> ·{' '}
               <span className="mono">{formatMs(totalMs)}</span> · rev{' '}
-              <span className="mono">{project.revision}</span> · stessi comandi v11 di MCP
+              <span className="mono">{project.revision}</span>
             </p>
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -471,40 +772,194 @@ export function SoundTimelineDrawer({
             </div>
           )}
 
-          {/* Proportional visual timeline strip */}
-          <section className="std-timeline-card" aria-label="Panoramica timeline audio">
-            <div className="std-timeline-head">
-              <span>0:00</span>
-              <span className="wf-muted">Cursore player: {formatMs(playerTimeMs)}</span>
-              <span>{formatMs(totalMs)}</span>
-            </div>
-            <div className="std-timeline-track">
-              <div
-                className="std-playhead"
-                style={{ left: `${playheadPct}%` }}
-                title={`Cursore a ${formatMs(playerTimeMs)}`}
-              />
-              {clips.map((clip) => {
-                const leftPct = Math.min(98, (clip.start_ms / totalMs) * 100);
-                const widthPct = Math.max(1.5, Math.min(100 - leftPct, (clip.duration_ms / totalMs) * 100));
-                const bus = normalizeBus(clip.bus);
-                const info = bySha.get(clip.asset_sha256);
-                const label = info ? `${info.id} ${info.name}` : clip.filename;
-                return (
-                  <button
-                    key={clip.id}
-                    type="button"
-                    className={`std-bar std-bar-${bus}${editingId === clip.id ? ' is-selected' : ''}${clip.muted ? ' is-muted' : ''}`}
-                    style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                    title={`${label} · ${formatMs(clip.start_ms)}–${formatMs(clip.start_ms + clip.duration_ms)}`}
-                    onClick={() => startEdit(clip)}
+          {/* Open-source style multi-track timeline: sticky headers + synced ruler + video reference + bus lanes */}
+          <section className="std-mt-card" aria-label="Timeline multi-corsia">
+            <div className="std-mt-bar">
+              <span className="std-mt-cursor-readout mono">
+                Cursore: <strong>{formatMs(cursorMs)}</strong>
+              </span>
+              <div className="std-mt-tools">
+                <label className="std-snap-toggle">
+                  <input
+                    type="checkbox"
+                    checked={snapEnabled}
+                    onChange={(e) => setSnapEnabled(e.target.checked)}
                   />
-                );
-              })}
+                  <span>Snap tagli</span>
+                </label>
+                <div className="std-zoom-group" role="group" aria-label="Zoom timeline">
+                  {([1, 2, 4] as const).map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      className={`std-zoom-btn${zoom === z ? ' is-active' : ''}`}
+                      aria-pressed={zoom === z}
+                      onClick={() => setZoom(z)}
+                    >
+                      {z}×
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
+
+            <div className="std-mt-shell">
+              {/* Fixed left track headers */}
+              <div className="std-mt-headers" aria-hidden="true">
+                <div className="std-mt-h std-mt-h-ruler">Tempo</div>
+                <div className="std-mt-h std-mt-h-video">Video</div>
+                {visibleLanes.map((lane) => (
+                  <div key={lane.key} className={`std-mt-h std-mt-h-${lane.key}`}>
+                    {lane.label}
+                  </div>
+                ))}
+              </div>
+
+              {/* Horizontally scrollable synchronized track canvas */}
+              <div className="std-mt-scroll">
+                <div
+                  ref={canvasRef}
+                  className="std-mt-canvas"
+                  style={{ width: `${zoom * 100}%` }}
+                >
+                  {/* Global vertical playhead spanning ruler + all lanes */}
+                  <div
+                    className="std-mt-playhead"
+                    style={{ left: `${playheadPct}%` }}
+                    aria-hidden="true"
+                  />
+
+                  {/* Magnetic snap indicator while dragging */}
+                  {dragPreview?.snapMs !== null && dragPreview !== null && (
+                    <div
+                      className="std-mt-snapline"
+                      style={{ left: `${(dragPreview.snapMs / totalMs) * 100}%` }}
+                      aria-hidden="true"
+                    />
+                  )}
+
+                  {/* Clickable / scrubbable ruler */}
+                  <div
+                    className="std-mt-ruler"
+                    role="slider"
+                    aria-label="Posizione cursore sulla timeline"
+                    aria-valuemin={0}
+                    aria-valuemax={totalMs}
+                    aria-valuenow={cursorMs}
+                    tabIndex={0}
+                    onPointerDown={handleRulerPointerDown}
+                    onPointerMove={handleRulerPointerMove}
+                  >
+                    {rulerTicks.map((ms) => (
+                      <span
+                        key={ms}
+                        className="std-mt-tick"
+                        style={{ left: `${(ms / totalMs) * 100}%` }}
+                      >
+                        {formatTick(ms)}
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* Read-only Video reference lane showing actual montage cuts */}
+                  <div className="std-mt-lane std-mt-lane-video" onClick={handleLaneClick}>
+                    {videoSpans.map((seg) => {
+                      const leftPct = (seg.start_ms / totalMs) * 100;
+                      const widthPct = Math.max(0.8, (seg.dur_ms / totalMs) * 100);
+                      return (
+                        <button
+                          key={seg.index}
+                          type="button"
+                          className="std-mt-vclip"
+                          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                          title={`Clip #${seg.index} · ${formatMs(seg.start_ms)} → ${formatMs(seg.end_ms)} (clicca per posizionare il cursore)`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPlayhead(seg.start_ms);
+                          }}
+                        >
+                          <span>#{seg.index}</span>
+                          <small>{formatMs(seg.dur_ms)}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Separate interactive audio lanes: Voce (if present), Musica, Riser, SFX */}
+                  {visibleLanes.map((lane) => {
+                    const laneClips = clips.filter((c) => laneForBus(c.bus) === lane.key);
+                    const showGhost = ghostItem && ghostLane === lane.key;
+                    return (
+                      <div
+                        key={lane.key}
+                        className={`std-mt-lane std-mt-lane-${lane.key}`}
+                        onClick={handleLaneClick}
+                      >
+                        {/* Ghost preview showing exact placement before inserting */}
+                        {showGhost && (
+                          <div
+                            className={`std-mt-ghost std-mt-ghost-${lane.key}`}
+                            style={{
+                              left: `${(cursorMs / totalMs) * 100}%`,
+                              width: `${Math.max(1.8, (ghostDurMs / totalMs) * 100)}%`,
+                            }}
+                            title={`Anteprima inserimento: ${ghostItem.id} · ${ghostItem.name} a ${formatMs(cursorMs)}`}
+                          >
+                            <span>+ {ghostItem.id}</span>
+                          </div>
+                        )}
+
+                        {laneClips.map((clip) => {
+                          const live = dragPreview?.clipId === clip.id ? dragPreview : null;
+                          const s = live ? live.start_ms : clip.start_ms;
+                          const d = live ? live.duration_ms : clip.duration_ms;
+                          const leftPct = Math.min(99, (s / totalMs) * 100);
+                          const widthPct = Math.max(2.2, Math.min(100 - leftPct, (d / totalMs) * 100));
+                          const info = bySha.get(clip.asset_sha256);
+                          const label = formatClipLabel(clip, info);
+                          return (
+                            <div
+                              key={clip.id}
+                              role="button"
+                              tabIndex={0}
+                              className={`std-mt-clip std-mt-clip-${lane.key}${editingId === clip.id ? ' is-selected' : ''}${clip.muted ? ' is-muted' : ''}${live ? ' is-dragging' : ''}`}
+                              style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                              title={`${label} · ${formatMs(s)} → ${formatMs(s + d)} (trascina per spostare o ridimensiona dai bordi)`}
+                              onPointerDown={(e) => startClipPointerDrag(e, clip, 'move')}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  startEdit(clip);
+                                }
+                              }}
+                            >
+                              <span
+                                className="std-mt-handle std-mt-handle-l"
+                                title="Trascina per tagliare l'inizio"
+                                onPointerDown={(e) => startClipPointerDrag(e, clip, 'resize-l')}
+                              />
+                              <span className="std-mt-clip-label">{label}</span>
+                              <span
+                                className="std-mt-handle std-mt-handle-r"
+                                title="Trascina per tagliare la fine"
+                                onPointerDown={(e) => startClipPointerDrag(e, clip, 'resize-r')}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <p className="std-mt-hint">
+              Clicca sul righello o su una clip Video per posizionare il cursore; trascina un
+              blocco audio per spostarlo o usa i bordi per tagliarlo.
+            </p>
           </section>
 
-          {/* Collapsible quick-add catalog picker */}
+          {/* Collapsible quick-add catalog picker with live ghost preview on target lane */}
           {pickerOpen && (
             <section className="std-picker" aria-label="Aggiungi suono dal catalogo">
               <div className="std-picker-top">
@@ -514,19 +969,10 @@ export function SoundTimelineDrawer({
                     type="number"
                     min={0}
                     max={Math.max(0, totalMs - 1)}
-                    value={insertStartMs}
-                    onChange={(e) => setInsertStartMs(Number(e.target.value))}
+                    value={cursorMs}
+                    onChange={(e) => setPlayhead(Number(e.target.value))}
                   />
                 </label>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() =>
-                    setInsertStartMs(Math.min(Math.max(0, Math.round(playerTimeMs)), Math.max(0, totalMs - 1)))
-                  }
-                >
-                  Al cursore ({formatMs(playerTimeMs)})
-                </button>
                 <input
                   type="search"
                   className="std-picker-search"
@@ -557,11 +1003,17 @@ export function SoundTimelineDrawer({
                 ))}
               </div>
 
-              <div className="std-picker-list">
+              <div className="std-picker-list" onMouseLeave={() => setHoverSound(null)}>
                 {filteredCatalog.slice(0, 32).map((item) => {
                   const isPlaying = playingId === item.id;
+                  const targetBus = busForRole(item.role);
                   return (
-                    <div key={item.id} className="std-picker-row">
+                    <div
+                      key={item.id}
+                      className="std-picker-row"
+                      onMouseEnter={() => setHoverSound(item)}
+                      onFocus={() => setHoverSound(item)}
+                    >
                       <button
                         type="button"
                         className={`sp-play-btn${isPlaying ? ' is-playing' : ''}`}
@@ -575,6 +1027,9 @@ export function SoundTimelineDrawer({
                         <div className="sp-sound-card-name-row">
                           <span className="sp-id">{item.id}</span>
                           <span className="sp-row-name">{item.name}</span>
+                          <span className={`pill std-bus-${targetBus}`}>
+                            {BUS_LABELS[targetBus]}
+                          </span>
                           <span className="sp-dur">{formatMs(item.duration_ms)}</span>
                         </div>
                         <span className="sp-row-desc">{item.use}</span>
@@ -599,14 +1054,13 @@ export function SoundTimelineDrawer({
             </section>
           )}
 
-          {/* Placed clips list */}
+          {/* Placed clips list with progressive-disclosure numeric trim & fade editor */}
           <section className="std-clips" aria-label="Clip sonore posizionate">
             {clips.length === 0 ? (
               <div className="sp-empty">
                 <p>Nessuna clip sonora sulla bozza attuale.</p>
                 <p className="sp-card-hint">
-                  Aggiungi un suono qui con «+ Aggiungi suono», oppure calcola la regia automatica
-                  dalla sezione Suoni / MCP.
+                  Posiziona il cursore sulla timeline qui sopra e clicca «+ Aggiungi suono».
                 </p>
               </div>
             ) : (
@@ -629,7 +1083,9 @@ export function SoundTimelineDrawer({
                             <strong>{info.name}</strong>
                           </>
                         ) : (
-                          <strong className="mono">{clip.filename}</strong>
+                          <strong className="mono" title={clip.filename}>
+                            {formatClipLabel(clip)}
+                          </strong>
                         )}
                         <span className="mono std-clip-range">
                           {formatMs(clip.start_ms)} → {formatMs(clip.start_ms + clip.duration_ms)}
@@ -686,15 +1142,9 @@ export function SoundTimelineDrawer({
                               <button
                                 type="button"
                                 className="btn btn-outline btn-sm"
-                                title="Imposta al cursore del player"
+                                title="Imposta al cursore della timeline"
                                 onClick={() =>
-                                  setEditDraft({
-                                    ...editDraft,
-                                    start_ms: Math.min(
-                                      Math.max(0, Math.round(playerTimeMs)),
-                                      Math.max(0, totalMs - 1),
-                                    ),
-                                  })
+                                  setEditDraft({ ...editDraft, start_ms: cursorMs })
                                 }
                               >
                                 Cursore
@@ -857,7 +1307,7 @@ export function SoundTimelineDrawer({
             )}
           </section>
 
-          {/* Collapsible Audio QC right inside Phase 4 drawer */}
+          {/* Collapsible Audio QC */}
           {lib && (
             <section className="sp-disclosure" aria-label="Verifica qualità audio">
               <button
