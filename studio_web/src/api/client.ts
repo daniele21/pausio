@@ -7,6 +7,8 @@ import type {
   WorkflowApplyPayload,
   WorkflowApplyResult,
   WorkflowBriefPayload,
+  WorkflowRestorePayload,
+  WorkflowRestoreResult,
   WorkflowSelectPayload,
   WorkflowState,
 } from './types';
@@ -203,6 +205,12 @@ export function applyWorkflowPhase(
   payload: WorkflowApplyPayload,
 ): Promise<WorkflowApplyResult> {
   return apiPost<WorkflowApplyResult>('/api/library/workflow-apply', payload);
+}
+
+export function restoreWorkflowAnalysis(
+  payload: WorkflowRestorePayload,
+): Promise<WorkflowRestoreResult> {
+  return apiPost<WorkflowRestoreResult>('/api/library/workflow-restore', payload);
 }
 
 export function uploadTakeFile(

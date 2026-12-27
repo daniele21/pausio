@@ -804,3 +804,252 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
             "revision": proposed.revision,
             "applied_commands": applied_commands,
         }
+
+
+_VARIANT_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,59}$")
+
+
+def _clean_analysis_payload(archived: dict[str, Any]) -> dict[str, Any]:
+    """Strip server metadata from a stored analysis so it can be re-validated cleanly."""
+    alternatives = deepcopy(archived.get("alternatives") or [])
+    for item in alternatives:
+        item.pop("duration_ms", None)
+    payload: dict[str, Any] = {
+        "summary": archived.get("summary", ""),
+        "alternatives": alternatives,
+    }
+    if archived.get("phase") == "content" and "take_coverage" in archived:
+        payload["take_coverage"] = deepcopy(archived["take_coverage"])
+    return payload
+
+
+def _clean_selection_payload(sel: dict[str, Any]) -> dict[str, Any]:
+    drop = {"selection_id", "phase", "version", "actor", "created_at", "brief_fingerprint", "takes_fingerprint", "parent_selection_id", "analysis_id"}
+    return {k: deepcopy(v) for k, v in sel.items() if k not in drop}
+
+
+def restore_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
+    """Non-destructively restore an archived analysis onto the current or a new variant.
+
+    Always append-only: the active analysis stays preserved in history. When
+    ``target_variant`` is provided, creates a new unapproved v11 variant, copies
+    the current brief and any needed upstream locked chain (content/audio), and
+    restores the archived analysis there without touching the source variant.
+    """
+    from . import montage_variants
+
+    key = "scope" if access is not None else "session"
+    required = {key, "variant", "workflow_version", "revision", "analysis_id"}
+    optional = {"target_variant"}
+    if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
+        raise LibraryError("Parametri non validi.")
+
+    target_variant = args.get("target_variant")
+    if target_variant is not None:
+        if not isinstance(target_variant, str) or not _VARIANT_SLUG_RE.fullmatch(target_variant):
+            raise LibraryError("Nome nuova variante non valido (usa solo a-z, 0-9, - e _).")
+
+    with studio.lock, studio.library() as lib, lib._write():
+        session, variant, tape, actor, takes, durations = _resolve_context(
+            studio, lib, args, access, key=key
+        )
+        if access is not None:
+            access.limit(access.montage.experiment_writes, 12)
+        _check_revision(tape, args["revision"])
+        state = _compute_state(studio, lib, session, variant, tape, takes)
+        if args["workflow_version"] != state["workflow_version"]:
+            raise store.ConflictError("Versione del workflow superata. Rileggi lo stato.")
+        if state["brief_fingerprint"] is None or state["brief"] is None:
+            raise LibraryError("Salva prima il brief editoriale.")
+
+        archived = store.get_analysis(lib.db, session, variant, args["analysis_id"])
+        if archived is None:
+            raise LibraryError("Analisi nello storico non trovata.")
+        phase = archived["phase"]
+        if phase not in wf.PHASES:
+            raise LibraryError(f"Fase non ripristinabile: {phase!r}.")
+
+        raw_payload = _clean_analysis_payload(archived)
+
+        if target_variant is None:
+            parent_selection_obj: dict[str, Any] | None = None
+            parent_selection_id: str | None = None
+            parent_clips: list[dict[str, Any]] | None = None
+            origin: str | None = None
+            if phase == "audio":
+                parent_selection_obj = state["locks"].get("content")
+                if not parent_selection_obj:
+                    raise LibraryError("Ripristina o blocca prima la fase Contenuti.")
+                parent_selection_id = parent_selection_obj["selection_id"]
+                content_ana = store.get_analysis(lib.db, session, variant, parent_selection_obj["analysis_id"])
+                origin = archived.get("content_alternative_id") or parent_selection_obj.get("alternative_id")
+                parent_alt = _find_alternative(content_ana, origin)
+                parent_clips = parent_alt.get("clips")
+            elif phase == "video":
+                parent_selection_obj = state["locks"].get("audio")
+                if not parent_selection_obj:
+                    raise LibraryError("Ripristina o blocca prima la fase Audio.")
+                parent_selection_id = parent_selection_obj["selection_id"]
+                origin = archived.get("content_alternative_id") or parent_selection_obj.get("content_alternative_id")
+
+            try:
+                normalized = wf.validate_analysis(
+                    phase,
+                    raw_payload,
+                    durations=durations,
+                    parent_selection=parent_selection_obj,
+                    parent_clips=parent_clips,
+                    take_ids=set(durations),
+                )
+            except wf.WorkflowValidationError as exc:
+                raise LibraryError(str(exc)) from exc
+
+            if phase in ("audio", "video") and origin:
+                normalized["content_alternative_id"] = origin
+
+            new_id = f"ana-{phase}-{uuid.uuid4().hex[:16]}"
+            store.save_analysis(
+                lib.db,
+                session,
+                variant,
+                expected_version=state["workflow_version"],
+                analysis_id=new_id,
+                phase=phase,
+                payload=normalized,
+                actor=actor,
+                brief_fp=state["brief_fingerprint"],
+                takes_fp=state["takes_fingerprint"],
+                parent_selection_id=parent_selection_id,
+            )
+            return {
+                "workflow": _compute_state(studio, lib, session, variant, tape, takes),
+                "variant": variant,
+                "phase": phase,
+                "restored_analysis_id": new_id,
+                "created_variant": False,
+            }
+
+        # Branch into a brand-new variant without mutating the source variant.
+        if target_variant == variant:
+            raise LibraryError("Scegli un nome diverso dalla variante corrente.")
+        new_tape = montage_variants.create(lib, session, target_variant)
+        if access is not None:
+            access.variants.add(target_variant)
+            access.agent_variants.add(target_variant)
+
+        raw_src = store.load_raw(lib.db, session, variant)
+        sel_by_id = {s["selection_id"]: s for s in raw_src["selections"]}
+        brief = deepcopy(state["brief"])
+        brief_fp = state["brief_fingerprint"]
+        takes_fp = state["takes_fingerprint"]
+
+        ver = store.save_brief(
+            lib.db,
+            session,
+            target_variant,
+            expected_version=0,
+            brief=brief,
+            brief_fp=brief_fp,
+        )
+
+        def _copy_chain_selection(src_sel: dict[str, Any], parent_sel_id: str | None) -> tuple[str, dict[str, Any]]:
+            nonlocal ver
+            src_ana = store.get_analysis(lib.db, session, variant, src_sel["analysis_id"])
+            if src_ana is None:
+                raise LibraryError("Catena storica incompleta per creare la nuova variante.")
+            new_ana_id = f"ana-{src_ana['phase']}-{uuid.uuid4().hex[:16]}"
+            ana_copy = _clean_analysis_payload(src_ana)
+            if src_ana.get("content_alternative_id"):
+                ana_copy["content_alternative_id"] = src_ana["content_alternative_id"]
+            ver = store.save_analysis(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=ver,
+                analysis_id=new_ana_id,
+                phase=src_ana["phase"],
+                payload=ana_copy,
+                actor=actor,
+                brief_fp=brief_fp,
+                takes_fp=takes_fp,
+                parent_selection_id=parent_sel_id,
+            )
+            new_sel_id = f"sel-{src_sel['phase']}-{uuid.uuid4().hex[:16]}"
+            sel_copy = _clean_selection_payload(src_sel)
+            ver = store.save_selection(
+                lib.db,
+                session,
+                target_variant,
+                expected_version=ver,
+                selection_id=new_sel_id,
+                phase=src_sel["phase"],
+                payload=sel_copy,
+                actor=actor,
+                analysis_id=new_ana_id,
+                brief_fp=brief_fp,
+                takes_fp=takes_fp,
+                parent_selection_id=parent_sel_id,
+            )
+            return new_sel_id, src_ana
+
+        target_parent_sel_obj: dict[str, Any] | None = None
+        target_parent_sel_id: str | None = None
+        parent_clips = None
+        origin = archived.get("content_alternative_id")
+
+        if phase == "audio":
+            src_c_sel = sel_by_id.get(archived.get("parent_selection_id") or "") or state["locks"].get("content")
+            if not src_c_sel:
+                raise LibraryError("Selezione Contenuti sorgente non trovata per questa analisi Audio.")
+            target_parent_sel_id, src_c_ana = _copy_chain_selection(src_c_sel, None)
+            target_parent_sel_obj = store.get_selection(lib.db, session, target_variant, target_parent_sel_id) if hasattr(store, "get_selection") else {**src_c_sel, "selection_id": target_parent_sel_id}
+            origin = origin or src_c_sel.get("alternative_id")
+            parent_clips = _find_alternative(src_c_ana, origin).get("clips")
+        elif phase == "video":
+            src_a_sel = sel_by_id.get(archived.get("parent_selection_id") or "") or state["locks"].get("audio")
+            if not src_a_sel:
+                raise LibraryError("Selezione Audio sorgente non trovata per questa analisi Video.")
+            src_c_sel = sel_by_id.get(src_a_sel.get("parent_selection_id") or "") or state["locks"].get("content")
+            if not src_c_sel:
+                raise LibraryError("Selezione Contenuti sorgente non trovata per questa analisi Video.")
+            new_c_sel_id, _ = _copy_chain_selection(src_c_sel, None)
+            target_parent_sel_id, _ = _copy_chain_selection(src_a_sel, new_c_sel_id)
+            target_parent_sel_obj = {**src_a_sel, "selection_id": target_parent_sel_id}
+            origin = origin or src_a_sel.get("content_alternative_id")
+
+        try:
+            normalized = wf.validate_analysis(
+                phase,
+                raw_payload,
+                durations=durations,
+                parent_selection=target_parent_sel_obj,
+                parent_clips=parent_clips,
+                take_ids=set(durations),
+            )
+        except wf.WorkflowValidationError as exc:
+            raise LibraryError(str(exc)) from exc
+
+        if phase in ("audio", "video") and origin:
+            normalized["content_alternative_id"] = origin
+
+        new_id = f"ana-{phase}-{uuid.uuid4().hex[:16]}"
+        store.save_analysis(
+            lib.db,
+            session,
+            target_variant,
+            expected_version=ver,
+            analysis_id=new_id,
+            phase=phase,
+            payload=normalized,
+            actor=actor,
+            brief_fp=brief_fp,
+            takes_fp=takes_fp,
+            parent_selection_id=target_parent_sel_id,
+        )
+        return {
+            "workflow": _compute_state(studio, lib, session, target_variant, new_tape, takes),
+            "variant": target_variant,
+            "phase": phase,
+            "restored_analysis_id": new_id,
+            "created_variant": True,
+        }

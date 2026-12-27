@@ -1136,6 +1136,152 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertTrue(frame_ppm)
         self.assertGreater(max(frame_ppm), 60, "La grafica floating_insight dovrebbe apparire nel frame")
 
+    def test_workflow_history_restore_and_branch_variant_parity(self) -> None:
+        # Grant full Director for MCP branch restore test
+        scope = self._grant_full_director()
+
+        # Save brief
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-brief",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": 0,
+                "revision": 0,
+                "brief": {"audience": "Dev", "thesis": "History test"},
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+
+        # Save first content analysis
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-analysis",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": 0,
+                "phase": "content",
+                "summary": "Prima analisi",
+                "take_coverage": [
+                    {"asset_id": self.asset1, "status": "included", "reason": "ok"},
+                    {"asset_id": self.asset2, "status": "excluded", "reason": "extra"},
+                ],
+                "alternatives": [
+                    {
+                        "alternative_id": "v1-alt",
+                        "rank": 1,
+                        "title": "Versione Uno",
+                        "rationale": "Prima idea",
+                        "tradeoffs": "Breve",
+                        "clips": [
+                            {"asset_id": self.asset1, "start_ms": 0, "end_ms": 2000, "reason": "cut"}
+                        ],
+                    }
+                ],
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+        first_ana_id = wf["phases"]["content"]["analysis"]["analysis_id"]
+
+        # Save second content analysis -> first moves to archived_analyses with summary/titles
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-analysis",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": 0,
+                "phase": "content",
+                "summary": "Seconda analisi",
+                "take_coverage": [
+                    {"asset_id": self.asset1, "status": "included", "reason": "ok"},
+                    {"asset_id": self.asset2, "status": "included", "reason": "extra"},
+                ],
+                "alternatives": [
+                    {
+                        "alternative_id": "v2-alt",
+                        "rank": 1,
+                        "title": "Versione Due",
+                        "rationale": "Seconda idea",
+                        "tradeoffs": "Lunga",
+                        "clips": [
+                            {"asset_id": self.asset1, "start_ms": 0, "end_ms": 2000, "reason": "a"},
+                            {"asset_id": self.asset2, "start_ms": 0, "end_ms": 1500, "reason": "b"},
+                        ],
+                    }
+                ],
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        wf = json.loads(raw)
+        second_ana_id = wf["phases"]["content"]["analysis"]["analysis_id"]
+        archived = wf["archived_analyses"]
+        self.assertEqual(len(archived), 1)
+        self.assertEqual(archived[0]["analysis_id"], first_ana_id)
+        self.assertEqual(archived[0]["summary"], "Prima analisi")
+        self.assertEqual(archived[0]["alternatives"][0]["title"], "Versione Uno")
+
+        # HTTP restore append-only onto draft-a: Versione Uno becomes active, Versione Due moves to archive
+        st, _, raw = self._http(
+            "POST",
+            "/api/library/workflow-restore",
+            {
+                "session": "shoot",
+                "variant": "draft-a",
+                "workflow_version": wf["workflow_version"],
+                "revision": 0,
+                "analysis_id": first_ana_id,
+            },
+        )
+        self.assertEqual(st, 200, raw)
+        restored = json.loads(raw)
+        self.assertFalse(restored["created_variant"])
+        self.assertEqual(
+            restored["workflow"]["phases"]["content"]["analysis"]["alternatives"][0]["title"],
+            "Versione Uno",
+        )
+        archived_ids = {a["analysis_id"] for a in restored["workflow"]["archived_analyses"]}
+        self.assertIn(second_ana_id, archived_ids)
+        self.assertIn(first_ana_id, archived_ids)
+
+        # MCP branch restore into a brand-new variant leaving draft-a untouched
+        branched = call_tool(
+            "pausio_restore_editorial_analysis",
+            {
+                "scope": scope,
+                "variant": "draft-a",
+                "workflow_version": restored["workflow"]["workflow_version"],
+                "revision": 0,
+                "analysis_id": second_ana_id,
+                "target_variant": "branch-v2",
+            },
+            self.client,
+        )
+        self.assertTrue(branched["created_variant"])
+        self.assertEqual(branched["variant"], "branch-v2")
+        self.assertEqual(
+            branched["workflow"]["phases"]["content"]["analysis"]["alternatives"][0]["title"],
+            "Versione Due",
+        )
+        self.assertEqual(branched["workflow"]["brief"]["thesis"], "History test")
+
+        # Source variant draft-a stays on Versione Uno
+        draft_a = call_tool(
+            "pausio_get_editorial_workflow",
+            {"scope": scope, "variant": "draft-a"},
+            self.client,
+        )
+        self.assertEqual(
+            draft_a["phases"]["content"]["analysis"]["alternatives"][0]["title"],
+            "Versione Uno",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

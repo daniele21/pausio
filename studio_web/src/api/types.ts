@@ -188,13 +188,28 @@ export interface LegacyV1Info {
   resume: string;
 }
 
+export interface ArchivedAlternativeSummary {
+  alternative_id: string;
+  rank: number;
+  title: string;
+  duration_ms?: number | null;
+}
+
 export interface ArchivedRecord {
   phase?: EditablePhaseKey;
   analysis_id?: string;
   selection_id?: string;
   alternative_id?: string;
-  archived_at?: number | string;
+  version?: number;
+  actor?: string;
+  summary?: string;
+  alternatives?: ArchivedAlternativeSummary[];
+  alternatives_count?: number;
+  stale?: boolean;
+  stale_reasons?: string[];
+  created_at?: number | string;
   reason?: string;
+  title?: string;
   [key: string]: unknown;
 }
 
@@ -279,6 +294,23 @@ export interface WorkflowApplyPayload {
   workflow_version: number;
   revision: number;
   phase: EditablePhaseKey;
+}
+
+export interface WorkflowRestorePayload {
+  session: string;
+  variant: string;
+  workflow_version: number;
+  revision: number;
+  analysis_id: string;
+  target_variant?: string;
+}
+
+export interface WorkflowRestoreResult {
+  workflow: WorkflowState;
+  variant: string;
+  phase: EditablePhaseKey;
+  restored_analysis_id: string;
+  created_variant: boolean;
 }
 
 export interface SessionItem {

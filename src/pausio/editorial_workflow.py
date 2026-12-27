@@ -795,6 +795,16 @@ def _analysis_summary(entry: dict[str, Any], *, stale: bool, stale_reasons: list
         "version": entry.get("version"),
         "created_at": entry.get("created_at"),
         "actor": entry.get("actor"),
+        "summary": entry.get("summary", ""),
+        "alternatives": [
+            {
+                "alternative_id": a.get("alternative_id"),
+                "rank": a.get("rank"),
+                "title": a.get("title"),
+                "duration_ms": a.get("duration_ms"),
+            }
+            for a in alts
+        ],
         "brief_fingerprint": entry.get("brief_fingerprint"),
         "takes_fingerprint": entry.get("takes_fingerprint"),
         "parent_selection_id": entry.get("parent_selection_id"),

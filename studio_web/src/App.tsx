@@ -8,6 +8,7 @@ import {
   fetchLibraryState,
   fetchWorkflowState,
   grantFullDirector,
+  restoreWorkflowAnalysis,
   revokeSessionGrant,
   saveWorkflowBrief,
   selectWorkflowAlternative,
@@ -20,6 +21,7 @@ import { AudioWorkspace } from './components/AudioWorkspace';
 import { BriefDrawer } from './components/BriefDrawer';
 import { PreviewQueueProvider } from './components/AlternativePreview';
 import { ContentWorkspace } from './components/ContentWorkspace';
+import { HistoryDrawer } from './components/HistoryDrawer';
 import { LibraryView } from './components/LibraryView';
 import { PhaseNav } from './components/PhaseNav';
 import { ProjectsEmpty } from './components/ProjectsEmpty';
@@ -60,6 +62,7 @@ export function App() {
   });
   const [syncedVariantKey, setSyncedVariantKey] = useState('');
   const [briefOpen, setBriefOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [notice, setNotice] = useState<{
     kind: 'info' | 'success' | 'error';
     text: string;
@@ -326,6 +329,48 @@ export function App() {
     },
   });
 
+  const restoreMutation = useMutation({
+    mutationFn: ({
+      analysisId,
+      targetVariant,
+    }: {
+      analysisId: string;
+      targetVariant?: string;
+    }) => {
+      if (!workflow) throw new Error('Workflow non caricato.');
+      return restoreWorkflowAnalysis({
+        session,
+        variant,
+        workflow_version: workflow.workflow_version,
+        revision: project?.revision ?? workflow.revision,
+        analysis_id: analysisId,
+        ...(targetVariant ? { target_variant: targetVariant } : {}),
+      });
+    },
+    onSuccess: (result) => {
+      setHistoryOpen(false);
+      setViewingPhase(result.phase);
+      if (result.created_variant) {
+        setSyncedVariantKey(`${session}:${result.variant}`);
+        setVariant(result.variant);
+        setNotice({
+          kind: 'success',
+          text: `Creata nuova variante «${result.variant}» dall’analisi ripristinata.`,
+        });
+      } else {
+        setWorkflowCache(result.workflow);
+        setNotice({
+          kind: 'success',
+          text: 'Analisi ripristinata come nuova versione corrente (lo stato precedente resta nello storico).',
+        });
+      }
+      invalidateAll();
+    },
+    onError: (err: Error) => {
+      setNotice({ kind: 'error', text: err.message });
+    },
+  });
+
   const jobMutation = useMutation({
     mutationFn: (kind: 'preview' | 'export') =>
       startMediaJob(kind, session, variant, project?.revision ?? workflow?.revision ?? 0),
@@ -501,6 +546,7 @@ export function App() {
           previewQueue={libraryData?.preview_queue ?? null}
           onSelectPhase={setViewingPhase}
           onOpenBrief={() => setBriefOpen(true)}
+          onOpenHistory={() => setHistoryOpen(true)}
         />
       ) : null}
 
@@ -715,6 +761,26 @@ export function App() {
           </>
         )}
       </main>
+
+      {workflow ? (
+        <HistoryDrawer
+          open={historyOpen}
+          workflow={workflow}
+          restoring={restoreMutation.isPending}
+          error={
+            restoreMutation.error instanceof Error
+              ? restoreMutation.error.message
+              : null
+          }
+          onClose={() => {
+            restoreMutation.reset();
+            setHistoryOpen(false);
+          }}
+          onRestore={(analysisId, targetVariant) =>
+            restoreMutation.mutate({ analysisId, targetVariant })
+          }
+        />
+      ) : null}
 
       {workflow ? (
         <BriefDrawer

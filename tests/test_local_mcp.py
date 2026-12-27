@@ -381,7 +381,7 @@ class DirectorProductionContract(unittest.TestCase):
         # +1 SP-06 experiment log write (its reads ride on compare's experiment_log),
         # +6 sequential editorial workflow v2 tools, +3 variant list/create/duplicate.
         self.assertIn("ibrida_avorio", schemas["pausio_apply_editorial_brand"]["properties"]["profile_id"]["enum"])
-        self.assertEqual(len(TOOLS), 61)
+        self.assertEqual(len(TOOLS), 62)
         review = schemas["pausio_save_editorial_analysis"]["properties"]
         self.assertEqual(review["alternatives"]["maxItems"], 4)
         self.assertFalse(review["restore_cut"]["additionalProperties"])

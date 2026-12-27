@@ -14,6 +14,7 @@ interface PhaseNavProps {
   previewQueue?: PreviewQueueState | null;
   onSelectPhase: (phase: PhaseKey) => void;
   onOpenBrief: () => void;
+  onOpenHistory: () => void;
 }
 
 function statusPillClass(status: PhaseStatus): string {
@@ -40,7 +41,9 @@ export function PhaseNav({
   previewQueue,
   onSelectPhase,
   onOpenBrief,
+  onOpenHistory,
 }: PhaseNavProps) {
+  const archivedCount = workflow.archived_analyses?.length ?? 0;
   const activeCount = previewQueue?.active ? 1 : 0;
   const queuedCount = previewQueue?.queued?.length ?? 0;
   const totalPending = activeCount + queuedCount;
@@ -114,6 +117,13 @@ export function PhaseNav({
               Torna a {PHASE_LABELS[activePhase].title}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={onOpenHistory}
+          >
+            {archivedCount > 0 ? `Storico (${archivedCount})` : 'Storico'}
+          </button>
           <button
             type="button"
             className={`btn ${hasBrief ? 'btn-outline' : 'btn-keep'} btn-sm`}

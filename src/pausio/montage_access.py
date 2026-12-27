@@ -57,7 +57,7 @@ MONTAGE_OPERATIONS = frozenset({
     "pausio_get_montage_readiness", "pausio_compare_montage_drafts", "pausio_record_montage_experiment",
     "pausio_generate_editorial_trials", "pausio_get_editorial_plan", "pausio_save_editorial_step",
     "pausio_get_editorial_workflow", "pausio_save_editorial_brief", "pausio_save_editorial_analysis", "pausio_apply_editorial_brand",
-    "pausio_get_editorial_alternative", "pausio_select_editorial_alternative", "pausio_apply_editorial_selection",
+    "pausio_get_editorial_alternative", "pausio_select_editorial_alternative", "pausio_apply_editorial_selection", "pausio_restore_editorial_analysis",
     "pausio_generate_hyperframes_asset",
     "pausio_list_variants", "pausio_create_variant", "pausio_duplicate_variant",
 })
@@ -300,6 +300,9 @@ class MontageAccess:
         if op == "pausio_apply_editorial_selection":
             from . import editorial_workflow_service as wf_service
             return wf_service.apply_selection(studio, args, access)
+        if op == "pausio_restore_editorial_analysis":
+            from . import editorial_workflow_service as wf_service
+            return wf_service.restore_analysis(studio, args, access)
         if op == "pausio_get_montage":
             studio._keys(args, ("scope", "variant"))
             with studio.library() as lib:

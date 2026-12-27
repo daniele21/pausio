@@ -334,6 +334,7 @@
   }
   if (new URLSearchParams(window.location.search).get('mode') === 'edit') {
     mode = 'edit';
+    document.body.classList.add('is-advanced-editor');
   }
   $('mode-videos').addEventListener('click',()=>setMode('videos'));
   $('mode-edit').addEventListener('click',()=>setMode('edit'));

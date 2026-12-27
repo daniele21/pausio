@@ -1432,6 +1432,9 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif action == "workflow-apply":
                 from pausio import editorial_workflow_service as wf_service
                 result = wf_service.apply_selection(service, self._read_json())
+            elif action == "workflow-restore":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.restore_analysis(service, self._read_json())
             elif action == "montage-experiment":
                 result = montage_experiments.for_studio(service, self._read_json())
             elif action == "montage-experiments":

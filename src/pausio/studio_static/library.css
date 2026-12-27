@@ -327,3 +327,18 @@
   .library-montage-primary, .library-montage-primary .button { width:100%; }
   .library-montage-primary .button { flex:1 1 130px; }
 }
+
+/* Surgical Editor avanzato mode (?mode=edit): hide duplicate library/workflow chrome. */
+body.is-advanced-editor .library-heading,
+body.is-advanced-editor .library-session-bar,
+body.is-advanced-editor .library-assistant,
+body.is-advanced-editor .library-mode-nav,
+body.is-advanced-editor .library-topbar a[href="/"] {
+  display: none !important;
+}
+body.is-advanced-editor .library-main {
+  padding-top: 10px;
+}
+body.is-advanced-editor #montage-controls {
+  margin-top: 4px;
+}
