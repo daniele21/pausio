@@ -1,0 +1,122 @@
+"""HTTP wiring, security gates and error shape of the v3 routes (M0 scaffold)."""
+from __future__ import annotations
+
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from pausio import production_tree_service as service
+from pausio import studio_v3_routes as routes
+from pausio.production_contract import ERROR_CODES, ProductionError
+from pausio.studio import STATIC_DIR, StudioWorkspace, create_server
+
+
+class V3RouteTable(unittest.TestCase):
+    def test_every_route_targets_a_service_function(self):
+        for (method, path), name in routes.ROUTES.items():
+            with self.subTest(path=path):
+                self.assertIn(method, ("GET", "POST"))
+                self.assertTrue(callable(getattr(service, name)))
+
+    def test_human_only_functions_require_an_origin_header(self):
+        self.assertTrue(service.HUMAN_ONLY <= routes.REQUIRE_ORIGIN)
+        for name in service.HUMAN_ONLY:
+            with self.subTest(name=name), self.assertRaises(ProductionError) as ctx:
+                getattr(service, name)(None, {}, access=object())
+            self.assertEqual(ctx.exception.code, "forbidden")
+
+
+class V3RoutesHttp(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.workspace = StudioWorkspace()
+        self.server = create_server(port=0, workspace=self.workspace,
+                                    library_directory=Path(self.tmp.name) / "library")
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.origin = f"http://127.0.0.1:{self.port}"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        self.workspace.close()
+        self.tmp.cleanup()
+
+    def _http(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        hdrs = {"Host": f"127.0.0.1:{self.port}", **(headers or {})}
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            hdrs.setdefault("Content-Type", "application/json")
+            hdrs.setdefault("X-Pausio-Client", "studio")
+        conn.request(method, path, body=data, headers=hdrs)
+        resp = conn.getresponse()
+        raw = resp.read()
+        conn.close()
+        return resp.status, raw
+
+    def _json(self, method, path, body=None, headers=None):
+        status, raw = self._http(method, path, body, headers)
+        payload = json.loads(raw)
+        if status >= 400:
+            self.assertIn(payload.get("code"), ERROR_CODES, payload)
+            self.assertIsInstance(payload.get("error"), str)
+        return status, payload
+
+    def test_unimplemented_service_returns_structured_501(self):
+        status, body = self._json("GET", "/api/v3/tree?session=demo", headers={"X-Pausio-Client": "studio"})
+        self.assertEqual((status, body["code"]), (501, "not_implemented"))
+        status, body = self._json("POST", "/api/v3/propose", {"session": "demo"}, {"Origin": self.origin})
+        self.assertEqual((status, body["code"]), (501, "not_implemented"))
+
+    def test_get_requires_studio_client_and_same_origin(self):
+        status, body = self._json("GET", "/api/v3/tree?session=demo")
+        self.assertEqual((status, body["code"]), (403, "forbidden"))
+        status, body = self._json("GET", "/api/v3/tree?session=demo",
+                                  headers={"X-Pausio-Client": "studio", "Origin": "http://evil.example"})
+        self.assertEqual((status, body["code"]), (403, "forbidden"))
+        status, body = self._json("GET", "/api/v3/tree?session=demo",
+                                  headers={"X-Pausio-Client": "studio", "Sec-Fetch-Site": "cross-site"})
+        self.assertEqual((status, body["code"]), (403, "forbidden"))
+
+    def test_unknown_route_and_bad_queries(self):
+        hdr = {"X-Pausio-Client": "studio"}
+        self.assertEqual(self._json("GET", "/api/v3/nope", headers=hdr)[1]["code"], "not_found")
+        self.assertEqual(self._json("POST", "/api/v3/tree", {"session": "x"}, {"Origin": self.origin})[1]["code"], "not_found")
+        self.assertEqual(self._json("GET", "/api/v3/tree?session=a&session=b", headers=hdr)[1]["code"], "invalid_argument")
+        self.assertEqual(self._json("GET", "/api/v3/tree?since_version=abc", headers=hdr)[1]["code"], "invalid_argument")
+        self.assertEqual(self._json("GET", "/api/v3/tree?session=" + "x" * 500, headers=hdr)[1]["code"], "invalid_argument")
+
+    def test_human_actions_require_an_explicit_studio_origin(self):
+        body = {"session": "demo", "items": []}
+        status, payload = self._json("POST", "/api/v3/finals/approve", body)
+        self.assertEqual((status, payload["code"]), (403, "forbidden"))
+        status, payload = self._json("POST", "/api/v3/finals/approve", body, {"Origin": self.origin})
+        self.assertEqual((status, payload["code"]), (501, "not_implemented"))
+        status, _ = self._http("POST", "/api/v3/finals/approve", body,
+                               {"Origin": "http://localhost.evil:1"})
+        self.assertGreaterEqual(status, 400)
+
+    def test_post_without_csrf_header_is_rejected_before_dispatch(self):
+        status, _ = self._http("POST", "/api/v3/propose", {"session": "x"},
+                               {"X-Pausio-Client": "other", "Origin": self.origin})
+        self.assertEqual(status, 400)
+
+    def test_studio_page_is_served_only_when_built(self):
+        status, raw = self._http("GET", "/studio")
+        built = (STATIC_DIR / "workflow" / "studio.html").is_file()
+        if built:
+            self.assertEqual(status, 200)
+            self.assertIn(b"<div id=\"root\"", raw)
+        else:
+            self.assertEqual(status, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

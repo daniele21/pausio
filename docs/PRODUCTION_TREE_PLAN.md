@@ -487,10 +487,10 @@ Nessuna rimozione prima che ogni riga abbia una destinazione implementata e test
 | ID | Deliverable | Dimensione |
 |---|---|---|
 | F0.1 | ADR in `DECISIONS.md`, sezione in `AGENTS.md`, questo piano | S (fatto in questo branch) |
-| F0.2 | Schema `schemas/pausio-production-tree-v3.schema.json`, tipi Python (dataclass/TypedDict) e TypeScript (`studio_web/src/api/v3.ts`), test che verifica che enum e campi coincidano | M |
-| F0.3 | Contratto HTTP e MCP con esempi richiesta/risposta ed errori (`docs/PRODUCTION_TREE_API.md`) | M |
-| F0.4 | Fixture condivise:<br>• albero sintetico (3 take, 2 storie × 2 tagli × 2 grafiche × 2 suoni) in JSON per mock e test;<br>• script FFmpeg per i media sintetici;<br>• **Director simulato**: script di test che recita il ruolo dell'agente via MCP con proposte scritte a mano. Serve a sviluppare UI e test senza un vero ChatGPT ed è dichiarato come strumento di test, mai come funzione di prodotto | M |
-| F0.5 | Scaffolding anti-conflitto:<br>• moduli vuoti con interfacce;<br>• tabella di registrazione route `/api/v3` in un solo punto;<br>• sezione catalogo MCP v3;<br>• cartelle frontend;<br>• adapter mock dell'API sulle fixture;<br>• CI frontend (typecheck, build, Vitest) | M |
+| F0.2 ✅ | Schema `schemas/pausio-production-tree-v3.schema.json`, tipi Python (dataclass/TypedDict) e TypeScript (`studio_web/src/api/v3.ts`), test che verifica che enum e campi coincidano | M |
+| F0.3 ✅ | Contratto HTTP e MCP con esempi richiesta/risposta ed errori (`docs/PRODUCTION_TREE_API.md`) | M |
+| F0.4 ◐ | Fixture condivise (albero demo fatto; media sintetici e Director simulato nella traccia H):<br>• albero sintetico (3 take, 2 storie × 2 tagli × 2 grafiche × 2 suoni) in JSON per mock e test;<br>• script FFmpeg per i media sintetici;<br>• **Director simulato**: script di test che recita il ruolo dell'agente via MCP con proposte scritte a mano. Serve a sviluppare UI e test senza un vero ChatGPT ed è dichiarato come strumento di test, mai come funzione di prodotto | M |
+| F0.5 ✅ | Scaffolding anti-conflitto:<br>• moduli vuoti con interfacce;<br>• tabella di registrazione route `/api/v3` in un solo punto;<br>• sezione catalogo MCP v3;<br>• cartelle frontend;<br>• adapter mock dell'API sulle fixture;<br>• CI frontend (typecheck, build, Vitest) | M |
 
 **M0 — contratti congelati:** F0 nel branch di integrazione. Da qui i contratti cambiano solo con una PR che aggiorna schema, tipi e fixture insieme.
 

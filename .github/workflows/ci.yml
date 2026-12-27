@@ -42,3 +42,29 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: CLI smoke test
         run: pausio doctor
+
+  studio-web:
+    # Frontend contract gate: typecheck, unit tests and production build of
+    # studio_web (legacy /workflow and v3 /studio). Built assets are committed
+    # only at milestones; this job proves the sources still build.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: studio_web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: studio_web/package-lock.json
+      - name: Install locked dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test --if-present
+      - name: Production build
+        run: npm run build
+

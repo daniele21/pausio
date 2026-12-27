@@ -45,6 +45,7 @@ from pausio.face_reframe import propose_face_anchor, FaceAnalysisUnavailable
 from pausio.studio_library import SessionStudio
 from pausio import montage_readiness
 from pausio import montage_compare
+from pausio import studio_v3_routes
 from pausio import montage_experiments
 from pausio.media_library import LibraryError, DEFAULT_MAX_BYTES
 from pausio.studio_persistence import StudioSessionStore, RecoveryError, default_studio_directory
@@ -1255,6 +1256,9 @@ class StudioHandler(BaseHTTPRequestHandler):
         try:
             self._check_post_security()
             path = urlsplit(self.path).path
+            if path.startswith("/api/v3/"):
+                studio_v3_routes.handle(self, "POST", path)
+                return
             if path.startswith("/api/library/"):
                 self._library_post(path.removeprefix("/api/library/"))
                 return
@@ -1666,6 +1670,12 @@ class StudioHandler(BaseHTTPRequestHandler):
             except OSError:
                 self._failed(500, "Asset UI non disponibile.")
             return
+        if path in ("/studio", "/studio/"):
+            studio_v3_routes.serve_page(self, STATIC_DIR)
+            return
+        if path.startswith("/api/v3/"):
+            studio_v3_routes.handle(self, "GET", path)
+            return
         if path in ("/workflow", "/workflow/") or path.startswith("/workflow/assets/"):
             workflow_dir = (STATIC_DIR / "workflow").resolve()
             if path in ("/workflow", "/workflow/"):
@@ -1805,6 +1815,8 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/library/media":
             self._library_get("media", headers_only=True)
+        elif path == "/api/v3/media":
+            studio_v3_routes.handle(self, "GET", path, headers_only=True)
         elif path.startswith("/api/audio/"):
             self._media(False, True, audio_sha=path.removeprefix("/api/audio/"))
         elif path in {"/api/media", "/api/export", "/api/preview", "/api/preview/range"}:

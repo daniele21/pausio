@@ -1,0 +1,1040 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/daniele21/pausio/blob/main/schemas/pausio-production-tree-v3.schema.json",
+  "title": "Pausio production tree v3 (TreeProjection)",
+  "description": "Frozen M0 contract. Mirrors src/pausio/production_contract.py and studio_web/src/studio/api/v3.ts. See docs/PRODUCTION_TREE_API.md.",
+  "limits": {
+    "proposals_per_call": 16,
+    "nodes_per_project": 2000,
+    "node_payload_bytes": 65536,
+    "clips_per_node": 96,
+    "commands_per_node": 48,
+    "title_chars": 120,
+    "summary_chars": 240,
+    "rationale_chars": 1000,
+    "note_chars": 1000,
+    "open_requests_per_project": 200,
+    "render_nodes_per_call": 8,
+    "render_queue_length": 32,
+    "status_changes_per_call": 64,
+    "derive_nodes_per_call": 16,
+    "finals_per_call": 32,
+    "excerpt_min_ms": 500,
+    "excerpt_max_ms": 8000
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "session",
+    "project_title",
+    "tree_version",
+    "brief",
+    "brief_version",
+    "coverage",
+    "takes",
+    "nodes",
+    "requests",
+    "finals",
+    "director",
+    "queue",
+    "next_actions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 3
+    },
+    "session": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "project_title": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "tree_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "brief": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Brief"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "brief_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "asset_id",
+          "status",
+          "reason"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "status": {
+            "$ref": "#/$defs/CoverageStatus"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 240
+          }
+        }
+      }
+    },
+    "takes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Take"
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/NodeLight"
+      }
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DirectorRequest"
+      }
+    },
+    "finals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FinalVideo"
+      }
+    },
+    "director": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active",
+        "last_seen_at",
+        "open_requests"
+      ],
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "last_seen_at": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open_requests": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "queue": {
+      "$ref": "#/$defs/Queue"
+    },
+    "next_actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actor",
+          "step",
+          "parent_id",
+          "message"
+        ],
+        "properties": {
+          "actor": {
+            "type": "string",
+            "enum": [
+              "author",
+              "director"
+            ]
+          },
+          "step": {
+            "$ref": "#/$defs/Step"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 240
+          }
+        }
+      }
+    },
+    "unchanged": {
+      "const": true
+    }
+  },
+  "$defs": {
+    "Stage": {
+      "type": "string",
+      "enum": [
+        "story",
+        "cut",
+        "look",
+        "sound"
+      ]
+    },
+    "Step": {
+      "type": "string",
+      "enum": [
+        "takes",
+        "story",
+        "cut",
+        "look",
+        "sound",
+        "export"
+      ]
+    },
+    "NodeStatus": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "kept",
+        "discarded"
+      ]
+    },
+    "Origin": {
+      "type": "string",
+      "enum": [
+        "director",
+        "author",
+        "migrated"
+      ]
+    },
+    "Actor": {
+      "type": "string",
+      "enum": [
+        "mcp",
+        "studio"
+      ]
+    },
+    "RequestKind": {
+      "type": "string",
+      "enum": [
+        "proposals",
+        "variant"
+      ]
+    },
+    "RequestStatus": {
+      "type": "string",
+      "enum": [
+        "open",
+        "answered",
+        "cancelled"
+      ]
+    },
+    "CoverageStatus": {
+      "type": "string",
+      "enum": [
+        "included",
+        "excluded",
+        "missing_transcript",
+        "unusable"
+      ]
+    },
+    "EdgeStatus": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "tight",
+        "clipped",
+        "unknown"
+      ]
+    },
+    "Severity": {
+      "type": "string",
+      "enum": [
+        "error",
+        "warning"
+      ]
+    },
+    "RenderKind": {
+      "type": "string",
+      "enum": [
+        "excerpt",
+        "preview"
+      ]
+    },
+    "JobStatus": {
+      "type": "string",
+      "enum": [
+        "none",
+        "queued",
+        "running",
+        "ready",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "ExportStarter": {
+      "type": "string",
+      "enum": [
+        "author",
+        "director"
+      ]
+    },
+    "DeriveKind": {
+      "type": "string",
+      "enum": [
+        "cut_range",
+        "restore_cut",
+        "speed",
+        "caption_text",
+        "commands",
+        "brand"
+      ]
+    },
+    "NodeSection": {
+      "type": "string",
+      "enum": [
+        "text",
+        "words",
+        "clips",
+        "cuts",
+        "joins",
+        "beats",
+        "events",
+        "timeline",
+        "metrics",
+        "evidence",
+        "preview"
+      ]
+    },
+    "EvidenceKind": {
+      "type": "string",
+      "enum": [
+        "cut",
+        "look",
+        "sound"
+      ]
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "invalid_argument",
+        "validation",
+        "stage_order",
+        "not_found",
+        "forbidden",
+        "stale_version",
+        "conflict",
+        "busy",
+        "not_implemented",
+        "internal"
+      ]
+    },
+    "Brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "audience",
+        "thesis"
+      ],
+      "properties": {
+        "audience": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "thesis": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "context": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "takeaway": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "format": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "tone": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "target_duration_s": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 1800
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "constraints": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "maxLength": 240
+          }
+        },
+        "required_claims": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "maxLength": 240
+          }
+        }
+      }
+    },
+    "Clip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "asset_id",
+        "start_ms",
+        "end_ms",
+        "reason"
+      ],
+      "properties": {
+        "asset_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "start_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "speed_pct": {
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 400
+        },
+        "muted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9._-]{0,63}$"
+        },
+        "payload": {
+          "type": "object"
+        }
+      }
+    },
+    "Warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "severity",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "output_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "NodeMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "duration_ms"
+      ],
+      "properties": {
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "takes_used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pause_removed_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "joins_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "risky_joins": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "element_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "style_label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "intensity": {
+          "type": "string",
+          "enum": [
+            "off",
+            "minimal",
+            "balanced",
+            "expressive"
+          ]
+        },
+        "has_music": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PreviewState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/JobStatus"
+        },
+        "kind": {
+          "$ref": "#/$defs/RenderKind"
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "digest": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "NodeLight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "stage",
+        "parent_id",
+        "derived_from",
+        "origin",
+        "actor",
+        "title",
+        "summary",
+        "rank",
+        "recommended",
+        "status",
+        "status_version",
+        "created_at",
+        "metrics",
+        "warnings",
+        "stale",
+        "preview",
+        "answers_request_id"
+      ],
+      "properties": {
+        "node_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "derived_from": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "origin": {
+          "$ref": "#/$defs/Origin"
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "rank": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "recommended": {
+          "type": "boolean"
+        },
+        "status": {
+          "$ref": "#/$defs/NodeStatus"
+        },
+        "status_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "created_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "metrics": {
+          "$ref": "#/$defs/NodeMetrics"
+        },
+        "warnings": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/Warning"
+          }
+        },
+        "stale": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "brief",
+            "takes"
+          ],
+          "properties": {
+            "brief": {
+              "type": "boolean"
+            },
+            "takes": {
+              "type": "boolean"
+            }
+          }
+        },
+        "preview": {
+          "$ref": "#/$defs/PreviewState"
+        },
+        "answers_request_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "DirectorRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "stage",
+        "target_node_id",
+        "kind",
+        "note",
+        "status",
+        "answered_by",
+        "created_at",
+        "updated_at",
+        "chat_message"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "stage": {
+          "$ref": "#/$defs/Stage"
+        },
+        "target_node_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/RequestKind"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "$ref": "#/$defs/RequestStatus"
+        },
+        "answered_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "created_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "updated_at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chat_message": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      }
+    },
+    "FinalVideo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "leaf_node_id",
+        "path",
+        "title",
+        "duration_ms",
+        "composed_digest",
+        "approved_digest",
+        "approved_at",
+        "export",
+        "readiness"
+      ],
+      "properties": {
+        "leaf_node_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "path": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "composed_digest": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "approved_digest": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "approved_at": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "export": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "started_by"
+          ],
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/JobStatus"
+            },
+            "started_by": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ExportStarter"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "url": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        },
+        "readiness": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "errors",
+                "warnings"
+              ],
+              "properties": {
+                "errors": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "warnings": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "RenderItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "item_id",
+        "node_id",
+        "kind",
+        "status",
+        "position",
+        "digest"
+      ],
+      "properties": {
+        "item_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "node_id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "kind": {
+          "$ref": "#/$defs/RenderKind"
+        },
+        "status": {
+          "$ref": "#/$defs/JobStatus"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "digest": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "Queue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active",
+        "queued",
+        "recent"
+      ],
+      "properties": {
+        "active": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RenderItem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "queued": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RenderItem"
+          }
+        },
+        "recent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RenderItem"
+          }
+        }
+      }
+    },
+    "Take": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "asset_id",
+        "label",
+        "duration_ms",
+        "has_audio",
+        "prepared",
+        "preparing",
+        "error"
+      ],
+      "properties": {
+        "asset_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "has_audio": {
+          "type": "boolean"
+        },
+        "prepared": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "proxy",
+            "transcript",
+            "audio_qc"
+          ],
+          "properties": {
+            "proxy": {
+              "type": "boolean"
+            },
+            "transcript": {
+              "type": "boolean"
+            },
+            "audio_qc": {
+              "type": "boolean"
+            }
+          }
+        },
+        "preparing": {
+          "type": "boolean"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 240
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error",
+        "code"
+      ],
+      "properties": {
+        "error": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "details": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object"
+          }
+        },
+        "latest": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

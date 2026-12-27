@@ -1,0 +1,1226 @@
+{
+ "tree": {
+  "schema_version": 3,
+  "session": "password-manager",
+  "project_title": "Password manager",
+  "tree_version": 42,
+  "brief": {
+   "audience": "Professionisti che usano ancora password riciclate",
+   "thesis": "Un password manager fa risparmiare tempo e riduce il rischio.",
+   "context": "",
+   "takeaway": "Installare un password manager questa settimana.",
+   "format": "vertical-9x16",
+   "tone": "diretto, concreto",
+   "target_duration_s": 60,
+   "constraints": [
+    "Niente nomi di prodotti commerciali"
+   ],
+   "required_claims": []
+  },
+  "brief_version": 2,
+  "coverage": [
+   {
+    "asset_id": "74ee5a187d2a2b658edad85532be5d79087b15d62f09b03094bd4a9085261ef7",
+    "status": "included",
+    "reason": "Apertura e tesi."
+   },
+   {
+    "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+    "status": "included",
+    "reason": "Esempio concreto."
+   },
+   {
+    "asset_id": "bec7f2c15cb6dc7b60d23c47fd36dd42852feeb3cc64cd0c65c4fe044f7b745d",
+    "status": "missing_transcript",
+    "reason": "Trascrizione non disponibile: valutato solo a campione."
+   }
+  ],
+  "takes": [
+   {
+    "asset_id": "74ee5a187d2a2b658edad85532be5d79087b15d62f09b03094bd4a9085261ef7",
+    "label": "Take 01 · intro.mov",
+    "duration_ms": 94000,
+    "has_audio": true,
+    "prepared": {
+     "proxy": true,
+     "transcript": true,
+     "audio_qc": true
+    },
+    "preparing": false,
+    "error": null
+   },
+   {
+    "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+    "label": "Take 02 · esempio password.mov",
+    "duration_ms": 121500,
+    "has_audio": true,
+    "prepared": {
+     "proxy": true,
+     "transcript": true,
+     "audio_qc": true
+    },
+    "preparing": false,
+    "error": null
+   },
+   {
+    "asset_id": "bec7f2c15cb6dc7b60d23c47fd36dd42852feeb3cc64cd0c65c4fe044f7b745d",
+    "label": "Take 03 · chiusura.mov",
+    "duration_ms": 58200,
+    "has_audio": true,
+    "prepared": {
+     "proxy": true,
+     "transcript": false,
+     "audio_qc": true
+    },
+    "preparing": false,
+    "error": "Trascrizione non riuscita: modello non presente in cache."
+   }
+  ],
+  "nodes": [
+   {
+    "node_id": "st-a",
+    "stage": "story",
+    "parent_id": null,
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Il password manager ti fa risparmiare tempo",
+    "summary": "Apertura forte dal take 2, esempio concreto e chiusura pratica.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416010,
+    "metrics": {
+     "duration_ms": 58400,
+     "takes_used": 2
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "st-b",
+    "stage": "story",
+    "parent_id": null,
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Perché il 2FA da solo non basta",
+    "summary": "Tesi più tecnica: parte dal rischio e arriva alla soluzione.",
+    "rank": 2,
+    "recommended": false,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416011,
+    "metrics": {
+     "duration_ms": 71200,
+     "takes_used": 3
+    },
+    "warnings": [
+     {
+      "code": "missing_claim",
+      "severity": "warning",
+      "message": "Manca una frase che spieghi cos'è il 2FA."
+     }
+    ],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "st-c",
+    "stage": "story",
+    "parent_id": null,
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Racconto personale: la password dimenticata",
+    "summary": "Più emotiva ma lunga; l'esempio arriva tardi.",
+    "rank": 3,
+    "recommended": false,
+    "status": "discarded",
+    "status_version": 1,
+    "created_at": 1798416012,
+    "metrics": {
+     "duration_ms": 96800,
+     "takes_used": 2
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "cu-a-nat",
+    "stage": "cut",
+    "parent_id": "st-a",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Naturale",
+    "summary": "Tiene i respiri e le pause espressive.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416020,
+    "metrics": {
+     "duration_ms": 52100,
+     "pause_removed_ms": 6300,
+     "joins_count": 9,
+     "risky_joins": 0
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "excerpt",
+     "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+     "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "cu-a-bal",
+    "stage": "cut",
+    "parent_id": "st-a",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Bilanciato",
+    "summary": "Toglie le pause lunghe senza toccare le frasi.",
+    "rank": 2,
+    "recommended": false,
+    "status": "proposed",
+    "status_version": 0,
+    "created_at": 1798416021,
+    "metrics": {
+     "duration_ms": 47300,
+     "pause_removed_ms": 11100,
+     "joins_count": 14,
+     "risky_joins": 0
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "cu-a-ser",
+    "stage": "cut",
+    "parent_id": "st-a",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Serrato",
+    "summary": "Ritmo da reel; due raccordi da ascoltare.",
+    "rank": 3,
+    "recommended": false,
+    "status": "discarded",
+    "status_version": 1,
+    "created_at": 1798416022,
+    "metrics": {
+     "duration_ms": 41200,
+     "pause_removed_ms": 17200,
+     "joins_count": 21,
+     "risky_joins": 2
+    },
+    "warnings": [
+     {
+      "code": "tight_join",
+      "severity": "warning",
+      "message": "2 raccordi stretti da ascoltare.",
+      "output_ms": 12400
+     }
+    ],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "cu-b-bal",
+    "stage": "cut",
+    "parent_id": "st-b",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Bilanciato",
+    "summary": "Ritmo deciso, la tesi resta chiara.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416023,
+    "metrics": {
+     "duration_ms": 63900,
+     "pause_removed_ms": 7300,
+     "joins_count": 12,
+     "risky_joins": 1
+    },
+    "warnings": [
+     {
+      "code": "tight_join",
+      "severity": "warning",
+      "message": "1 raccordo stretto da ascoltare.",
+      "output_ms": 31200
+     }
+    ],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "cu-b-nat",
+    "stage": "cut",
+    "parent_id": "st-b",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Naturale",
+    "summary": "Più lento, adatto a LinkedIn.",
+    "rank": 2,
+    "recommended": false,
+    "status": "proposed",
+    "status_version": 0,
+    "created_at": 1798416024,
+    "metrics": {
+     "duration_ms": 68800,
+     "pause_removed_ms": 2400,
+     "joins_count": 6,
+     "risky_joins": 0
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "lk-a-min",
+    "stage": "look",
+    "parent_id": "cu-a-nat",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Minimale",
+    "summary": "Solo sottotitoli puliti e una chiusura con il brand.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416030,
+    "metrics": {
+     "duration_ms": 52100,
+     "element_count": 1,
+     "style_label": "Moltisanti Signature"
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "preview",
+     "url": "/api/v3/media?node_id=lk-a-min&kind=preview",
+     "digest": "cc77d5b44563bdc112350dbc12947d049eaff9d47fc3e24190ad3a4794654517"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "lk-a-did",
+    "stage": "look",
+    "parent_id": "cu-a-nat",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Didattico",
+    "summary": "Numeri evidenziati e uno schema dei passaggi.",
+    "rank": 2,
+    "recommended": false,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416031,
+    "metrics": {
+     "duration_ms": 52100,
+     "element_count": 5,
+     "style_label": "Ibrida Avorio"
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "preview",
+     "url": "/api/v3/media?node_id=lk-a-did&kind=preview",
+     "digest": "afc20004579df69a52cac649e5e8487528a342263b3ec1c0a627b6148dbf5679"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "lk-b-min",
+    "stage": "look",
+    "parent_id": "cu-b-bal",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Minimale",
+    "summary": "Sottotitoli e titolo iniziale; lascia parlare il volto.",
+    "rank": 1,
+    "recommended": true,
+    "status": "proposed",
+    "status_version": 0,
+    "created_at": 1798416032,
+    "metrics": {
+     "duration_ms": 63900,
+     "element_count": 2,
+     "style_label": "Moltisanti Signature"
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "so-a-min-sob",
+    "stage": "sound",
+    "parent_id": "lk-a-min",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Sobrio",
+    "summary": "Sottofondo leggero e un solo accento sull'hook.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416040,
+    "metrics": {
+     "duration_ms": 52100,
+     "intensity": "minimal",
+     "has_music": true
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "preview",
+     "url": "/api/v3/media?node_id=so-a-min-sob&kind=preview",
+     "digest": "e67baea4513784657cb48876ca069c810a822c1f9b4249fa4173d0102581ad50"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "so-a-min-none",
+    "stage": "sound",
+    "parent_id": "lk-a-min",
+    "derived_from": null,
+    "origin": "author",
+    "actor": "studio",
+    "title": "Senza suoni aggiunti",
+    "summary": "Solo la voce originale.",
+    "rank": 2,
+    "recommended": false,
+    "status": "proposed",
+    "status_version": 0,
+    "created_at": 1798416041,
+    "metrics": {
+     "duration_ms": 52100,
+     "intensity": "off",
+     "has_music": false
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   {
+    "node_id": "so-a-did-dyn",
+    "stage": "sound",
+    "parent_id": "lk-a-did",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Dinamico",
+    "summary": "Accenti sui numeri e salita prima della chiusura.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416042,
+    "metrics": {
+     "duration_ms": 52100,
+     "intensity": "expressive",
+     "has_music": true
+    },
+    "warnings": [
+     {
+      "code": "music_masks_speech",
+      "severity": "warning",
+      "message": "Il sottofondo copre la voce per 1,2 s.",
+      "output_ms": 44100
+     }
+    ],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "preview",
+     "url": "/api/v3/media?node_id=so-a-did-dyn&kind=preview",
+     "digest": "d284839c6541ef37734af367cfd0396a16767fb7c9a4f19f1cb5e1b5a1284f96"
+    },
+    "answers_request_id": "rq-0"
+   }
+  ],
+  "requests": [
+   {
+    "request_id": "rq-1",
+    "stage": "look",
+    "target_node_id": "cu-b-bal",
+    "kind": "proposals",
+    "note": "Più sobrio, niente zoom.",
+    "status": "open",
+    "answered_by": [],
+    "created_at": 1798416050,
+    "updated_at": 1798416050,
+    "chat_message": "Pausio · progetto «Password manager»: proponi la grafica per «Perché il 2FA da solo non basta › Bilanciato». Indicazioni dell'autore: Più sobrio, niente zoom. Leggi le richieste aperte con pausio_get_overview."
+   },
+   {
+    "request_id": "rq-0",
+    "stage": "sound",
+    "target_node_id": "lk-a-did",
+    "kind": "proposals",
+    "note": "",
+    "status": "answered",
+    "answered_by": [
+     "so-a-did-dyn"
+    ],
+    "created_at": 1798416035,
+    "updated_at": 1798416042,
+    "chat_message": "Pausio · progetto «Password manager»: proponi il suono per «Il password manager ti fa risparmiare tempo › Naturale › Didattico»."
+   }
+  ],
+  "finals": [
+   {
+    "leaf_node_id": "so-a-min-sob",
+    "path": [
+     "st-a",
+     "cu-a-nat",
+     "lk-a-min",
+     "so-a-min-sob"
+    ],
+    "title": "A · Naturale · Minimale · Sobrio",
+    "duration_ms": 52100,
+    "composed_digest": "c86a25e4ea5f5dee29de8f05aa3b9d76281eedc9e8bb62af1f2cd9ace4e372c8",
+    "approved_digest": "c86a25e4ea5f5dee29de8f05aa3b9d76281eedc9e8bb62af1f2cd9ace4e372c8",
+    "approved_at": 1798416060,
+    "export": {
+     "status": "ready",
+     "started_by": "director",
+     "url": "/api/v3/media?leaf_node_id=so-a-min-sob&kind=export"
+    },
+    "readiness": {
+     "errors": 0,
+     "warnings": 0
+    }
+   },
+   {
+    "leaf_node_id": "so-a-did-dyn",
+    "path": [
+     "st-a",
+     "cu-a-nat",
+     "lk-a-did",
+     "so-a-did-dyn"
+    ],
+    "title": "A · Naturale · Didattico · Dinamico",
+    "duration_ms": 52100,
+    "composed_digest": "6489feab6e068239f6dd0f83bf34bdeaea4f84c54a7e7adb92e6d139d9263a9e",
+    "approved_digest": null,
+    "approved_at": null,
+    "export": {
+     "status": "none",
+     "started_by": null
+    },
+    "readiness": {
+     "errors": 0,
+     "warnings": 1
+    }
+   }
+  ],
+  "director": {
+   "active": true,
+   "last_seen_at": 1798416055,
+   "open_requests": 1
+  },
+  "queue": {
+   "active": {
+    "item_id": "ri-7",
+    "node_id": "lk-b-min",
+    "kind": "excerpt",
+    "status": "running",
+    "position": 0,
+    "digest": "1308fd31f7119d372a24a8de19d7c23b9f8ba69cd89cf734a178e5b5a1bc5478"
+   },
+   "queued": [
+    {
+     "item_id": "ri-8",
+     "node_id": "cu-b-nat",
+     "kind": "excerpt",
+     "status": "queued",
+     "position": 1,
+     "digest": "f9e484933ce2ebaefec73677f1cf61bf5c04a79e5e6fdcce4a9d075215c3be2b"
+    }
+   ],
+   "recent": [
+    {
+     "item_id": "ri-6",
+     "node_id": "so-a-did-dyn",
+     "kind": "preview",
+     "status": "ready",
+     "position": 0,
+     "digest": "40e4e938e70cea7f9d156983d85d3e5578a93c72b7886ff40ec5ab5be3fa54ba"
+    }
+   ]
+  },
+  "next_actions": [
+   {
+    "actor": "director",
+    "step": "look",
+    "parent_id": "cu-b-bal",
+    "message": "Proponi la grafica per «Perché il 2FA da solo non basta › Bilanciato»."
+   },
+   {
+    "actor": "author",
+    "step": "export",
+    "parent_id": null,
+    "message": "Conferma «A · Naturale · Didattico · Dinamico» per esportarlo."
+   }
+  ]
+ },
+ "details": {
+  "st-a": {
+   "node": {
+    "node_id": "st-a",
+    "stage": "story",
+    "parent_id": null,
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Il password manager ti fa risparmiare tempo",
+    "summary": "Apertura forte dal take 2, esempio concreto e chiusura pratica.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416010,
+    "metrics": {
+     "duration_ms": 58400,
+     "takes_used": 2
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "none"
+    },
+    "answers_request_id": null
+   },
+   "path": [],
+   "payload": {
+    "clips": [
+     {
+      "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+      "start_ms": 1200,
+      "end_ms": 9800,
+      "reason": "Hook: domanda diretta."
+     },
+     {
+      "asset_id": "74ee5a187d2a2b658edad85532be5d79087b15d62f09b03094bd4a9085261ef7",
+      "start_ms": 14000,
+      "end_ms": 33500,
+      "reason": "Tesi e contesto."
+     },
+     {
+      "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+      "start_ms": 40100,
+      "end_ms": 70400,
+      "reason": "Esempio concreto."
+     }
+    ],
+    "exclusions": []
+   },
+   "rationale": "Parte dalla domanda più forte del take 2, poi la tesi del take 1 e l'esempio pratico. È la storia più vicina al brief.",
+   "tradeoffs": "Perde il racconto personale del take 3.",
+   "limitations": "Il take 3 non ha trascrizione: valutato solo a campione.",
+   "sections": {
+    "text": "Quante password hai riciclato quest'anno? Io troppe. Un password manager ricorda tutto al posto tuo e ti fa risparmiare tempo ogni giorno. Ti faccio vedere come l'ho configurato in cinque minuti…",
+    "clips": [
+     {
+      "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+      "start_ms": 1200,
+      "end_ms": 9800,
+      "reason": "Hook: domanda diretta.",
+      "output_start_ms": 0
+     },
+     {
+      "asset_id": "74ee5a187d2a2b658edad85532be5d79087b15d62f09b03094bd4a9085261ef7",
+      "start_ms": 14000,
+      "end_ms": 33500,
+      "reason": "Tesi e contesto.",
+      "output_start_ms": 8600
+     },
+     {
+      "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+      "start_ms": 40100,
+      "end_ms": 70400,
+      "reason": "Esempio concreto.",
+      "output_start_ms": 28100
+     }
+    ],
+    "metrics": {
+     "duration_ms": 58400,
+     "takes_used": 2
+    }
+   }
+  },
+  "cu-a-nat": {
+   "node": {
+    "node_id": "cu-a-nat",
+    "stage": "cut",
+    "parent_id": "st-a",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Naturale",
+    "summary": "Tiene i respiri e le pause espressive.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416020,
+    "metrics": {
+     "duration_ms": 52100,
+     "pause_removed_ms": 6300,
+     "joins_count": 9,
+     "risky_joins": 0
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "excerpt",
+     "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+     "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
+    },
+    "answers_request_id": null
+   },
+   "path": [
+    {
+     "node_id": "st-a",
+     "stage": "story",
+     "parent_id": null,
+     "derived_from": null,
+     "origin": "director",
+     "actor": "mcp",
+     "title": "Il password manager ti fa risparmiare tempo",
+     "summary": "Apertura forte dal take 2, esempio concreto e chiusura pratica.",
+     "rank": 1,
+     "recommended": true,
+     "status": "kept",
+     "status_version": 1,
+     "created_at": 1798416010,
+     "metrics": {
+      "duration_ms": 58400,
+      "takes_used": 2
+     },
+     "warnings": [],
+     "stale": {
+      "brief": false,
+      "takes": false
+     },
+     "preview": {
+      "status": "none"
+     },
+     "answers_request_id": null
+    }
+   ],
+   "payload": {
+    "clips": [
+     {
+      "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+      "start_ms": 1200,
+      "end_ms": 9800,
+      "reason": "Hook: domanda diretta."
+     },
+     {
+      "asset_id": "74ee5a187d2a2b658edad85532be5d79087b15d62f09b03094bd4a9085261ef7",
+      "start_ms": 14000,
+      "end_ms": 33500,
+      "reason": "Tesi e contesto."
+     },
+     {
+      "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+      "start_ms": 40100,
+      "end_ms": 70400,
+      "reason": "Esempio concreto."
+     }
+    ],
+    "engine": {
+     "vad": "silero",
+     "threshold": 50,
+     "padding_ms": 240
+    }
+   },
+   "rationale": "Toglie solo le pause sopra 1 secondo e lascia i respiri.",
+   "tradeoffs": "Dura 52 s, poco sopra l'obiettivo di 50.",
+   "limitations": "",
+   "sections": {
+    "clips": [
+     {
+      "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+      "start_ms": 1200,
+      "end_ms": 9800,
+      "reason": "Hook: domanda diretta.",
+      "output_start_ms": 0
+     },
+     {
+      "asset_id": "74ee5a187d2a2b658edad85532be5d79087b15d62f09b03094bd4a9085261ef7",
+      "start_ms": 14000,
+      "end_ms": 33500,
+      "reason": "Tesi e contesto.",
+      "output_start_ms": 8600
+     },
+     {
+      "asset_id": "4f0295bf0f5aefd05ec1a7c32af2c348e334cfaa610a913dd2b045a4519da586",
+      "start_ms": 40100,
+      "end_ms": 70400,
+      "reason": "Esempio concreto.",
+      "output_start_ms": 28100
+     }
+    ],
+    "joins": [
+     {
+      "output_ms": 8600,
+      "status": "ok",
+      "reason": "Pausa naturale tra frasi."
+     },
+     {
+      "output_ms": 28100,
+      "status": "ok",
+      "reason": "Respiro conservato."
+     }
+    ],
+    "cuts": [
+     {
+      "cut_id": "c1",
+      "kind": "acoustic",
+      "asset_id": "74ee5a187d2a2b658edad85532be5d79087b15d62f09b03094bd4a9085261ef7",
+      "start_ms": 21000,
+      "end_ms": 22100,
+      "text": "",
+      "restorable": true
+     }
+    ],
+    "metrics": {
+     "duration_ms": 52100,
+     "pause_removed_ms": 6300,
+     "joins_count": 9,
+     "risky_joins": 0
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "excerpt",
+     "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+     "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
+    }
+   }
+  },
+  "lk-a-did": {
+   "node": {
+    "node_id": "lk-a-did",
+    "stage": "look",
+    "parent_id": "cu-a-nat",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Didattico",
+    "summary": "Numeri evidenziati e uno schema dei passaggi.",
+    "rank": 2,
+    "recommended": false,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416031,
+    "metrics": {
+     "duration_ms": 52100,
+     "element_count": 5,
+     "style_label": "Ibrida Avorio"
+    },
+    "warnings": [],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "preview",
+     "url": "/api/v3/media?node_id=lk-a-did&kind=preview",
+     "digest": "afc20004579df69a52cac649e5e8487528a342263b3ec1c0a627b6148dbf5679"
+    },
+    "answers_request_id": null
+   },
+   "path": [
+    {
+     "node_id": "st-a",
+     "stage": "story",
+     "parent_id": null,
+     "derived_from": null,
+     "origin": "director",
+     "actor": "mcp",
+     "title": "Il password manager ti fa risparmiare tempo",
+     "summary": "Apertura forte dal take 2, esempio concreto e chiusura pratica.",
+     "rank": 1,
+     "recommended": true,
+     "status": "kept",
+     "status_version": 1,
+     "created_at": 1798416010,
+     "metrics": {
+      "duration_ms": 58400,
+      "takes_used": 2
+     },
+     "warnings": [],
+     "stale": {
+      "brief": false,
+      "takes": false
+     },
+     "preview": {
+      "status": "none"
+     },
+     "answers_request_id": null
+    },
+    {
+     "node_id": "cu-a-nat",
+     "stage": "cut",
+     "parent_id": "st-a",
+     "derived_from": null,
+     "origin": "director",
+     "actor": "mcp",
+     "title": "Naturale",
+     "summary": "Tiene i respiri e le pause espressive.",
+     "rank": 1,
+     "recommended": true,
+     "status": "kept",
+     "status_version": 1,
+     "created_at": 1798416020,
+     "metrics": {
+      "duration_ms": 52100,
+      "pause_removed_ms": 6300,
+      "joins_count": 9,
+      "risky_joins": 0
+     },
+     "warnings": [],
+     "stale": {
+      "brief": false,
+      "takes": false
+     },
+     "preview": {
+      "status": "ready",
+      "kind": "excerpt",
+      "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+      "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
+     },
+     "answers_request_id": null
+    }
+   ],
+   "payload": {
+    "direction": {
+     "id": "didattico",
+     "label": "Didattico"
+    },
+    "style_profile": "ibrida_avorio",
+    "commands": []
+   },
+   "rationale": "Evidenzia i numeri e la sequenza dei passaggi per chi guarda senza audio.",
+   "tradeoffs": "Più elementi: rischio di distrarre dal volto.",
+   "limitations": "",
+   "sections": {
+    "beats": [
+     {
+      "output_start_ms": 0,
+      "duration_ms": 2500,
+      "kind": "titolo",
+      "label": "Quante password ricicli?",
+      "reason": "Rinforza l'hook."
+     },
+     {
+      "output_start_ms": 18500,
+      "duration_ms": 4000,
+      "kind": "numero",
+      "label": "5 minuti",
+      "reason": "Dato concreto pronunciato."
+     },
+     {
+      "output_start_ms": 31000,
+      "duration_ms": 6000,
+      "kind": "schema",
+      "label": "3 passaggi",
+      "reason": "Spiega la configurazione."
+     }
+    ],
+    "metrics": {
+     "duration_ms": 52100,
+     "element_count": 5,
+     "style_label": "Ibrida Avorio"
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "preview",
+     "url": "/api/v3/media?node_id=lk-a-did&kind=preview",
+     "digest": "afc20004579df69a52cac649e5e8487528a342263b3ec1c0a627b6148dbf5679"
+    }
+   }
+  },
+  "so-a-did-dyn": {
+   "node": {
+    "node_id": "so-a-did-dyn",
+    "stage": "sound",
+    "parent_id": "lk-a-did",
+    "derived_from": null,
+    "origin": "director",
+    "actor": "mcp",
+    "title": "Dinamico",
+    "summary": "Accenti sui numeri e salita prima della chiusura.",
+    "rank": 1,
+    "recommended": true,
+    "status": "kept",
+    "status_version": 1,
+    "created_at": 1798416042,
+    "metrics": {
+     "duration_ms": 52100,
+     "intensity": "expressive",
+     "has_music": true
+    },
+    "warnings": [
+     {
+      "code": "music_masks_speech",
+      "severity": "warning",
+      "message": "Il sottofondo copre la voce per 1,2 s.",
+      "output_ms": 44100
+     }
+    ],
+    "stale": {
+     "brief": false,
+     "takes": false
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "preview",
+     "url": "/api/v3/media?node_id=so-a-did-dyn&kind=preview",
+     "digest": "d284839c6541ef37734af367cfd0396a16767fb7c9a4f19f1cb5e1b5a1284f96"
+    },
+    "answers_request_id": "rq-0"
+   },
+   "path": [
+    {
+     "node_id": "st-a",
+     "stage": "story",
+     "parent_id": null,
+     "derived_from": null,
+     "origin": "director",
+     "actor": "mcp",
+     "title": "Il password manager ti fa risparmiare tempo",
+     "summary": "Apertura forte dal take 2, esempio concreto e chiusura pratica.",
+     "rank": 1,
+     "recommended": true,
+     "status": "kept",
+     "status_version": 1,
+     "created_at": 1798416010,
+     "metrics": {
+      "duration_ms": 58400,
+      "takes_used": 2
+     },
+     "warnings": [],
+     "stale": {
+      "brief": false,
+      "takes": false
+     },
+     "preview": {
+      "status": "none"
+     },
+     "answers_request_id": null
+    },
+    {
+     "node_id": "cu-a-nat",
+     "stage": "cut",
+     "parent_id": "st-a",
+     "derived_from": null,
+     "origin": "director",
+     "actor": "mcp",
+     "title": "Naturale",
+     "summary": "Tiene i respiri e le pause espressive.",
+     "rank": 1,
+     "recommended": true,
+     "status": "kept",
+     "status_version": 1,
+     "created_at": 1798416020,
+     "metrics": {
+      "duration_ms": 52100,
+      "pause_removed_ms": 6300,
+      "joins_count": 9,
+      "risky_joins": 0
+     },
+     "warnings": [],
+     "stale": {
+      "brief": false,
+      "takes": false
+     },
+     "preview": {
+      "status": "ready",
+      "kind": "excerpt",
+      "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+      "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
+     },
+     "answers_request_id": null
+    },
+    {
+     "node_id": "lk-a-did",
+     "stage": "look",
+     "parent_id": "cu-a-nat",
+     "derived_from": null,
+     "origin": "director",
+     "actor": "mcp",
+     "title": "Didattico",
+     "summary": "Numeri evidenziati e uno schema dei passaggi.",
+     "rank": 2,
+     "recommended": false,
+     "status": "kept",
+     "status_version": 1,
+     "created_at": 1798416031,
+     "metrics": {
+      "duration_ms": 52100,
+      "element_count": 5,
+      "style_label": "Ibrida Avorio"
+     },
+     "warnings": [],
+     "stale": {
+      "brief": false,
+      "takes": false
+     },
+     "preview": {
+      "status": "ready",
+      "kind": "preview",
+      "url": "/api/v3/media?node_id=lk-a-did&kind=preview",
+      "digest": "afc20004579df69a52cac649e5e8487528a342263b3ec1c0a627b6148dbf5679"
+     },
+     "answers_request_id": null
+    }
+   ],
+   "payload": {
+    "settings": {
+     "music": "01",
+     "intensity": "expressive"
+    },
+    "commands": []
+   },
+   "rationale": "Accenti sui numeri e una salita prima della chiusura per tenere il ritmo.",
+   "tradeoffs": "Più presente: può stancare su LinkedIn.",
+   "limitations": "",
+   "sections": {
+    "events": [
+     {
+      "output_start_ms": 0,
+      "duration_ms": 52100,
+      "kind": "sottofondo",
+      "label": "Musica 01",
+      "gain_db": -20
+     },
+     {
+      "output_start_ms": 2400,
+      "duration_ms": 600,
+      "kind": "accento",
+      "label": "Dopo l'hook",
+      "gain_db": -10
+     },
+     {
+      "output_start_ms": 18500,
+      "duration_ms": 500,
+      "kind": "accento",
+      "label": "Numero",
+      "gain_db": -14
+     }
+    ],
+    "metrics": {
+     "duration_ms": 52100,
+     "intensity": "expressive",
+     "has_music": true
+    },
+    "preview": {
+     "status": "ready",
+     "kind": "preview",
+     "url": "/api/v3/media?node_id=so-a-did-dyn&kind=preview",
+     "digest": "d284839c6541ef37734af367cfd0396a16767fb7c9a4f19f1cb5e1b5a1284f96"
+    }
+   }
+  }
+ }
+}
