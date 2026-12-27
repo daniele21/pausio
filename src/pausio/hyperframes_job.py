@@ -24,8 +24,6 @@ def prepare(studio, lib, body):
     if (type(body["revision"]) is not int or body["revision"] != tape.revision or tape.view.approved
             or not clips or type(at) is not int or at < 0 or at+recipe["duration_ms"] > clips[-1]["output_end_ms"]):
         raise LibraryError("Versione, intervallo o stato del montaggio non valido.")
-    if len(assets.catalog(lib, body["session"])) >= assets.MAX_ASSETS:
-        raise LibraryError("Massimo 32 asset di composizione per sessione.")
     lib._space(renderer.MAX_OUTPUT)
     if not renderer.availability()["available"]:
         raise LibraryError(renderer.NOT_READY)

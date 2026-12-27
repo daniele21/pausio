@@ -126,6 +126,11 @@ def _compute_state(
         "instruction": "Read the brief and selected transcript only. Write a new concrete closing thesis in the speaker's language per Video. Send style.outro.set payload {text, topic} (A up to 96, B up to 48 characters, topic optional up to 28). Never reuse prior copy or invent claims.",
     }
     state["brand_catalog"] = _all_brand_profiles(lib.db)
+    from . import sound_profile
+    if (state["brand_profile"] or state["brand_default"]) == sound_profile.BRAND:
+        state["sound_profile"] = sound_profile.read(
+            lib.db, session, variant, state["director_outro"]["template"])
+
     _reason_labels = {
         "brief_missing": "Brief editoriale mancante.",
         "brief_changed": "Brief aggiornato rispetto a questa analisi.",

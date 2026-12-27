@@ -145,7 +145,17 @@ function createLibraryCompositionUI({command,element,button,report,perform,scope
     const target=$('composition-controls');if(key!==next){
       key=next;target.replaceChildren(mixer(p));
       if(p.clips.length){
-        for(const a of catalog)target.append(itemForm(a,null,p));
+        // One editor, even with a large shared brand catalogue.
+        if (catalog.length > 12 || catalog.some(a=>a.brand_sound_id)) {
+          const [label,select]=dropdown('Asset disponibili',catalog.map(a=>[a.sha256,roles[a.role]+' · '+a.label]),catalog[0].sha256);
+          const editor=element('div');
+          const show=()=>editor.replaceChildren(itemForm(catalog.find(a=>a.sha256===select.value),null,p));
+          select.addEventListener('change',show);
+          show();
+          target.append(label,editor);
+        } else {
+          for(const a of catalog)target.append(itemForm(a,null,p));
+        }
         for(const item of [...p.audio_clips,...p.image_overlays,...(p.video_overlays||[])]){const a=catalog.find(a=>a.sha256===item.asset_sha256);if(a)target.append(itemForm(a,item,p));}
         target.append(graphicForm(p,null));for(const g of p.graphic_overlays)target.append(graphicForm(p,g));
       }

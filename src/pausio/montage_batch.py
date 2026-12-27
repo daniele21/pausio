@@ -9,7 +9,6 @@ renders or consumes undo history or director budgets.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from .media_library import LibraryError
 from .project_commands import ProjectFormatError, multi_output_captions, multi_output_clips
@@ -236,12 +235,11 @@ def missing_assets(lib, session, tape, access):
         if path.is_symlink() or not path.is_file() or path.stat().st_size != row["size_bytes"]:
             missing.append({"kind": "take", "asset_id": sha})
     from . import composition_assets
-    folder = Path(lib.root) / "composition" / session
     for sha in sorted({r["asset_sha256"] for r in (*tape.view.audio_clips, *tape.view.image_overlays, *tape.view.video_overlays)}):
         if sha not in access.composition:
             continue
         row = composition_assets.get(lib, session, sha)
-        path = folder / row["filename"]
+        path = composition_assets.location(lib, session, row)
         if path.is_symlink() or not path.is_file() or path.stat().st_size != row["size_bytes"]:
             missing.append({"kind": "composition", "asset_id": sha})
     return {"status": "checked", "check": "presence_and_size", "hash_verified": False, "assets": missing}

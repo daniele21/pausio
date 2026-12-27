@@ -92,6 +92,10 @@ def duplicate(studio, lib, session, source, name, *, history="full", editorial_n
             "SELECT session,?,version,entry FROM editorial_v1 WHERE session=? AND variant=?",
             (name, session, source)).rowcount
     copied_brand = False
+    if brand and _table(lib, "sound_profile_v1"):
+        lib.db.execute(
+            "INSERT INTO sound_profile_v1 SELECT session,?,version,settings "
+            "FROM sound_profile_v1 WHERE session=? AND variant=?", (name,session,source))
     if brand and _table(lib, "editorial_brand_v2"):
         copied_brand = lib.db.execute(
             "INSERT INTO editorial_brand_v2(session,variant,profile_id) "

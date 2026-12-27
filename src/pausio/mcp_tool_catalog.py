@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from typing import Any
+from . import sound_profile as _sounds
 from .local_asr import ASR_MODELS, LANGUAGES
 from .caption_grouping import LIMIT_RANGES as _LIMIT_RANGES
 
@@ -102,7 +103,28 @@ _DRAFT = _object(history_index={"type": "integer", "minimum": 0},
 _RENDER = {"type": "string", "enum": ["preview", "range","natural","balanced","tight"],
            "description": "Full preview, range or current editorial trial."}
 from .editorial import GUIDE
+
+_SOUND_ID = {"type":"string","enum":list(_sounds.sounds.CATALOG)}
+_SOUND_SCOPE = dict(scope=_SCOPE,variant=_VARIANT)
+_SOUND_EDIT = dict(**_SOUND_SCOPE,revision=_TIME)
+_SOUND_SETTINGS = _object(
+    profile={"type":"string","enum":list(_sounds.PROFILES)},
+    intensity={"type":"string","enum":list(_sounds.LEVELS)},
+    slots=_object(**{k:_object(
+        sound={"type":"string","enum":_sounds.options(k)},
+        gain_db={"type":"integer","minimum":-36,"maximum":12},
+        offset_ms={"type":"integer","minimum":-5000,"maximum":5000})
+        for k in _sounds.FIELDS}))
+
 MONTAGE_TOOLS = [
+    _tool("pausio_get_sound_library", "Full Director. Read Moltisanti Signature catalog, cached IDs, variant settings and version. Use cached asset_id and asset_filename directly in audio.add clip.asset_sha256 and clip.filename. No import.",
+          _object(**_SOUND_SCOPE)),
+    _tool("pausio_sync_sound_library", "Full Director. Start local Drive mirror sync. Poll get_sound_library until sync.status is done or failed. No paths accepted.",
+          _object(**_SOUND_EDIT),read_only=False),
+    _tool("pausio_save_sound_profile", "Full Director. Replace this variant's Moltisanti Signature sound preferences using version and settings from get_sound_library. No timeline edits.",
+          _object(**_SOUND_EDIT,version=_TIME,settings=_SOUND_SETTINGS),read_only=False),
+    _tool("pausio_audition_brand_sound", "Full Director with audio consent. Read up to six seconds from a verified brand WAV.",
+          _object(**_SOUND_SCOPE,sound_id=_SOUND_ID,start_ms=_TIME)),
     _tool("pausio_get_montage", "Read the authorized variant's exact timeline, clip source SHA-256, effects, captions (text only with consent), and revision.",
           _object(scope=_SCOPE, variant=_VARIANT)),
     _tool("pausio_stage_montage_edits", "Stage 1–24 typed v11 edits atomically for human review in Studio. No project mutation, approval or export. Use current revision, authorized asset IDs and stable clip IDs. clip.add/replace use asset_id, start_ms, end_ms, optional clip_id; other commands use canonical payloads, including voice/FX and role buses, audio.add/update/clip.mix/remove (source offset and fades), image.overlay.add/update/remove, video.overlay.add/update/remove and graphic.overlay.add/update/remove. Full AI Director includes session catalog metadata and bounded imports; separate asset consent applies only to restricted/proposal grants.",

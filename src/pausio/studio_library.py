@@ -60,6 +60,8 @@ class SessionStudio:
     def __init__(self, directory: Path | None = None):
         self.directory = directory
         self.lock = threading.RLock()
+        from .sound_library import SoundSync
+        self.sound_sync = SoundSync()
         self.verify_lock = threading.Lock()
         self.verified = OrderedDict()
         self._waveforms: OrderedDict[tuple[str, str], dict] = OrderedDict()
@@ -75,6 +77,9 @@ class SessionStudio:
         self.access = SessionAccess()
         self.job_scope = None
         self.closed = False
+        from .sound_library import DRIVE_ENV
+        if Path(os.environ.get(DRIVE_ENV, "")).is_absolute():
+            self.sound_sync.start(self, None)
         self.stop_batch = threading.Event()
 
     def library(self):

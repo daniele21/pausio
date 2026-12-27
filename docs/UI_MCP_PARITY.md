@@ -473,13 +473,13 @@ sound/visual quality or live ChatGPT/Claude tunnel support.
 
 Local raw import in Studio: select music, riser, SFX (32 MiB/180 s maximum)
 PNG/JPEG/WebP (12 MiB, max 12 MP), or silent B-roll MP4/MOV (32 MiB/60 s, max 1080p/60 fps), declaring that you can use the media.
-Private session registry, max 32 files, content SHA-256, canonical digest filename,
+Private session registry, no asset count cap, content SHA-256, canonical digest filename,
 provenance `user_supplied`. No paths/URLs or original bytes shared over MCP.
 Select the separate asset consent when granting AI proposals; only already imported
 IDs, role, duration/dimensions, digest filename and declared provenance are
 visible, not original labels. Restricted/proposal grants must be renewed after manually importing new assets; full Director includes them immediately. The single full Director start includes asset upload; a separate opt-in is available only in the advanced proposal mode. This permits `pausio_import_montage_asset({scope,variant,revision,role,filename,origin,data_base64})`
 for at most 512 KiB decoded bytes per call, four attempts/minute, within the same
-active proposal or Director grant, 32-asset catalog and local quota. Role is music/riser/sfx/voiceover/image/video.
+active proposal or Director grant, local disk quota. Role is music/riser/sfx/voiceover/image/video.
 Origin is user_supplied/created_for_user/licensed_by_user; not independent license verification.
 Upload adds metadata and immutable bytes to the private catalog, not a timeline edit.
 Returned hash is granted to the calling scope. Full Director includes the evolving composition catalog of its session; legacy restricted grants require renewal for previously ungranted hashes.
@@ -1099,3 +1099,7 @@ Il test sintetico usa AAC ritardato di 500 ms e confronta il primo frame dei sot
 in anteprima completa e di intervallo. La stima degli ingombri usa le righe C2.
 I tempi parola restano una stima del modello. Controllare il labiale nella preview renderizzata.
 Il limite C2 è 10 minuti. Solo il rendering FFmpeg mostra il movimento definitivo.
+
+## Moltisanti Signature Audio
+
+[Setup e flusso UI/MCP](BRAND_SOUND_LIBRARY.md) per `pausio_get_sound_library`, `pausio_sync_sound_library`, `pausio_audition_brand_sound` e `pausio_save_sound_profile`.

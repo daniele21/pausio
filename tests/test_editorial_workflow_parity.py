@@ -171,6 +171,71 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertEqual(len(sessions), 1)
         return sessions[0]["scope"]
 
+    def test_sound_round_trip(self):
+        import hashlib
+        import os
+        from unittest.mock import patch
+        from pausio import sound_library as sl
+        from test_sound_library import fixture
+
+        scope = self._grant_full_director()
+        base = dict(scope=scope, variant="draft-a")
+        ui = dict(session="shoot", variant="draft-a")
+        def tool(op, **kw):
+            return call_tool("pausio_"+op, dict(base, **kw), self.client)
+        def local(op, **kw):
+            return self._http("POST", "/api/library/"+op, dict(ui, **kw))
+
+        row = sl.lookup("U07-M")
+        data = fixture()
+        path = self.root.joinpath(*sl.relative_path(row))
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
+        with patch.dict(os.environ, {sl.DRIVE_ENV: str(self.root)}), patch.dict(
+                row, sha256=hashlib.sha256(data).hexdigest()):
+            with self.assertRaises(MCPToolError):
+                tool("sync_sound_library", revision=3)
+            synced = tool("sync_sound_library", revision=0)
+            self.assertEqual(synced["sync"]["status"], "running")
+            self.service.sound_sync.worker.join(timeout=5)
+            synced = tool("get_sound_library")
+            self.assertEqual(synced["sync"]["added"], ["U07-M"])
+            self.assertNotIn(str(self.root), json.dumps(synced))
+            path.unlink()
+            args = dict(sound_id="U07-M", start_ms=0)
+            self.assertEqual(local("audition-brand-sound", **args)[2], data)
+            self.assertEqual(tool("audition_brand_sound", **args)["actual_duration_ms"], 60)
+            shared = tool("get_sound_library")
+            sound = next(r for r in shared["catalog"] if r["id"] == "U07-M")
+            self.assertTrue(sound["cached"])
+            self.assertEqual(sound["asset_filename"], sound["asset_id"] + ".wav")
+            self.assertIn(sound["asset_id"], self.service.access.composition)
+            with self.service.library() as lib:
+                from pausio import composition_assets as assets
+                self.assertEqual(lib.db.execute("SELECT COUNT(*) FROM composition_assets").fetchone()[0],0)
+                shared_row = assets.get(lib,"shoot",sound["asset_id"])
+                self.assertEqual(assets.path(lib,"shoot",shared_row).read_bytes(),data)
+            settings = synced["settings"]
+            settings["profile"] = "documentary"
+            patch_args = dict(revision=0, settings=settings, version=0)
+            self.assertEqual(local("save-sound-profile", **patch_args)[0], 200)
+            with self.assertRaises(MCPToolError):
+                tool("save_sound_profile", **patch_args)
+            self.assertEqual(tool("get_sound_library")["resolved"]["music"], "02")
+            settings["slots"]["music"]["sound"] = "05"
+            tool("save_sound_profile", **dict(patch_args, version=1))
+            status, _, raw = local("workflow-state")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw)["sound_profile"]["resolved"]["music"], "05")
+            self.assertEqual(json.loads(raw)["revision"], 0)
+            for name, copy in (("with-audio", True), ("fresh", False)):
+                call_tool("pausio_duplicate_variant", dict(scope=scope, source_variant="draft-a",
+                          variant=name, brand=copy), self.client)
+                state = tool("get_sound_library", variant=name)
+                self.assertEqual(state["version"], 2 if copy else 0)
+            with self.assertRaises(MCPToolError):
+                tool("get_sound_library", scope="0"*32)
+
     def test_workflow_static_serving_and_security(self) -> None:
         status, headers, body = self._http("GET", "/workflow")
         self.assertEqual(status, 200)

@@ -1,0 +1,75 @@
+"""Real local mirror, verified WAV, playback, shared assets and persistence."""
+
+import hashlib
+import os
+import tempfile
+import threading
+import unittest
+import wave
+from pathlib import Path
+from unittest.mock import patch
+
+from playwright.sync_api import expect, sync_playwright
+
+from pausio import sound_library
+from pausio.studio import StudioWorkspace, create_server
+
+
+class SoundStudioTest(unittest.TestCase):
+    def test_audio_library(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        fixture = sound_library.lookup("U07-M")
+        wav = root.joinpath(*sound_library.relative_path(fixture))
+        wav.parent.mkdir(parents=True)
+        with wave.open(str(wav), "wb") as stream:
+            stream.setparams((2, 2, 48000, 0, "NONE", "NONE"))
+            stream.writeframes(b"\x00\x02" * 5760)
+        self.enterContext(patch.dict(fixture, sha256=hashlib.sha256(wav.read_bytes()).hexdigest()))
+        self.enterContext(patch.dict(os.environ, {sound_library.DRIVE_ENV: str(root)}))
+        workspace = StudioWorkspace()
+        self.addCleanup(workspace.close)
+        server = create_server(port=0, workspace=workspace, library_directory=root / "studio")
+        self.addCleanup(server.server_close)
+        studio = server.library_studio
+        scope = {"session": "shoot", "variant": "demo"}
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(server.shutdown)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(
+                headless=True, executable_path=os.getenv("PAUSIO_CHROMIUM_EXECUTABLE")
+            )
+            page = browser.new_page()
+            page.goto(f"http://127.0.0.1:{server.server_port}/workflow/?view=brand")
+            page.locator(".sound-panel summary").click()
+            expect(page.locator(".sound-panel")).to_contain_text("/75 locali")
+            studio.mutate("create", {"session": "shoot", "title": "Test"})
+            studio.mutate("variant", scope)
+            page.goto(
+                f"http://127.0.0.1:{server.server_port}/workflow/?session=shoot&variant=demo&view=brand"
+            )
+            panel = page.locator(".sound-panel")
+            panel.locator("summary").click()
+            panel.get_by_text("Sincronizza da Drive").click()
+            expect(panel.get_by_text("Libreria · 1/75 locali")).to_be_visible(timeout=10000)
+            panel.get_by_role("searchbox").fill("U07-M")
+            panel.get_by_text("Ascolta U07-M").click()
+            expect(panel.locator("audio")).to_have_js_property("readyState", 4)
+            panel.get_by_text("Usa per questo evento").click()
+            expect(panel.get_by_text("Selezionato per Counter Tick.", exact=False)).to_be_visible()
+            self.assertEqual(
+                studio.state(**scope)["composition_assets"][0]["brand_sound_id"], "U07-M"
+            )
+            panel.get_by_label("Profilo", exact=True).select_option("documentary")
+            panel.get_by_text("Salva preferenze audio").click()
+            expect(panel.get_by_text("Preferenze salvate.")).to_be_visible()
+            page.reload()
+            panel.locator("summary").click()
+            expect(panel.get_by_label("Profilo", exact=True)).to_have_value("documentary")
+            for width in (320, 390, 1280):
+                page.set_viewport_size({"width": width, "height": 850})
+                self.assertTrue(panel.evaluate("p=>p.scrollWidth<=p.clientWidth"))
+            browser.close()
