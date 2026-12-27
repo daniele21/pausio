@@ -34,7 +34,11 @@ export function VideoWorkspace({
   onGoToAudio,
 }: VideoWorkspaceProps) {
   const audioPhase = workflow.phases.audio;
-  const sources = audioPhase.selection?.video_sources ?? [];
+  const previous = workflow.previous_video_sources ?? [];
+  const sources = [...(audioPhase.selection?.video_sources ?? []), ...previous.map(p => p.source)];
+  const saved = new Map(previous.map(p => [p.source.content_alternative_id, p.analysis]));
+  const analysisFor = (id: string) => saved.get(id) ?? workflow.phases.video.by_source?.[id];
+  const count = sources.reduce((n, src) => n + (analysisFor(src.content_alternative_id)?.alternatives.length ?? 0), 0);
   const [tab, setTab] = useState('');
   const current =
     sources.find((s) => s.content_alternative_id === tab) ??
@@ -44,6 +48,7 @@ export function VideoWorkspace({
         workflow.phases.video.selection?.content_alternative_id,
     ) ??
     sources[0];
+  const historical = current && saved.has(current.content_alternative_id);
   const audioSel = current ?? audioPhase.selection;
   const lockedAudioAlt = audioPhase.analysis?.alternatives.find(
     (a) => a.alternative_id === audioSel?.alternative_id,
@@ -60,7 +65,7 @@ export function VideoWorkspace({
 
   const phase = workflow.phases.video;
   const analysis = current
-    ? phase.by_source?.[current.content_alternative_id]
+    ? analysisFor(current.content_alternative_id)
     : phase.analysis;
   const selection =
     !current ||
@@ -194,6 +199,7 @@ export function VideoWorkspace({
     <div className="wf-workspace">
       <div className="wf-context-bar">
         <BrandControl key={workflow.session + "/" + workflow.variant} workflow={workflow} />
+        {previous.length > 0 && <h3>{count} proposte video</h3>}
         {sources.length > 0 ? (
           <div
             className="wf-source-tabs"
@@ -206,7 +212,7 @@ export function VideoWorkspace({
                 (s) => s.alternative_id === id,
               )?.title;
               const isCurrent = current === source;
-              const ready = Boolean(phase.by_source?.[id]);
+              const ready = Boolean(analysisFor(id));
               return (
                 <button
                   type="button"
@@ -216,13 +222,13 @@ export function VideoWorkspace({
                   onClick={() => setTab(id)}
                 >
                   <span className="wf-source-pill-title">
-                    {name ? `${name} · ` : ''}
+                    {name && name !== source.title ? `${name} · ` : ''}
                     {source.title}
                   </span>
                   <span
                     className={`pill ${ready ? 'pill-selected' : 'pill-muted'}`}
                   >
-                    {ready ? 'Pronta' : 'Da analizzare'}
+                    {ready ? analysisFor(id)?.alternatives.length + (saved.has(id) ? ' · storico' : ' · in corso') : 'Da analizzare'}
                   </span>
                 </button>
               );
@@ -341,7 +347,7 @@ export function VideoWorkspace({
               aria-label="Dettaglio direzione visiva"
             >
               <div className="wf-detail-with-preview">
-                <AlternativePreview
+                <AlternativePreview key={analysis.analysis_id + detail.alternative_id}
                   session={workflow.session}
                   variant={workflow.variant}
                   revision={workflow.revision}
@@ -430,6 +436,7 @@ export function VideoWorkspace({
                     </div>
                   ) : null}
 
+                  {historical ? <p>Proposta precedente con il suo audio originale · Solo anteprima</p> :
                   <div className="wf-action-inline">
                     <input
                       type="text"
@@ -458,7 +465,7 @@ export function VideoWorkspace({
                           ? 'Direzione scelta ✓'
                           : 'Scegli questa direzione'}
                     </button>
-                  </div>
+                  </div>}
 
                   <DetailTabs
                     ariaLabel="Ispezione direzione visiva"

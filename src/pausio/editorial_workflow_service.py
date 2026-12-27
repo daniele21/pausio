@@ -124,7 +124,42 @@ def _compute_state(
         sel = phase_data.get("selection")
         if isinstance(sel, dict) and not sel.get("title") and sel.get("alternative_title"):
             sel["title"] = sel["alternative_title"]
+    state["previous_video_sources"] = _previous_video_sources(raw, state)
     return state
+
+
+def _previous_video_sources(raw, state):
+    """Previous proposals retain their own audio. Never expand the active lock."""
+    active = state["locks"].get("audio") or {}
+    seen = {v["content_alternative_id"] for v in active.get("video_sources", [])}
+    if not seen:
+        return []
+    parents = {s["selection_id"]: s for s in raw["selections"] if s["phase"] == "audio"}
+    contents = {s["selection_id"]: s for s in raw["selections"] if s["phase"] == "content"}
+    saved = []
+    for row in raw["analyses"]:  # newest first
+        origin = row.get("content_alternative_id")
+        if row["phase"] != "video" or not origin or origin in seen:
+            continue
+        if any(row.get(k) != state[k] for k in ("takes_fingerprint", "brief_fingerprint")):
+            continue
+        parent = parents.get(row.get("parent_selection_id"))
+        if not parent:
+            continue
+        source = next((v for v in parent.get("video_sources", [])
+                       if v["content_alternative_id"] == origin), None)
+        if source is None:
+            continue
+        seen.add(origin)
+        summary = {k: row[k] for k in ("analysis_id", "version", "summary", "phase")}
+        summary["alternatives"] = [
+            {k: v for k, v in alt.items() if k != "commands"} for alt in row["alternatives"]
+        ]
+        content = contents.get(parent.get("parent_selection_id"), {})
+        name = next((v["title"] for v in content.get("audio_sources", [])
+                     if v["alternative_id"] == origin), origin)
+        saved.append({"source": dict(source, title=name), "analysis": summary})
+    return saved
 
 
 def _find_alternative(analysis: dict[str, Any] | None, alternative_id: str) -> dict[str, Any]:
@@ -467,6 +502,14 @@ def build_candidate_tape(
             _apply_cmd(cmd["type"], cmd["payload"])
     elif phase == "video":
         audio_lock = state["locks"].get("audio")
+        parent_id = analysis.get("parent_selection_id")
+        if parent_id and parent_id != (audio_lock or {}).get("selection_id"):
+            if not any(item["analysis"]["analysis_id"] == analysis_id
+                       for item in state.get("previous_video_sources", [])):
+                raise LibraryError("Proposta non disponibile per queste sorgenti.")
+            audio_lock = store.get_selection(lib.db, session, variant, parent_id)
+            if not audio_lock or audio_lock.get("phase") != "audio":
+                raise LibraryError("Selezione Audio precedente non disponibile.")
         if not audio_lock:
             raise LibraryError("Selezione Audio bloccata richiesta per l'anteprima Video.")
         if audio_lock.get("video_sources"):
