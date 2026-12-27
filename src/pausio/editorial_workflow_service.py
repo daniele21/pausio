@@ -13,6 +13,7 @@ import uuid
 from copy import deepcopy
 from pathlib import Path
 
+from .brand_outro import tail_ms
 from . import avorio
 from . import cut_review
 from . import style_profiles
@@ -378,7 +379,7 @@ def apply_brand(studio, args, access=None):
                 for alt in normalized["alternatives"]:
                     candidate, _ = build_candidate_tape(studio, lib, session, variant, tape, state,
                                                         "video", ident, alt["alternative_id"])
-                    if not candidate.view.clips or timeline_remap.total_output_ms(candidate.view.clips) > 180000:
+                    if not candidate.view.clips or timeline_remap.total_output_ms(candidate.view.clips) + tail_ms(candidate) > 180000:
                         raise LibraryError("Anteprima Video limitata a 3 minuti.")
                     items.append((ident, alt["alternative_id"]))
             if not 1 <= len(items) <= 16:

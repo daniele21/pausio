@@ -22,6 +22,7 @@ import uuid
 from pausio import library_jobs as batches
 from pausio import composition_assets as assets
 from pausio.library_sharing import PackSharing
+from pausio.brand_outro import tail_ms
 from pausio.domain import Interval
 from pausio.captions import CAPTION_STYLES, propose_captions
 from pausio.planner import CUT_PRESETS, policy_from_cut_settings, propose_segments
@@ -634,7 +635,7 @@ class SessionStudio:
             )
             if not candidate.view.clips:
                 raise LibraryError("Nessuna clip nella configurazione selezionata.")
-            duration_ms = timeline_remap.total_output_ms(candidate.view.clips)
+            duration_ms = timeline_remap.total_output_ms(candidate.view.clips) + tail_ms(candidate)
             if duration_ms > 180_000:
                 raise LibraryError("Anteprima configurazione limitata a 3 minuti.")
             out = wf_svc.preview_path(self, lib, session, variant, tape, token)
@@ -739,7 +740,7 @@ class SessionStudio:
                     )
                     paths = self._check_sources(lib, session, candidate, verify=True)
                     clips = candidate.view.clips
-                    duration = timeline_remap.total_output_ms(clips)
+                    duration = timeline_remap.total_output_ms(clips) + tail_ms(candidate)
                     out = wf_svc.preview_path(self, lib, session, variant, tape, token)
                     lib._space(64 * 1024**2)
                     segments, inputs, options = self._render_inputs(candidate, paths)
@@ -754,7 +755,7 @@ class SessionStudio:
                         if (
                             abs(info.duration_ms - duration) > max(150, len(clips) * 50)
                             or (info.width, info.height) != size
-                            or info.has_audio != (any(a for _, a in inputs) or bool(candidate.view.audio_clips))
+                            or info.has_audio != (any(a for _, a in inputs) or bool(candidate.view.audio_clips) or bool(tail_ms(candidate)))
                         ):
                             raise LibraryError("Verifica anteprima fallita.")
                         staged.chmod(0o600)
@@ -1211,7 +1212,7 @@ class SessionStudio:
                             )
                             paths = self._check_sources(lib, session, candidate, verify=True)
                             clips = candidate.view.clips
-                            duration = timeline_remap.total_output_ms(clips)
+                            duration = timeline_remap.total_output_ms(clips) + tail_ms(candidate)
                             out = wf_svc.preview_path(self, lib, session, variant, tape, token)
                             lib._space(64 * 1024**2)
                             size = (360, 640)
@@ -1225,7 +1226,7 @@ class SessionStudio:
                                 if (
                                     abs(info.duration_ms - duration) > max(150, len(clips) * 50)
                                     or (info.width, info.height) != size
-                                    or info.has_audio != (any(a for _, a in inputs) or bool(candidate.view.audio_clips))
+                                    or info.has_audio != (any(a for _, a in inputs) or bool(candidate.view.audio_clips) or bool(tail_ms(candidate)))
                                 ):
                                     raise LibraryError("Verifica anteprima fallita.")
                                 staged.chmod(0o600)
@@ -1259,7 +1260,7 @@ class SessionStudio:
                         output = self._artifact(lib, session, variant, tape, kind)
                         if output.is_symlink():
                             raise LibraryError("Destinazione non sicura.")
-                        duration = sum(s.end_ms-s.start_ms for s in segments)
+                        duration = timeline_remap.total_output_ms(clips) + tail_ms(tape)
                         lib._space(duration * 1600 + 8*1024**2)
                         size = {"preview":(540,960), "review":(360,640), "export":(1080,1920)}[kind]
                         with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as tmp:
@@ -1271,7 +1272,7 @@ class SessionStudio:
                                 raise LibraryError("Copia di revisione oltre 64 MiB.")
                             info = probe(staged)
                             if (abs(info.duration_ms-duration) > max(150, len(clips)*50) or
-                                    (info.width,info.height) != size or info.has_audio != (any(a for _, a in inputs) or bool(tape.view.audio_clips))):
+                                    (info.width,info.height) != size or info.has_audio != (any(a for _, a in inputs) or bool(tape.view.audio_clips) or bool(tail_ms(tape)))):
                                 raise LibraryError("Render non coerente con durata, risoluzione o audio della timeline.")
                             # SP-05: one decode pass for black/frozen/silent intervals of
                             # exactly this file; best effort (readiness then says unknown).

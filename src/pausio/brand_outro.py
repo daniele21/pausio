@@ -43,3 +43,8 @@ def append_card(args, filters, config, size, body_ms, video, audio):
         "[bodyv][bodya][cardv][carda]concat=n=2:v=1:a=1[finalv][finala]",
     ])
     return "[finalv]", "[finala]"
+
+
+def tail_ms(tape):
+    profile = tape.view.style_profile or {}
+    return CARDS.get(profile.get("outro", {}).get("template"), (0, None))[0]

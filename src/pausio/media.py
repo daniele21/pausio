@@ -729,8 +729,11 @@ def render(
         if brand_outro and not plan and output_window is None:
             from .brand_outro import append_card
             try:
+                body_ms = sum(
+                    round((seg.end_ms - seg.start_ms) * 100 / (clip_speeds[i] if clip_speeds else 100))
+                    for i, seg in enumerate(segments))
                 video_label, audio_label = append_card(
-                    args, filters, brand_outro, size, output_ms, video_label, audio_label)
+                    args, filters, brand_outro, size, body_ms, video_label, audio_label)
             except (OSError, ValueError) as exc:
                 raise MediaError(str(exc)) from exc
         args.extend(["-filter_complex", ";".join(filters), "-map", video_label])
