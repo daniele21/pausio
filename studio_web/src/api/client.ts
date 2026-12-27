@@ -1,8 +1,12 @@
 import type {
   AlternativeDetail,
+  BrandCatalogResponse,
+  BrandProfileItem,
+  BrandProfileTokens,
   EditablePhaseKey,
   JobState,
   LibraryState,
+  WaveformResponse,
   WorkflowAnalysisPayload,
   WorkflowApplyPayload,
   WorkflowApplyResult,
@@ -157,6 +161,32 @@ export function sendProjectCommand(
     type,
     payload,
   });
+}
+
+export function sendCommandBatch(
+  session: string,
+  variant: string,
+  revision: number,
+  commands: Array<{ type: string; payload: Record<string, unknown> }>,
+): Promise<unknown> {
+  return apiPost('/api/library/command-batch', {
+    session,
+    variant,
+    revision,
+    commands,
+  });
+}
+
+export async function fetchTakeWaveform(
+  session: string,
+  asset: string,
+): Promise<WaveformResponse> {
+  const qs = new URLSearchParams({ session, asset }).toString();
+  const res = await fetch(`/api/library/waveform?${qs}`, {
+    method: 'GET',
+    headers: GET_HEADERS,
+  });
+  return parseJsonResponse<WaveformResponse>(res);
 }
 
 export function fetchWorkflowState(
@@ -347,4 +377,30 @@ export function applyBrand(w: WorkflowState, profile_id: string) {
   return apiPost<JobState>('/api/library/workflow-brand', {
     session, variant, revision, workflow_version, profile_id,
   });
+}
+
+export function fetchBrandProfiles(): Promise<BrandCatalogResponse> {
+  return apiPost<BrandCatalogResponse>('/api/library/brand-profiles', {});
+}
+
+export function saveBrandProfile(payload: {
+  profile_id?: string;
+  label: string;
+  intent: string;
+  base_profile_id?: string | null;
+  tokens: BrandProfileTokens;
+}): Promise<BrandCatalogResponse & { profile: BrandProfileItem }> {
+  return apiPost<BrandCatalogResponse & { profile: BrandProfileItem }>(
+    '/api/library/brand-profile-save',
+    payload,
+  );
+}
+
+export function deleteBrandProfile(
+  profile_id: string,
+): Promise<BrandCatalogResponse & { deleted: string }> {
+  return apiPost<BrandCatalogResponse & { deleted: string }>(
+    '/api/library/brand-profile-delete',
+    { profile_id },
+  );
 }

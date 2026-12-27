@@ -441,6 +441,17 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertEqual({row["type"] for row in report["multi_take"]["command_discovery"]["index"]}, set(MONTAGE_EDIT_TYPES))
         page = call_tool("pausio_get_capabilities", {"command_types": ["caption.retime"]}, FakeStudio())
         self.assertEqual(page["command_descriptors"][0]["clock"], "source")
+        audio_desc = call_tool("pausio_get_capabilities",
+                               {"command_types": ["audio.master.configure", "audio.mixer.configure", "audio.add"]},
+                               FakeStudio())["command_descriptors"]
+        by_type = {d["type"]: d for d in audio_desc}
+        self.assertIn("medium", by_type["audio.master.configure"]["payload"]["properties"]["denoise"]["enum"])
+        self.assertEqual(by_type["audio.master.configure"]["payload"]["properties"]["voice_profile"]["enum"],
+                         ["off", "clean", "broadcast"])
+        self.assertIn("voiceover", by_type["audio.mixer.configure"]["payload"]["properties"]["buses"]["properties"])
+        self.assertIn("voiceover", by_type["audio.add"]["payload"]["properties"]["clip"]["properties"]["bus"]["enum"])
+        import_tool = next(t for t in TOOLS if t["name"] == "pausio_import_montage_asset")
+        self.assertIn("voiceover", import_tool["inputSchema"]["properties"]["role"]["enum"])
         with self.assertRaises(MCPToolError):
             call_tool("pausio_get_capabilities", {"command_types": ["timeline.approve"]}, FakeStudio())
         base = dict(scope="1"*32, variant="a", revision=1)

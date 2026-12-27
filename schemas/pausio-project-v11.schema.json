@@ -293,7 +293,16 @@
                   "denoise": {
                     "enum": [
                       "off",
-                      "light"
+                      "light",
+                      "medium"
+                    ]
+                  },
+                  "voice_profile": {
+                    "type": "string",
+                    "enum": [
+                      "off",
+                      "clean",
+                      "broadcast"
                     ]
                   },
                   "target_lufs": {
@@ -1395,30 +1404,31 @@
                   "duration_ms": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 180000
+                    "maximum": 600000
                   },
                   "bus": {
                     "enum": [
                       "fx",
                       "music",
                       "riser",
-                      "sfx"
+                      "sfx",
+                      "voiceover"
                     ]
                   },
                   "source_start_ms": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 180000
+                    "maximum": 600000
                   },
                   "fade_in_ms": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 180000
+                    "maximum": 600000
                   },
                   "fade_out_ms": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 180000
+                    "maximum": 600000
                   }
                 }
               }
@@ -1540,6 +1550,24 @@
                         }
                       },
                       "sfx": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "gain_db",
+                          "muted"
+                        ],
+                        "properties": {
+                          "gain_db": {
+                            "type": "integer",
+                            "minimum": -36,
+                            "maximum": 12
+                          },
+                          "muted": {
+                            "type": "boolean"
+                          }
+                        }
+                      },
+                      "voiceover": {
                         "type": "object",
                         "additionalProperties": false,
                         "required": [
@@ -2863,7 +2891,7 @@
         "duration_ms": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 180000
+          "maximum": 600000
         },
         "gain_db": {
           "type": "integer",
@@ -2878,23 +2906,24 @@
             "fx",
             "music",
             "riser",
-            "sfx"
+            "sfx",
+            "voiceover"
           ]
         },
         "source_start_ms": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 180000
+          "maximum": 600000
         },
         "fade_in_ms": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 180000
+          "maximum": 600000
         },
         "fade_out_ms": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 180000
+          "maximum": 600000
         }
       }
     },

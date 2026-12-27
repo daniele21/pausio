@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative } from '../api/client';
 import type {
@@ -16,6 +16,8 @@ import {
 import { AlternativePreview } from './AlternativePreview';
 import { CutReview } from './CutReview';
 import { DetailTabs } from './DetailTabs';
+import { QuickCutDrawer } from './QuickCutDrawer';
+import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
 
 interface ContentWorkspaceProps {
   workflow: WorkflowState;
@@ -61,12 +63,23 @@ export function ContentWorkspace({
   );
 
   const [inspectedId, setInspectedId] = useState<string>('');
+  const pendingInspectId = useRef<string>('');
   const [reason, setReason] = useState<string>('');
   const [activeTab, setActiveTab] = useState<string>('transcript');
+  const [quickCutOpen, setQuickCutOpen] = useState(false);
+  const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
 
   useEffect(() => {
     if (!alternatives.length) {
       setInspectedId('');
+      return;
+    }
+    if (
+      pendingInspectId.current &&
+      alternatives.some((a) => a.alternative_id === pendingInspectId.current)
+    ) {
+      setInspectedId(pendingInspectId.current);
+      pendingInspectId.current = '';
       return;
     }
     if (
@@ -195,6 +208,12 @@ export function ContentWorkspace({
           </span>
         </div>
       ) : null}
+
+      <QuickCutBanner
+        workflow={workflow}
+        notice={undoNotice}
+        onDismiss={() => setUndoNotice(null)}
+      />
 
       {/* Layer 1: compact forwarding selection bar */}
       <fieldset className="wf-selection-bar" disabled={selecting}>
@@ -390,6 +409,16 @@ export function ContentWorkspace({
                       <span className="pill pill-accent">Consigliata</span>
                     ) : null}
                     {altStatusBadge(isLockedSelection, detail.identical_to)}
+                    {detail.clips?.length ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={selecting || phase.status === 'stale'}
+                        onClick={() => setQuickCutOpen(true)}
+                      >
+                        ✂ Taglia / Velocità
+                      </button>
+                    ) : null}
                   </div>
                 </div>
 
@@ -489,8 +518,14 @@ export function ContentWorkspace({
                     key={analysis.analysis_id + ':' + detail.alternative_id}
                     workflow={workflow}
                     detail={detail}
+                    alternatives={alternatives}
+                    takes={takes}
                     review={detailQuery.data?.review}
                     disabled={selecting || phase.status === 'stale'}
+                    onCreatedAlternative={(newAltId) => {
+                      pendingInspectId.current = newAltId;
+                      setInspectedId(newAltId);
+                    }}
                   />
                 ) : (
                   <p className="wf-muted" style={{ margin: 0 }}>
@@ -637,6 +672,35 @@ export function ContentWorkspace({
           </article>
         ) : null}
       </div>
+
+      {detail && detail.clips?.length ? (
+        <QuickCutDrawer
+          open={quickCutOpen}
+          onClose={() => setQuickCutOpen(false)}
+          step="content"
+          workflow={workflow}
+          takes={takes}
+          clips={detail.clips}
+          clipWords={detailQuery.data?.clip_words ?? detailQuery.data?.review?.clip_words}
+          contextTitle={detail.title}
+          alternatives={alternatives}
+          analysisId={analysis.analysis_id}
+          alternativeId={detail.alternative_id}
+          onSaved={({ createdAlternativeId, overwritten, previousAnalysisId, title }) => {
+            if (createdAlternativeId) {
+              pendingInspectId.current = createdAlternativeId;
+              setInspectedId(createdAlternativeId);
+            }
+            setUndoNotice({
+              phase: 'content',
+              previousAnalysisId,
+              text: overwritten
+                ? `Proposta «${title ?? detail.title}» aggiornata.`
+                : `Nuova proposta «${title ?? ''}» salvata.`,
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

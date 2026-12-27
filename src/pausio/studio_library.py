@@ -34,6 +34,7 @@ from pausio.media import MediaError, detect_silences, probe, render
 from pausio import montage_range
 from pausio import montage_variants
 from pausio import style_profiles
+from pausio import timeline_remap
 from pausio import montage_signal_qc as signal_qc
 from pausio import hyperframes_job
 from pausio import scene_recipes
@@ -60,6 +61,7 @@ class SessionStudio:
         self.lock = threading.RLock()
         self.verify_lock = threading.Lock()
         self.verified = OrderedDict()
+        self._waveforms: OrderedDict[tuple[str, str], dict] = OrderedDict()
         self.job = {"status": "idle", "kind": None, "done": 0, "total": 0, "error": None}
         self.worker: threading.Thread | None = None
         self.preview_queue: deque[dict] = deque()
@@ -148,7 +150,7 @@ class SessionStudio:
                     composition.append((cmd["payload"]["video"], "video"))
         for clip, kind in composition:
             row = assets.get(lib, session, clip["asset_sha256"])
-            if (row["filename"] != clip["filename"] or (row["role"] not in ({"music","riser","sfx"} if kind == "audio" else {kind})) or
+            if (row["filename"] != clip["filename"] or (row["role"] not in ({"music","riser","sfx","voiceover"} if kind == "audio" else {kind})) or
                     (kind != "image" and clip["duration_ms"] + clip.get("source_start_ms", 0) > row["duration_ms"])):
                 raise LibraryError("Identità, formato o durata asset non corrispondenti.")
             if verify:
@@ -632,7 +634,7 @@ class SessionStudio:
             )
             if not candidate.view.clips:
                 raise LibraryError("Nessuna clip nella configurazione selezionata.")
-            duration_ms = sum(c["end_ms"] - c["start_ms"] for c in candidate.view.clips)
+            duration_ms = timeline_remap.total_output_ms(candidate.view.clips)
             if duration_ms > 180_000:
                 raise LibraryError("Anteprima configurazione limitata a 3 minuti.")
             out = wf_svc.preview_path(self, lib, session, variant, tape, token)
@@ -737,7 +739,7 @@ class SessionStudio:
                     )
                     paths = self._check_sources(lib, session, candidate, verify=True)
                     clips = candidate.view.clips
-                    duration = sum(c["end_ms"] - c["start_ms"] for c in clips)
+                    duration = timeline_remap.total_output_ms(clips)
                     out = wf_svc.preview_path(self, lib, session, variant, tape, token)
                     lib._space(64 * 1024**2)
                     segments, inputs, options = self._render_inputs(candidate, paths)
@@ -1209,7 +1211,7 @@ class SessionStudio:
                             )
                             paths = self._check_sources(lib, session, candidate, verify=True)
                             clips = candidate.view.clips
-                            duration = sum(c["end_ms"] - c["start_ms"] for c in clips)
+                            duration = timeline_remap.total_output_ms(clips)
                             out = wf_svc.preview_path(self, lib, session, variant, tape, token)
                             lib._space(64 * 1024**2)
                             size = (360, 640)
@@ -1336,6 +1338,8 @@ class SessionStudio:
         return segments, inputs, dict(
             has_audio=any(a for _, a in inputs), clip_sources=inputs, multi_audio=tape.view.multi_audio,
             clip_gains=tuple(c.get("gain_db", 0) for c in clips),
+            clip_speeds=tuple(c.get("speed_pct", 100) for c in clips),
+            clip_mutes=tuple(bool(c.get("muted", False)) for c in clips),
             captions=multi_output_captions(tape), caption_style=tape.view.caption_style,
             caption_config=tape.view.caption_config, video_fx=motion,
             video_transitions=transitions, scene_templates=list(tape.view.scene_templates),
@@ -1395,6 +1399,38 @@ class SessionStudio:
         if proc.returncode != 0 or not proc.stdout or len(proc.stdout) > 512 * 1024:
             raise LibraryError("Impossibile estrarre il frame di anteprima.")
         return proc.stdout
+
+    def waveform(self, session: str, asset: str) -> dict:
+        """Return cached real FFmpeg envelope peaks (0..1000) for a session take."""
+        key = (_id(session), _digest(asset))
+        with self.lock:
+            cached = self._waveforms.get(key)
+            if cached is not None:
+                self._waveforms.move_to_end(key)
+                return cached
+        with self.library() as lib:
+            row = lib._asset(key[0], key[1])
+            meta = json.loads(row["metadata"])
+            duration_ms = int(meta.get("duration_ms") or 0)
+            has_audio = bool(meta.get("has_audio", False))
+            path = lib._original_path(row)
+            if path.is_symlink() or not path.is_file():
+                raise LibraryError("Media non disponibile.")
+            self._verify_cached(lib, path, row["size_bytes"], key[1])
+        from .media import waveform_envelope
+        peaks = waveform_envelope(path, duration_ms, has_audio=has_audio, bins=600)
+        result = {
+            "asset_id": key[1],
+            "duration_ms": duration_ms,
+            "has_audio": has_audio,
+            "peaks": peaks,
+        }
+        with self.lock:
+            self._waveforms[key] = result
+            self._waveforms.move_to_end(key)
+            while len(self._waveforms) > 64:
+                self._waveforms.popitem(last=False)
+        return result
 
     def media_path(self, session, asset=None, proxy=None, variant=None, kind=None, revision=None,
                    start_ms=None, duration_ms=None, token=None):

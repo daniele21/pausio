@@ -32,7 +32,7 @@ from .montage_batch import MAX_BATCH_EDITS, MAX_BATCH_BYTES
 # The only deliberately human-only canonical operation is final approval.
 MONTAGE_EDIT_TYPES = frozenset({
     "clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.split",
-    "clip.audio.gain", "audio.master.configure", "audio.mixer.configure",
+    "clip.audio.gain", "clip.speed.set", "audio.master.configure", "audio.mixer.configure",
     "audio.add", "audio.update", "audio.clip.mix", "audio.remove",
     "image.overlay.add", "image.overlay.update", "image.overlay.remove",
     "video.overlay.add", "video.overlay.update", "video.overlay.remove",
@@ -323,7 +323,7 @@ class MontageAccess:
             if not access.asset_upload:
                 raise LibraryError("Avvia AI Director in Studio: l'importazione AI è inclusa. In modalità Solo proposte è necessario il consenso asset.")
             role = args["role"]
-            if not isinstance(role, str) or role not in {"music", "riser", "sfx", "image", "video"}:
+            if not isinstance(role, str) or role not in {"music", "riser", "sfx", "voiceover", "image", "video"}:
                 raise LibraryError("Ruolo asset non valido.")
             access.limit(access.uploads, 4)
             try:

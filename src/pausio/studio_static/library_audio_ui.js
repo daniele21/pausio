@@ -3,7 +3,7 @@
    No WebAudio simulation: the assembly preview contains actual FFmpeg audio. */
 function createLibraryAudioUI({command,element,button,report}) {
   const $ = id => document.getElementById(id);
-  const fields = ['master-enabled','master-level','master-lufs','master-peak','master-denoise'];
+  const fields = ['master-enabled','master-level','master-lufs','master-peak','master-denoise','master-voice-profile'];
   let key = null;
   const metric = (v,unit) => v===null||v===undefined?'—':`${v} ${unit}`;
   function options(config){
@@ -15,6 +15,7 @@ function createLibraryAudioUI({command,element,button,report}) {
     if(!Array.from(select.options).some(o=>o.value===val))select.add(new Option(String(config.true_peak_tenths/10),val));
     select.value=val;
     $('master-denoise').value=config.denoise;
+    $('master-voice-profile').value=config.voice_profile??'off';
   }
   $('master-config').addEventListener('submit',e=>{
     e.preventDefault();
@@ -24,6 +25,7 @@ function createLibraryAudioUI({command,element,button,report}) {
     }
     command('audio.master.configure',{enabled:$('master-enabled').checked,
       level_clips:$('master-level').checked,denoise:$('master-denoise').value,
+      voice_profile:$('master-voice-profile').value,
       target_lufs:Number(lufs.value),true_peak_tenths:Number($('master-peak').value)});
   });
   function gainControl(clip,busy){

@@ -41,6 +41,59 @@ export interface ClipRange {
   start_ms: number;
   end_ms: number;
   reason: string;
+  speed_pct?: number;
+  muted?: boolean;
+}
+
+export interface BrandProfileTokens {
+  palette: {
+    primary: string;
+    secondary: string;
+    accent: string;
+    text: string;
+    background: string;
+  };
+  type: {
+    primary_family: string;
+    primary_weight: number;
+    secondary_family: string;
+    secondary_weight: number;
+  };
+  caption: {
+    behavior: string;
+    treatment: 'outline' | 'box';
+    font_size: number;
+    outline_size: number;
+    outline_color: string;
+    y_pct: number;
+  };
+  safe_area: { top_pct: number; bottom_pct: number; side_pct: number };
+  graphics: { anchor: 'upper_left' | 'upper_center' | 'upper_right' | 'center'; font_size: number };
+  layout: { spacing_px: number; corner_radius_px: number };
+  motion: { easing: string; duration_ms: number };
+  density: { max_graphics_per_minute: number; max_emphasis_per_cue: number };
+  audio: { target_lufs: number; true_peak_tenths: number };
+}
+
+export interface BrandProfileItem {
+  profile_id: string;
+  version: number;
+  label: string;
+  intent: string;
+  base_profile_id?: string | null;
+  custom?: boolean;
+  updated_at?: number;
+  tokens: BrandProfileTokens;
+}
+
+export interface BrandCatalogResponse {
+  profiles: BrandProfileItem[];
+  fonts: string[];
+  behaviors: string[];
+  weights: number[];
+  treatments: Array<'outline' | 'box'>;
+  anchors: Array<'upper_left' | 'upper_center' | 'upper_right' | 'center'>;
+  easings: string[];
 }
 
 export interface UncertainEdge {
@@ -111,6 +164,7 @@ export interface AudioAlternative extends BaseAlternative {
 }
 
 export interface VideoAlternative extends BaseAlternative {
+  clips?: ClipRange[];
   direction_label: string;
   style_profile: string;
   visual_beats: VisualBeat[];
@@ -216,6 +270,7 @@ export interface ArchivedRecord {
 export interface WorkflowState {
   previous_video_sources?: Array<{source: VideoSource; analysis: VideoAnalysis}>;
   brand_profile?: string | null;
+  brand_catalog?: BrandProfileItem[];
   schema_version: 2;
   session: string;
   variant: string;
@@ -238,8 +293,30 @@ export interface WorkflowState {
   legacy_v1: LegacyV1Info | null;
 }
 
+export interface WordSpan {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+}
+
+export interface WaveformResponse {
+  asset_id: string;
+  duration_ms: number;
+  has_audio: boolean;
+  peaks: number[];
+}
+
+export interface AudioSourceRef {
+  analysis_id: string;
+  alternative_id: string;
+  content_alternative_id?: string | null;
+}
+
 export interface AlternativeDetail {
-  review?: {clip_texts:string[]; cuts:(CutItem & {insert_at:number | null})[]; edges:UncertainEdge[]; verified_timing:boolean};
+  review?: {clip_texts:string[]; clip_words?:WordSpan[][]; cuts:(CutItem & {insert_at:number | null})[]; edges:UncertainEdge[]; verified_timing:boolean};
+  clip_words?: WordSpan[][];
+  source_clips?: ClipRange[] | null;
+  audio_source?: AudioSourceRef | null;
   preview_token?: string | null;
   rendered_visuals?: VisualBeat[];
   analysis_id: string;
@@ -265,6 +342,31 @@ export interface WorkflowBriefPayload {
 export interface WorkflowAnalysisPayload {
   content_alternative_id?:string;
   restore_cut?: {analysis_id:string; alternative_id:string; cut_id:string};
+  create_cut?: {
+    analysis_id: string;
+    alternative_id: string;
+    asset_id: string;
+    start_ms: number;
+    end_ms: number;
+    reason?: string;
+    kind?: 'editorial' | 'acoustic';
+    title?: string;
+    replace_alternative_id?: string;
+    overwrite?: boolean;
+  };
+  create_speed?: {
+    analysis_id: string;
+    alternative_id: string;
+    asset_id: string;
+    start_ms: number;
+    end_ms: number;
+    speed_pct: number;
+    muted?: boolean;
+    reason?: string;
+    title?: string;
+    replace_alternative_id?: string;
+    overwrite?: boolean;
+  };
   session: string;
   variant: string;
   workflow_version: number;
@@ -348,12 +450,15 @@ export interface TakeItem {
 export interface ProjectSummary {
   revision: number;
   clips: Array<{
+    clip_id?: string;
     id?: string;
     source: { sha256: string; filename: string; duration_ms: number; has_audio: boolean };
     start_ms: number;
     end_ms: number;
     output_start_ms: number;
     output_end_ms: number;
+    speed_pct?: number;
+    muted?: boolean;
   }>;
   approved: boolean;
   can_undo: boolean;

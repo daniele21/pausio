@@ -318,6 +318,8 @@ def render(
     output_window: tuple[int, int] | None = None,
     clip_sources: tuple[tuple[Path, bool], ...] | None = None,
     multi_audio: dict | None = None,
+    clip_speeds: tuple[int, ...] | None = None,
+    clip_mutes: tuple[bool, ...] | None = None,
     clip_gains: tuple[int, ...] | None = None,
     audio_report: dict | None = None,
     range_window: tuple[int, int] | None = None,
@@ -451,12 +453,14 @@ def render(
                 )
             render_ffmpeg = compatible_ffmpeg
 
-    gain_plan, denoise, master_filter, diagnostics = manual_gains, False, None, None
+    gain_plan, denoise, master_filter, diagnostics = manual_gains, "off", None, None
+    voice_profile = master.get("voice_profile", "off") if master["enabled"] else "off"
     if clip_sources is not None:
         if dry_run and has_audio and (master["enabled"] or any(manual_gains)):
             raise MediaError("Processed multi-take audio requires real measurements; dry run is unavailable.")
         gain_plan, denoise, master_filter, diagnostics = prepare_master(
-            render_ffmpeg, segments, clip_sources, manual_gains, master, effects=audio_fx or [], mix=mix)
+            render_ffmpeg, segments, clip_sources, manual_gains, master, effects=audio_fx or [], mix=mix,
+            clip_speeds=clip_speeds, clip_mutes=clip_mutes)
         if range_window is not None and isinstance(range_audio, dict):
             # Not a measurement: the plan's method and predicted loudnorm mode,
             # so a range can say when its loudness is only approximate.
@@ -493,10 +497,13 @@ def render(
             # Normalize each clip BEFORE concat; 30fps output is frame-quantized.
             # A range piece starts `head` (a whole number of frames) into the clip.
             span = (tail-head)/1000
-            chain = (f"[{j}:v:0]fps=30:start_time=0,"
+            speed_pct = clip_speeds[i] if clip_speeds is not None else 100
+            out_span = span * 100 / speed_pct if speed_pct != 100 else span
+            speed_filter = f"setpts=(PTS-STARTPTS)*{100 / speed_pct:.6f}," if speed_pct != 100 else ""
+            chain = (f"[{j}:v:0]{speed_filter}fps=30:start_time=0,"
                      f"scale={size[0]}:{size[1]}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                      f"pad={size[0]}:{size[1]}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
-                     f"tpad=stop_mode=clone:stop_duration=0.1,trim=duration={span:.3f},setpts=PTS-STARTPTS")
+                     f"tpad=stop_mode=clone:stop_duration=0.1,trim=duration={out_span:.3f},setpts=PTS-STARTPTS")
             if motion_groups.get(i):
                 # Frame windows are relative to the piece start: same frames.
                 chain += "," + motion_filter(motion_groups[i], seg.start_ms + head, size)
@@ -535,7 +542,10 @@ def render(
         if has_audio:
             if clip_sources is not None:
                 delay = plan["pieces"][j][4] - sample_offset if plan else 0
-                components.append(clip_chain(j, (tail-head)/1000, clip_sources[i][1], gain_plan[i], denoise)
+                speed_pct = clip_speeds[i] if clip_speeds is not None else 100
+                is_muted = clip_mutes[i] if clip_mutes is not None else False
+                components.append(clip_chain(j, (tail-head)/1000, clip_sources[i][1], gain_plan[i], denoise, voice_profile,
+                                             speed_pct=speed_pct, muted=is_muted)
                                   + (f",adelay={delay}S:all=1" if delay else "") + f"[a{j}]")
             else:
                 components.append(
@@ -646,7 +656,8 @@ def render(
             effects = audible_fx
         if mixing and clip_sources is not None:
             # Range: effects keep their absolute placement, then start with the range.
-            filters.extend(mix_chains(effects, mix, output_ms, piece_count, start_sample=sample_offset))
+            filters.extend(mix_chains(effects, mix, output_ms, piece_count, start_sample=sample_offset,
+                                      denoise=denoise, voice_profile=voice_profile))
             filters.append(f"[mixeda]{master_filter or 'anull'}[outa]")
         elif mixing:
             output_duration = sum(s.end_ms - s.start_ms for s in segments) / 1000

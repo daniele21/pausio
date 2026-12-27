@@ -170,7 +170,7 @@ Usa `pausio_stage_montage_edits` con `audio.add/update/clip.mix/remove`,
 `graphic.overlay.add/update/remove` (consenso testo). I payload esatti sono in
 [UI_MCP_PARITY.md](UI_MCP_PARITY.md). Con **Avvia AI Director** l'importazione AI è già inclusa: verifica `full_director: true, asset_upload: true` in `pausio_list_sessions` prima di usare `pausio_import_montage_asset` (max 512 KiB, ruolo e provenienza dichiarati); i file grandi restano in
 Studio. Nessun percorso, URL o condivisione automatica del file.
-Il mixer supporta bus distinti, trim e dissolvenze audio. Il B-roll è muto
+Il mixer supporta bus distinti (incluso `voiceover`, indipendente da `fx_muted`/FX gain e instradato nel miglioramento voce quando attivo), trim, dissolvenze audio e profili `voice_profile` (`off`/`clean`/`broadcast`) + `denoise` (`off`/`light`/`medium`) in `audio.master.configure`. I file audio grandi (fino a 64 MiB per `voiceover` fino a 600 s) si importano solo da Studio. Il B-roll è muto
 per preservare il parlato. `pausio_analyze_montage_face` propone crop statici
 locali opzionali, non tracking dinamico. Il creatore
 applica la proposta, ascolta e guarda l'anteprima, poi approva l'export.

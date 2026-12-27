@@ -18,6 +18,7 @@ import {
 } from './api/client';
 import type { Brief, PhaseKey, WorkflowState } from './api/types';
 import { AudioWorkspace } from './components/AudioWorkspace';
+import { BrandKitView } from './components/BrandKitView';
 import { BriefDrawer } from './components/BriefDrawer';
 import { PreviewQueueProvider } from './components/AlternativePreview';
 import { ContentWorkspace } from './components/ContentWorkspace';
@@ -58,7 +59,7 @@ export function App() {
   const [viewingPhase, setViewingPhase] = useState<PhaseKey>('content');
   const [activeArea, setActiveArea] = useState<StudioArea>(() => {
     const view = new URLSearchParams(window.location.search).get('view');
-    return view === 'library' ? 'library' : 'workflow';
+    return view === 'library' ? 'library' : view === 'brand' ? 'brand' : 'workflow';
   });
   const [syncedVariantKey, setSyncedVariantKey] = useState('');
   const [briefOpen, setBriefOpen] = useState(false);
@@ -585,7 +586,9 @@ export function App() {
           </div>
         ) : null}
 
-        {activeArea === 'library' && session ? (
+        {activeArea === 'brand' ? (
+          <BrandKitView />
+        ) : activeArea === 'library' && session ? (
           <LibraryView
             sessions={sessions}
             session={session}
@@ -731,6 +734,7 @@ export function App() {
             {viewingPhase === 'video' ? (
               <VideoWorkspace
                 workflow={workflow}
+                takes={takes}
                 selecting={selectMutation.isPending}
                 onGoToAudio={() => setViewingPhase('audio')}
                 onSelectAlternative={(analysisId, alternativeId, reason) =>
@@ -747,6 +751,7 @@ export function App() {
             {viewingPhase === 'review' ? (
               <ReviewWorkspace
                 workflow={workflow}
+                takes={takes}
                 project={project}
                 job={job}
                 busy={anyBusy}

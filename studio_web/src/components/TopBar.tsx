@@ -1,7 +1,7 @@
 import { advancedEditorUrl } from '../api/client';
 import type { McpAccessSummary, SessionItem } from '../api/types';
 
-export type StudioArea = 'library' | 'workflow';
+export type StudioArea = 'library' | 'workflow' | 'brand';
 
 interface TopBarProps {
   sessions: SessionItem[];
@@ -81,6 +81,15 @@ export function TopBar({
             onClick={() => onAreaChange('workflow')}
           >
             Workflow
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeArea === 'brand'}
+            className={`wf-area-tab${activeArea === 'brand' ? ' is-active' : ''}`}
+            onClick={() => onAreaChange('brand')}
+          >
+            Brand Kit
           </button>
         </div>
 

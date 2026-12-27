@@ -21,7 +21,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Suggested motion | Naturale / Educativo / Dinamico | `pausio_suggest_montage_visual_fx` then stage | Same deterministic cut/caption-boundary engine; no semantic/face/energy claims |
 | Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eleven templates (including `comparison_card`, `process_flow`, `takeaway_card`); same libass/FFmpeg output-time composition |
 | Scene recipes (SP-04) | Collapsed **Ricette scena** inside *Scene grafiche* (`library_recipe_ui.js`): layout + momento, typed slots, **Anteprima (verifica)** (dry run) then **Applica ricetta**; result edited/removed in the existing scene/graphic/image panels; shared ↶ Annulla | `pausio_get_scene_templates` (`recipes`) → `pausio_validate_montage_edits {recipe}` (`recipe.commands`, geometry, issues) → stage/apply those commands unchanged | `scene_recipes.expand` (pure) via `montage_batch.plan_recipe` in both dry runs; output is existing `graphic.overlay.add` / `scene.template.add` / `image.overlay.add`; see contract below |
-| Voice mastering / clip gain | Audio panel | `pausio_stage_montage_edits` | Same typed v11 audio events, existing real loudness reports |
+| Voice mastering / voice polish / clip gain | Audio panel (`Miglioramento voce`: `Originale`/`Voce pulita`/`Broadcast`, `Riduzione rumore`: `Disattivata`/`Leggera`/`Media`) | `pausio_stage_montage_edits` (`audio.master.configure` with optional `voice_profile` and `denoise: off\|light\|medium`) | Same typed v11 audio events, deterministic FFmpeg HPF/EQ/compressor/micro-fades + existing real loudness reports |
 | Undo / redo | UI | Stage history operation | Same history cursor; agent may not restore final approval |
 | Preview / lightweight review | Render controls | `pausio_prepare_montage_preview`, `pausio_get_montage_job` | Same render; no full media transfer |
 | Range preview (#65) | Collapsed **Anteprima intervallo** under *Genera anteprima* (`library_range_ui.js`): centre (s) or **Usa posizione del player**, 2/5/8 s, plays the range; undo/edit unloads it with an explicit message | `pausio_prepare_montage_preview({…,kind:"range",start_ms,duration_ms})`, `pausio_get_montage_job` | `SessionStudio.start_job("range")` → `montage_range.run` → `media.render(range_window=…)`, same compiler and render arguments as the full preview; fingerprint cache, current revision only, never measured. See [Range preview](#range-preview-65) |
@@ -32,7 +32,7 @@ effects and validation, not that remote clients can bypass user consent.
 | Apply draft edits | Manual edit or accept staged batch | `pausio_apply_montage_edits` (Director only) | Identical canonical atomic edit service; proposal-only acceptance stays human
 | Final approval/export | Human Studio UI | Human-only | Explicit final confirmation revokes Director; export stays local |
 | JSON project import/export | UI | Agent reads scoped projection and submits typed edits | File-level transfer remains human-controlled |
-| Music/riser/SFX buses, fades, source trims, PIP images, source graphics, silent B-roll video | Composition inspector | `pausio_stage_montage_edits` (see contract below) | Separate asset consent; shared renderer |
+| Music/riser/SFX/voiceover buses, fades, source trims, PIP images, source graphics, silent B-roll video | Composition inspector (voiceover up to 64 MiB / 600 s, optional atomic "Silenzia audio originale della camera") | `pausio_stage_montage_edits` (see contract below) | Separate asset consent; shared renderer; `voiceover` bypasses `fx_gain_db`/`fx_muted` and receives voice polish/denoise |
 | Bounded composition import | Local file picker; full Director start includes AI uploads | `pausio_import_montage_asset` | Same catalog validator; included in full Director, separate opt-in only for restricted/proposal grants; 512 KiB MCP |
 | Stable face-aware crop recommendation | Video FX proposal | `pausio_analyze_montage_face` → job → stage validated transform | Optional local OpenCV; no dynamic tracking or identity analysis |
 | Discover command payloads (D1) | **Comandi avanzati** (collapsed, timeline panel) generates forms from the same descriptors via `POST /api/library/command-descriptors`; the existing specialised panels still hard-code their own forms | `pausio_get_capabilities` with optional `command_types` or `cursor` | `montage_command_catalog.py` descriptors replayed through the real stage handler in tests; protocol version + tools fingerprint for stale-cache detection |
@@ -479,7 +479,7 @@ Select the separate asset consent when granting AI proposals; only already impor
 IDs, role, duration/dimensions, digest filename and declared provenance are
 visible, not original labels. Restricted/proposal grants must be renewed after manually importing new assets; full Director includes them immediately. The single full Director start includes asset upload; a separate opt-in is available only in the advanced proposal mode. This permits `pausio_import_montage_asset({scope,variant,revision,role,filename,origin,data_base64})`
 for at most 512 KiB decoded bytes per call, four attempts/minute, within the same
-active proposal or Director grant, 32-asset catalog and local quota. Role is music/riser/sfx/image/video.
+active proposal or Director grant, 32-asset catalog and local quota. Role is music/riser/sfx/voiceover/image/video.
 Origin is user_supplied/created_for_user/licensed_by_user; not independent license verification.
 Upload adds metadata and immutable bytes to the private catalog, not a timeline edit.
 Returned hash is granted to the calling scope. Full Director includes the evolving composition catalog of its session; legacy restricted grants require renewal for previously ungranted hashes.
@@ -487,8 +487,8 @@ Placement is a separate typed edit: direct in an authorized Director draft, stag
 
 | Operation | UI and canonical MCP stage payload |
 |---|---|
-| Mixer | `audio.mixer.configure {voice_gain_db,voice_muted,fx_gain_db,fx_muted,buses?}`; optional buses = music/riser/sfx each {gain_db,muted} |
-| Audio placement | `audio.add {clip:{id,asset_sha256,filename,start_ms,duration_ms,gain_db,muted,bus?,source_start_ms?,fade_in_ms?,fade_out_ms?}}` |
+| Mixer | `audio.mixer.configure {voice_gain_db,voice_muted,fx_gain_db,fx_muted,buses?}`; `buses` requires music/riser/sfx and accepts optional `voiceover`, each {gain_db,muted} |
+| Audio placement | `audio.add {clip:{id,asset_sha256,filename,start_ms,duration_ms,gain_db,muted,bus?,source_start_ms?,fade_in_ms?,fade_out_ms?}}` (up to 180 s, 600 s for `bus:"voiceover"`) |
 | Move/trim audio | `audio.update {clip_id,start_ms,duration_ms,gain_db,bus?,source_start_ms?,fade_in_ms?,fade_out_ms?}` |
 | Per-placement mix/remove | `audio.clip.mix {clip_id,gain_db,muted}`, `audio.remove {clip_id}` |
 | PIP add/update/remove | `image.overlay.add/update {image:{id,asset_sha256,filename,start_ms,duration_ms,x_pct,y_pct,width_pct}}`; `image.overlay.remove {image_id}` |
@@ -499,10 +499,15 @@ Audio/PIP use edited-output time, graphics use the specific clip occurrence's
 source time. Image/audio placement uses the same canonical tape, private registry
 and render for both clients; out-of-bounds trims fail closed rather than silently
 remove overlays. Mastering measures the actual final mix before final encoding.
-The FX master controls all audio assets; optional independent music/riser/SFX
+The FX master controls music/riser/SFX/generic FX assets; the optional `voiceover`
+sub-bus is treated as speech (independent of `fx_gain_db`/`fx_muted`, routed
+through active voice polish/denoise, up to 600 s placements and 64 MiB local
+Studio imports; MCP upload stays capped at 512 KiB). Readiness suppresses the
+`voice_muted` warning when an unmuted `voiceover` placement is active on an
+unmuted `voiceover` bus. Optional independent music/riser/SFX/voiceover
 sub-buses and per-placement gain/mute, source offsets and nonoverlapping fades
 are persisted in v11 events. Old events default to the generic FX bus, zero
-offset/fades; no migration silently reassigns them. Both mastering passes share
+offset/fades, and `voice_profile: "off"`; no migration silently reassigns them. Both mastering passes share
 the identical mix chain. B-roll uses edited output time and source offset,
 0.4–12 s per placement, up to 4, PIP or center-cropped full-frame, with
 original narration unchanged; its own audio is ignored by design. New events

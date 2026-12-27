@@ -78,6 +78,178 @@ def restore(alt, cut_id):
     metrics(alt)
 
 
+def add_cut(alt, asset_id, start_ms, end_ms, *, reason, kind="editorial", cut_id, audio_only=False):
+    """Apply a manual cut [start_ms, end_ms) inside one kept clip and record it as a restorable cut."""
+    if not isinstance(asset_id, str) or not asset_id:
+        raise wf.WorkflowValidationError("asset_id non valido.")
+    if type(start_ms) is not int or type(end_ms) is not int or start_ms < 0 or end_ms <= start_ms:
+        raise wf.WorkflowValidationError("Intervallo di taglio non valido.")
+    if end_ms - start_ms < 100:
+        raise wf.WorkflowValidationError("Il taglio deve durare almeno 100 ms.")
+    if kind not in ("editorial", "acoustic"):
+        raise wf.WorkflowValidationError("Tipo di taglio non valido.")
+    reason_text = (reason or "Taglio manuale").strip()[:300] or "Taglio manuale"
+
+    clips = list(alt["clips"])
+    target_idx = None
+    for i, clip in enumerate(clips):
+        if clip["asset_id"] == asset_id and clip["start_ms"] <= start_ms and end_ms <= clip["end_ms"]:
+            target_idx = i
+            break
+    if target_idx is None:
+        raise wf.WorkflowValidationError("Il taglio deve rientrare interamente in una clip mantenuta.")
+
+    clip = clips[target_idx]
+    left_len = start_ms - clip["start_ms"]
+    right_len = clip["end_ms"] - end_ms
+    if 0 < left_len < 100 or 0 < right_len < 100:
+        raise wf.WorkflowValidationError("Il taglio lascia un frammento troppo corto (minimo 100 ms per lato).")
+
+    replacement = []
+    if left_len > 0:
+        replacement.append({**clip, "end_ms": start_ms})
+    if right_len > 0:
+        replacement.append({**clip, "start_ms": end_ms})
+
+    new_clips = clips[:target_idx] + replacement + clips[target_idx + 1:]
+    if not new_clips:
+        raise wf.WorkflowValidationError("Non puoi tagliare l'intera proposta: lascia almeno una clip.")
+
+    if audio_only:
+        alt.update(
+            clips=new_clips,
+            identical_to=None,
+            uncertain_edges=[],
+            joins_count=sum(
+                x["asset_id"] != y["asset_id"] or x["end_ms"] != y["start_ms"]
+                for x, y in zip(new_clips, new_clips[1:])
+            ),
+        )
+        return
+
+    new_cut = {
+        "cut_id": cut_id,
+        "kind": kind,
+        "asset_id": asset_id,
+        "start_ms": start_ms,
+        "end_ms": end_ms,
+        "reason": reason_text,
+        "restorable": True,
+    }
+    existing_cuts = list(cuts_for(alt))
+    existing_cuts.append(new_cut)
+    exclusions = list(alt.get("exclusions", []))
+    exclusions.append({k: new_cut[k] for k in ("asset_id", "start_ms", "end_ms", "reason")})
+    alt.pop("is_reference", None)
+    alt.update(
+        clips=new_clips,
+        cut_items=existing_cuts,
+        exclusions=exclusions,
+        identical_to=None,
+        uncertain_edges=[],
+        assembled_text="",
+    )
+    metrics(alt)
+
+
+def set_speed(alt, asset_id, start_ms, end_ms, speed_pct, *, muted=False, reason="", audio_only=False):
+    """Split a kept clip at [start_ms, end_ms) if needed and set playback speed (50..400%)."""
+    if not isinstance(asset_id, str) or not asset_id:
+        raise wf.WorkflowValidationError("asset_id non valido.")
+    if type(start_ms) is not int or type(end_ms) is not int or start_ms < 0 or end_ms <= start_ms:
+        raise wf.WorkflowValidationError("Intervallo di velocità non valido.")
+    if end_ms - start_ms < 100:
+        raise wf.WorkflowValidationError("Il segmento deve durare almeno 100 ms.")
+    if type(speed_pct) is not int or not 50 <= speed_pct <= 400:
+        raise wf.WorkflowValidationError("La velocità deve essere un intero tra 50% e 400%.")
+    if type(muted) is not bool:
+        raise wf.WorkflowValidationError("Flag muted non valido.")
+
+    clips = list(alt["clips"])
+    target_idx = None
+    for i, clip in enumerate(clips):
+        if clip["asset_id"] == asset_id and clip["start_ms"] <= start_ms and end_ms <= clip["end_ms"]:
+            target_idx = i
+            break
+    if target_idx is None:
+        raise wf.WorkflowValidationError("L'intervallo deve rientrare interamente in una clip mantenuta.")
+
+    clip = clips[target_idx]
+    left_len = start_ms - clip["start_ms"]
+    right_len = clip["end_ms"] - end_ms
+    if 0 < left_len < 100 or 0 < right_len < 100:
+        raise wf.WorkflowValidationError("Lascia almeno 100 ms per lato oppure seleziona fino al bordo della clip.")
+
+    mid = {**clip, "start_ms": start_ms, "end_ms": end_ms}
+    if reason and isinstance(reason, str) and reason.strip():
+        mid["reason"] = reason.strip()[:240]
+    if speed_pct == 100:
+        mid.pop("speed_pct", None)
+    else:
+        mid["speed_pct"] = speed_pct
+    if muted:
+        mid["muted"] = True
+    else:
+        mid.pop("muted", None)
+
+    replacement = []
+    if left_len > 0:
+        replacement.append({**clip, "end_ms": start_ms})
+    replacement.append(mid)
+    if right_len > 0:
+        replacement.append({**clip, "start_ms": end_ms})
+
+    new_clips = clips[:target_idx] + replacement + clips[target_idx + 1:]
+    max_clips = 48 if audio_only else 24
+    if len(new_clips) > max_clips:
+        raise wf.WorkflowValidationError(f"Troppi segmenti nel montaggio (massimo {max_clips} clip).")
+    if audio_only:
+        alt.update(
+            clips=new_clips,
+            identical_to=None,
+            uncertain_edges=[],
+            joins_count=sum(
+                x["asset_id"] != y["asset_id"] or x["end_ms"] != y["start_ms"]
+                for x, y in zip(new_clips, new_clips[1:])
+            ),
+        )
+        return
+    alt.pop("is_reference", None)
+    alt.update(clips=new_clips, identical_to=None, uncertain_edges=[], assembled_text="")
+    metrics(alt)
+
+
+def clip_words(clips, evidence, durations, max_per_clip=400):
+    """Return verified ASR word spans clipped to each clip's source interval."""
+    clocks = {}
+    for clip in clips:
+        key = clip["asset_id"]
+        if key in clocks:
+            continue
+        rows = (evidence.get(key, {}).get("transcript") or {}).get("segments", [])
+        words = []
+        for row in rows:
+            words.extend(complete_words(row, durations[key]))
+        clocks[key] = words
+    result = []
+    for clip in clips:
+        key, a, b = span(clip)
+        out = []
+        for w in clocks.get(key, ()):
+            if a <= w["start_ms"] < b:
+                text = w["text"].strip()
+                if text:
+                    out.append({
+                        "text": text,
+                        "start_ms": int(w["start_ms"]),
+                        "end_ms": min(b, int(w["end_ms"])),
+                    })
+                    if len(out) >= max_per_clip:
+                        break
+        result.append(out)
+    return result
+
+
 def inspect(alt, evidence, durations):
     clocks = {}
     for clip in alt["clips"]:

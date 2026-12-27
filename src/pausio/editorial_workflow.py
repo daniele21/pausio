@@ -36,6 +36,7 @@ _BRIEF_KEYS = frozenset(
     }
 )
 _CLIP_KEYS = frozenset({"asset_id", "start_ms", "end_ms", "reason"})
+_CLIP_OPTIONAL_KEYS = frozenset({"speed_pct", "muted"})
 _COVERAGE_KEYS = frozenset({"asset_id", "status", "reason"})
 _EDGE_KEYS = frozenset({"output_ms", "status", "reason"})
 _BEAT_KEYS = frozenset({"output_start_ms", "duration_ms", "kind", "label", "reason"})
@@ -83,6 +84,7 @@ _AUDIO_ALT_KEYS = _COMMON_ALT_KEYS | frozenset(
 )
 _VIDEO_ALT_KEYS = _COMMON_ALT_KEYS | frozenset(
     {
+        "clips",
         "direction_label",
         "style_profile",
         "visual_beats",
@@ -197,8 +199,8 @@ def _bounded_dict(value: Any, *, max_keys: int, max_bytes: int, field: str) -> d
 def _validate_clip(item: Any, durations: dict[str, int], *, label: str) -> dict[str, Any]:
     if not isinstance(item, dict):
         raise WorkflowValidationError(f"Ogni elemento in {label} deve essere un oggetto.")
-    _check_keys(item, _CLIP_KEYS, label)
-    if set(item) != _CLIP_KEYS:
+    _check_keys(item, _CLIP_KEYS | _CLIP_OPTIONAL_KEYS, label)
+    if not _CLIP_KEYS.issubset(item):
         raise WorkflowValidationError(f"Ogni elemento in {label} richiede asset_id, start_ms, end_ms e reason.")
     asset_id = item["asset_id"]
     if not isinstance(asset_id, str) or asset_id not in durations:
@@ -213,12 +215,24 @@ def _validate_clip(item: Any, durations: dict[str, int], *, label: str) -> dict[
             f"Intervallo non valido in {label} per {asset_id}: [{start_ms}, {end_ms}) (durata {max_ms} ms)."
         )
     reason = _prose(item["reason"], 240, allow_empty=False, field=f"{label}.reason")
-    return {
+    out: dict[str, Any] = {
         "asset_id": asset_id,
         "start_ms": start_ms,
         "end_ms": end_ms,
         "reason": reason,
     }
+    if "speed_pct" in item:
+        speed = item["speed_pct"]
+        if type(speed) is not int or not 50 <= speed <= 400:
+            raise WorkflowValidationError(f"Velocità non valida in {label}: deve essere un intero tra 50 e 400.")
+        if speed != 100:
+            out["speed_pct"] = speed
+    if "muted" in item:
+        if type(item["muted"]) is not bool:
+            raise WorkflowValidationError(f"Flag muted non valido in {label}.")
+        if item["muted"]:
+            out["muted"] = True
+    return out
 
 
 def _validate_ordered_subset(clips: list[dict[str, Any]], parent_clips: list[dict[str, Any]]) -> None:
@@ -481,7 +495,7 @@ def validate_analysis(
                 )
             clips = [_validate_clip(c, durations, label=f"{alt_id}.clips") for c in raw_clips]
             alt["clips"] = clips
-            alt["duration_ms"] = sum(c["end_ms"] - c["start_ms"] for c in clips)
+            alt["duration_ms"] = sum(round((c["end_ms"] - c["start_ms"]) * 100 / c.get("speed_pct", 100)) for c in clips)
             alt["assembled_text"] = _prose(
                 raw_alt.get("assembled_text", ""),
                 8000,
@@ -573,7 +587,7 @@ def validate_analysis(
             clips = [_validate_clip(c, durations, label=f"{alt_id}.clips") for c in raw_clips]
             _validate_ordered_subset(clips, parent_clips or [])
             alt["clips"] = clips
-            alt["duration_ms"] = sum(c["end_ms"] - c["start_ms"] for c in clips)
+            alt["duration_ms"] = sum(round((c["end_ms"] - c["start_ms"]) * 100 / c.get("speed_pct", 100)) for c in clips)
             alt["vad_profile"] = _prose(
                 raw_alt.get("vad_profile", "energy"),
                 60,
@@ -695,6 +709,17 @@ def validate_analysis(
                 field=f"{alt_id}.caption_settings",
             )
             alt["commands"] = _validate_commands(raw_alt.get("commands"), phase="video")
+            if "clips" in raw_alt and raw_alt["clips"] is not None:
+                raw_clips = raw_alt["clips"]
+                if not isinstance(raw_clips, list) or not (1 <= len(raw_clips) <= 48):
+                    raise WorkflowValidationError(
+                        f"L'alternativa video '{alt_id}' deve includere da 1 a 48 clip."
+                    )
+                clips = [_validate_clip(c, durations, label=f"{alt_id}.clips") for c in raw_clips]
+                alt["clips"] = clips
+                alt["duration_ms"] = sum(
+                    round((c["end_ms"] - c["start_ms"]) * 100 / c.get("speed_pct", 100)) for c in clips
+                )
 
         alternatives.append(alt)
 

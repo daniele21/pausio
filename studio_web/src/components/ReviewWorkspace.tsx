@@ -1,9 +1,13 @@
+import { useState } from 'react';
 import { advancedEditorUrl, mediaStreamUrl } from '../api/client';
-import type { JobState, ProjectSummary, WorkflowState } from '../api/types';
+import type { JobState, ProjectSummary, TakeItem, WorkflowState } from '../api/types';
 import { formatMs } from '../utils/format';
+import { QuickCutDrawer } from './QuickCutDrawer';
+import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
 
 interface ReviewWorkspaceProps {
   workflow: WorkflowState;
+  takes: TakeItem[];
   project: ProjectSummary | null;
   job: JobState;
   busy: boolean;
@@ -16,6 +20,7 @@ interface ReviewWorkspaceProps {
 
 export function ReviewWorkspace({
   workflow,
+  takes,
   project,
   job,
   busy,
@@ -25,6 +30,8 @@ export function ReviewWorkspace({
   onExportVideo,
   onGoToPhase,
 }: ReviewWorkspaceProps) {
+  const [quickCutOpen, setQuickCutOpen] = useState(false);
+  const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
   const { content, audio, video, review } = workflow.phases;
   const allSelected = Boolean(
     content.selection && audio.selection && video.selection,
@@ -93,6 +100,13 @@ export function ReviewWorkspace({
           </span>
         </div>
       ) : null}
+
+      <QuickCutBanner
+        workflow={workflow}
+        revision={revision}
+        notice={undoNotice}
+        onDismiss={() => setUndoNotice(null)}
+      />
 
       {isJobRunning ? (
         <div className="wf-banner wf-banner-info wf-banner-compact" role="status">
@@ -172,9 +186,21 @@ export function ReviewWorkspace({
                 )}
               </h2>
             </div>
-            <span className={`pill ${previewReady ? 'pill-keep' : 'pill-muted'}`}>
-              {previewReady ? 'Pronta' : 'Da generare'}
-            </span>
+            <div className="wf-alt-badges">
+              <span className={`pill ${previewReady ? 'pill-keep' : 'pill-muted'}`}>
+                {previewReady ? 'Pronta' : 'Da generare'}
+              </span>
+              {hasClips && !approved ? (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={busy}
+                  onClick={() => setQuickCutOpen(true)}
+                >
+                  ✂ Taglia / Velocità
+                </button>
+              ) : null}
+            </div>
           </div>
 
           {previewReady ? (
@@ -318,6 +344,32 @@ export function ReviewWorkspace({
           </div>
         </div>
       </section>
+      {project && hasClips && !approved ? (
+        <QuickCutDrawer
+          open={quickCutOpen}
+          onClose={() => setQuickCutOpen(false)}
+          step="review"
+          workflow={workflow}
+          takes={takes}
+          clips={project.clips.map((c) => ({
+            asset_id: c.source.sha256,
+            start_ms: c.start_ms,
+            end_ms: c.end_ms,
+            reason: c.source.filename,
+            speed_pct: c.speed_pct,
+            muted: c.muted,
+          }))}
+          projectClips={project.clips}
+          contextTitle={`Montaggio finale (rev ${revision})`}
+          onSaved={({ commandsCount }) => {
+            setUndoNotice({
+              phase: 'review',
+              commandsCount,
+              text: 'Modifica applicata al montaggio finale.',
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

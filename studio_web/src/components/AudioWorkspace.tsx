@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative } from '../api/client';
 import type {
@@ -18,6 +18,8 @@ import {
 import { useQuickAudio } from '../utils/quickAudio';
 import { AlternativePreview } from './AlternativePreview';
 import { DetailTabs } from './DetailTabs';
+import { QuickCutDrawer } from './QuickCutDrawer';
+import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
 
 interface AudioWorkspaceProps {
   workflow: WorkflowState;
@@ -121,7 +123,10 @@ export function AudioWorkspace({
   const [picked, setPicked] = useState<Record<string, string>>(initialPicked);
   const [note, setNote] = useState(phase.selection?.reason ?? '');
   const [inspectedId, setInspectedId] = useState<string>('');
+  const pendingInspectId = useRef<string>('');
   const [activeTab, setActiveTab] = useState<string>('edges');
+  const [quickCutOpen, setQuickCutOpen] = useState(false);
+  const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
   const quickAudio = useQuickAudio(workflow.session);
 
   useEffect(() => {
@@ -136,6 +141,14 @@ export function AudioWorkspace({
   useEffect(() => {
     if (!alternatives.length) {
       setInspectedId('');
+      return;
+    }
+    if (
+      pendingInspectId.current &&
+      alternatives.some((a) => a.alternative_id === pendingInspectId.current)
+    ) {
+      setInspectedId(pendingInspectId.current);
+      pendingInspectId.current = '';
       return;
     }
     if (
@@ -292,6 +305,12 @@ export function AudioWorkspace({
           </span>
         </div>
       ) : null}
+
+      <QuickCutBanner
+        workflow={workflow}
+        notice={undoNotice}
+        onDismiss={() => setUndoNotice(null)}
+      />
 
       {quickAudio.message ? (
         <div className="wf-banner wf-banner-info wf-banner-compact" role="status">
@@ -513,11 +532,23 @@ export function AudioWorkspace({
                       <p className="wf-eyebrow">Alternativa #{detail.rank}</p>
                       <h2 className="wf-card-title">{detail.title}</h2>
                     </div>
-                    <span
-                      className={`pill ${detail.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
-                    >
-                      {detail.protected_words_ok ? 'Tempi ASR OK' : 'Da verificare'}
-                    </span>
+                    <div className="wf-alt-badges">
+                      <span
+                        className={`pill ${detail.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
+                      >
+                        {detail.protected_words_ok ? 'Tempi ASR OK' : 'Da verificare'}
+                      </span>
+                      {detail.clips?.length ? (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={selecting || phase.status === 'stale'}
+                          onClick={() => setQuickCutOpen(true)}
+                        >
+                          ✂ Taglia / Velocità
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="wf-metrics-grid">
@@ -692,6 +723,36 @@ export function AudioWorkspace({
           ) : null}
         </div>
       )}
+
+      {detail && analysis && detail.clips?.length ? (
+        <QuickCutDrawer
+          open={quickCutOpen}
+          onClose={() => setQuickCutOpen(false)}
+          step="audio"
+          workflow={workflow}
+          takes={takes}
+          clips={detail.clips}
+          clipWords={detailQuery.data?.clip_words ?? detailQuery.data?.review?.clip_words}
+          contextTitle={detail.title}
+          alternatives={alternatives}
+          analysisId={analysis.analysis_id}
+          alternativeId={detail.alternative_id}
+          contentAlternativeId={current?.alternative_id}
+          onSaved={({ createdAlternativeId, overwritten, previousAnalysisId, title }) => {
+            if (createdAlternativeId) {
+              pendingInspectId.current = createdAlternativeId;
+              setInspectedId(createdAlternativeId);
+            }
+            setUndoNotice({
+              phase: 'audio',
+              previousAnalysisId,
+              text: overwritten
+                ? `Proposta Audio «${title ?? detail.title}» aggiornata.`
+                : `Nuova proposta Audio «${title ?? ''}» salvata.`,
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

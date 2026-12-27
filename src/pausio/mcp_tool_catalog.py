@@ -126,7 +126,7 @@ MONTAGE_TOOLS = [
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME, asset_id=_ASSET, start_ms=_TIME, duration_ms={"type":"integer","minimum":500,"maximum":6000})),
     _tool("pausio_import_montage_asset", "Import up to 512 KiB of generated or licensed image/audio/short video bytes into the authorized local session catalog. Included in the single explicit full AI Director start in Studio; restricted/proposal-only grants still require asset consent. Check asset_upload=true in list_sessions/get_montage. No paths, URLs or timeline placement. Use typed direct placement under AI Director or stage placement in proposal mode.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
-                  role={"type":"string","enum":["music","riser","sfx","image","video"]},
+                  role={"type":"string","enum":["music","riser","sfx","voiceover","image","video"]},
                   filename={"type":"string","maxLength":160,"minLength":1},
                   origin={"type":"string","enum":["created_for_user","user_supplied","licensed_by_user"]},
                   data_base64={"type":"string","maxLength":699052,"minLength":4}), read_only=False),
@@ -598,7 +598,7 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
                        "permission": "Studio proposal grant (15 min) or explicit AI Director grant (default 60 min; optional until revoke/final approval/Studio shutdown; selected modalities and unchanged quotas)",
                        "writes": "Stage for human review or apply reversible atomic batches under AI Director. Final approval/export stays human-only. Optional asset import is consented at grant.",
                        "director": "One complete process-lifetime scoped grant includes asset import, source/preview observation and direct draft editing/rendering; hourly/minute resource limits; no final approval or export",
-                       "composition": "Image PIP, silent video B-roll, source graphics, music/riser/SFX buses, per-placement gains/mutes/source offsets/fades",
+                       "composition": "Image PIP, silent video B-roll, source graphics, music/riser/SFX/voiceover buses, voice polish profiles (clean/broadcast), per-placement gains/mutes/source offsets/fades",
                        "face_reframe": "Optional local stable-face crop proposal; skips ambiguity, no dynamic tracking",
                        "not_supported": ["dynamic face tracking", "semantic auto-editing", "remote asset retrieval", "MCP source video import"],
                        "command_discovery": discovery_summary()},
@@ -620,9 +620,11 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
                          "takeaway, concept_comparison, process, evidence, stat, comparison) listed by pausio_get_scene_templates and "
                          "expanded by pausio_validate_montage_edits {recipe} into existing graphic/scene/image "
                          "commands with a geometry report. No new command or renderer.",
-        "audio": "Existing music/FX can be listed, duplicated at another output "
-                 "time, mixed or muted. Small licensed/owned/generated audio "
-                 "may be imported through bounded base64; large files use Studio UI.",
+        "audio": "Existing music/FX/voiceover can be listed, duplicated at another output "
+                 "time, mixed or muted (voiceover is independent of fx_muted). "
+                 "Voice polish profiles (off/clean/broadcast) and denoise (off/light/medium) "
+                 "run via audio.master.configure. Small licensed/owned/generated audio "
+                 "may be imported through bounded base64; large files (up to 64 MiB) use Studio UI.",
         "preview": "Whole preview or short OUTPUT-timeline range",
         "visual_observation": "Bounded JPEG frames (source or exact rendered "
                               "preview/range) through pausio_get_visual_context, "

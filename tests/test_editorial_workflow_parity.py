@@ -610,6 +610,566 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertEqual(items[0]["joins_count"], 0)
         self.assertNotEqual(self._http("POST", "/api/library/workflow-analysis", request)[0], 200)
 
+    def test_create_manual_cut_saves_new_proposal(self):
+        scope = self._grant_full_director()
+        base = dict(session="shoot", variant="draft-a", revision=0)
+        status, _, _ = self._http("POST", "/api/library/workflow-brief",
+                                   dict(base, workflow_version=0, brief=dict(audience="Team", thesis="Test")))
+        self.assertEqual(status, 200)
+        def clip(a, b):
+            return dict(asset_id=self.asset1, start_ms=a, end_ms=b, reason="Test")
+        # 1. With < 4 alternatives, create_cut appends a new proposal and keeps original intact.
+        alts = [dict(alternative_id="alt1", rank=1, title="Originale", rationale="Test",
+                     tradeoffs="Test", clips=[clip(0, 3800)])]
+        state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=1, phase="content",
+            summary="Base", alternatives=alts, take_coverage=[
+                dict(asset_id=self.asset1, status="included", reason="Test"),
+                dict(asset_id=self.asset2, status="excluded", reason="Test")]), self.client)
+        ana = state["phases"]["content"]["analysis"]
+        bad_requests = [
+            dict(start_ms=1000, end_ms=1050),   # < 100 ms
+            dict(start_ms=50, end_ms=500),      # leaves 50 ms fragment
+            dict(start_ms=0, end_ms=3800),      # cuts entire proposal
+            dict(start_ms=1000, end_ms=5000),   # outside clip
+        ]
+        for bad in bad_requests:
+            req = dict(base, workflow_version=state["workflow_version"], phase="content",
+                       summary="Bad cut", alternatives=[],
+                       create_cut=dict(analysis_id=ana["analysis_id"], alternative_id="alt1",
+                                       asset_id=self.asset1, **bad))
+            self.assertNotEqual(self._http("POST", "/api/library/workflow-analysis", req)[0], 200)
+
+        req = dict(base, workflow_version=state["workflow_version"], phase="content",
+                   summary="Manual cut", alternatives=[],
+                   create_cut=dict(analysis_id=ana["analysis_id"], alternative_id="alt1",
+                                   asset_id=self.asset1, start_ms=1000, end_ms=1800,
+                                   kind="editorial", reason="Rimuovi inciso", title="Compatta"))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", req)
+        self.assertEqual(status, 200, raw)
+        updated = json.loads(raw)
+        ana2 = updated["phases"]["content"]["analysis"]
+        items = ana2["alternatives"]
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["duration_ms"], 3800)
+        new_alt = items[1]
+        self.assertEqual(new_alt["title"], "Compatta")
+        self.assertEqual(new_alt["duration_ms"], 3000)
+        self.assertEqual(new_alt["editorial_removed_ms"], 800)
+        self.assertEqual(new_alt["joins_count"], 1)
+        self.assertEqual(len(new_alt["cut_items"]), 1)
+
+        # Restoring the manual cut brings the duration back to 3800 ms.
+        restore_req = dict(base, workflow_version=updated["workflow_version"], phase="content",
+                           summary="Restore manual cut", alternatives=[],
+                           restore_cut=dict(analysis_id=ana2["analysis_id"],
+                                            alternative_id=new_alt["alternative_id"],
+                                            cut_id=new_alt["cut_items"][0]["cut_id"]))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", restore_req)
+        self.assertEqual(status, 200, raw)
+        restored = json.loads(raw)["phases"]["content"]["analysis"]["alternatives"][1]
+        self.assertEqual(restored["duration_ms"], 3800)
+
+        # 2. With 4 alternatives: default keeps [base, new]; replace_alternative_id replaces target.
+        four = [dict(alternative_id=f"a{i}", rank=i, title=f"V{i}", rationale="Test",
+                     tradeoffs="Test", clips=[clip(0, 3800)]) for i in range(1, 5)]
+        ver = json.loads(raw)["workflow_version"]
+        state4 = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=ver, phase="content",
+            summary="Four", alternatives=four, take_coverage=[
+                dict(asset_id=self.asset1, status="included", reason="Test"),
+                dict(asset_id=self.asset2, status="excluded", reason="Test")]), self.client)
+        ana4 = state4["phases"]["content"]["analysis"]
+        # Reject replacing the base itself
+        self_rep = dict(base, workflow_version=state4["workflow_version"], phase="content",
+                        summary="Self replace", alternatives=[],
+                        create_cut=dict(analysis_id=ana4["analysis_id"], alternative_id="a1",
+                                        asset_id=self.asset1, start_ms=500, end_ms=1000,
+                                        replace_alternative_id="a1"))
+        self.assertNotEqual(self._http("POST", "/api/library/workflow-analysis", self_rep)[0], 200)
+        # Replace a4 keeps 4 proposals
+        rep_req = dict(base, workflow_version=state4["workflow_version"], phase="content",
+                       summary="Replace a4", alternatives=[],
+                       create_cut=dict(analysis_id=ana4["analysis_id"], alternative_id="a1",
+                                       asset_id=self.asset1, start_ms=500, end_ms=1000,
+                                       title="Nuova da V1", replace_alternative_id="a4"))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", rep_req)
+        self.assertEqual(status, 200, raw)
+        rep_state = json.loads(raw)
+        rep_alts = rep_state["phases"]["content"]["analysis"]["alternatives"]
+        self.assertEqual(len(rep_alts), 4)
+        self.assertEqual(rep_alts[3]["title"], "Nuova da V1")
+        self.assertEqual(rep_alts[3]["duration_ms"], 3300)
+        # Without replace_alternative_id, forks cleanly to [base, new]
+        fork_req = dict(base, workflow_version=rep_state["workflow_version"], phase="content",
+                        summary="Fork", alternatives=[],
+                        create_cut=dict(analysis_id=rep_state["phases"]["content"]["analysis"]["analysis_id"],
+                                        alternative_id="a2", asset_id=self.asset1,
+                                        start_ms=1000, end_ms=1500, title="Fork V2"))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", fork_req)
+        self.assertEqual(status, 200, raw)
+        fork_alts = json.loads(raw)["phases"]["content"]["analysis"]["alternatives"]
+        self.assertEqual([a["title"] for a in fork_alts], ["V2", "Fork V2"])
+        self.assertEqual([a["duration_ms"] for a in fork_alts], [3800, 3300])
+
+    def test_create_speed_proposal_and_brand_catalog(self):
+        scope = self._grant_full_director()
+        base = dict(session="shoot", variant="draft-a", revision=0)
+        status, _, raw = self._http("POST", "/api/library/workflow-state", dict(session="shoot", variant="draft-a"))
+        self.assertEqual(status, 200, raw)
+        catalog = json.loads(raw)["brand_catalog"]
+        self.assertEqual(len(catalog), 6)
+        self.assertIn("ibrida_avorio", {p["profile_id"] for p in catalog})
+
+        self._http("POST", "/api/library/workflow-brief",
+                   dict(base, workflow_version=0, brief=dict(audience="Team", thesis="Test")))
+        clip = dict(asset_id=self.asset1, start_ms=0, end_ms=3000, reason="Test")
+        state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=1, phase="content",
+            summary="Base", alternatives=[dict(alternative_id="alt1", rank=1, title="Normale",
+                                               rationale="Test", tradeoffs="Test", clips=[clip])],
+            take_coverage=[
+                dict(asset_id=self.asset1, status="included", reason="Test"),
+                dict(asset_id=self.asset2, status="excluded", reason="Test")]), self.client)
+        ana = state["phases"]["content"]["analysis"]
+        # Speed up the middle 1000..2000 ms to 200% (1000 ms -> 500 ms) and mute it.
+        req = dict(base, workflow_version=state["workflow_version"], phase="content",
+                   summary="Speed 2x", alternatives=[],
+                   create_speed=dict(analysis_id=ana["analysis_id"], alternative_id="alt1",
+                                     asset_id=self.asset1, start_ms=1000, end_ms=2000,
+                                     speed_pct=200, muted=True, title="Rapida"))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", req)
+        self.assertEqual(status, 200, raw)
+        items = json.loads(raw)["phases"]["content"]["analysis"]["alternatives"]
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["duration_ms"], 3000)
+        fast = items[1]
+        self.assertEqual(fast["title"], "Rapida")
+        self.assertEqual(fast["duration_ms"], 2500)
+        self.assertEqual(len(fast["clips"]), 3)
+        self.assertEqual(fast["clips"][1]["speed_pct"], 200)
+        self.assertTrue(fast["clips"][1]["muted"])
+
+    def test_custom_brand_kit_crud_and_portable_apply(self):
+        status, _, raw = self._http("POST", "/api/library/brand-profiles", {})
+        self.assertEqual(status, 200, raw)
+        meta = json.loads(raw)
+        self.assertEqual(len(meta["profiles"]), 6)
+        self.assertIn("Inter", meta["fonts"])
+
+        base = meta["profiles"][0]
+        tokens = json.loads(json.dumps(base["tokens"]))
+        # Reject overwriting a built-in profile directly
+        status, _, _ = self._http("POST", "/api/library/brand-profile-save", {
+            "profile_id": "clean_tech", "label": "Hijack", "intent": "", "tokens": tokens
+        })
+        self.assertNotEqual(status, 200)
+
+        # Reject invalid WCAG contrast (white text on white box)
+        bad_tokens = json.loads(json.dumps(tokens))
+        bad_tokens["caption"]["treatment"] = "box"
+        bad_tokens["palette"]["text"] = "#FFFFFF"
+        bad_tokens["palette"]["background"] = "#FFFFFF"
+        status, _, _ = self._http("POST", "/api/library/brand-profile-save", {
+            "label": "Illeggibile", "intent": "", "base_profile_id": "clean_tech", "tokens": bad_tokens
+        })
+        self.assertNotEqual(status, 200)
+
+        # Save a valid custom profile derived from clean_tech
+        clean = next(p for p in meta["profiles"] if p["profile_id"] == "clean_tech")
+        custom_tokens = json.loads(json.dumps(clean["tokens"]))
+        custom_tokens["palette"]["accent"] = "#FFCD65"
+        custom_tokens["caption"]["font_size"] = 68
+        status, _, raw = self._http("POST", "/api/library/brand-profile-save", {
+            "label": "Il Mio Brand", "intent": "Test custom",
+            "base_profile_id": "clean_tech", "tokens": custom_tokens
+        })
+        self.assertEqual(status, 200, raw)
+        saved = json.loads(raw)["profile"]
+        self.assertTrue(saved["custom"])
+        self.assertEqual(len(json.loads(raw)["profiles"]), 7)
+
+        # Appears in workflow-state brand_catalog
+        status, _, raw = self._http("POST", "/api/library/workflow-state",
+                                    dict(session="shoot", variant="draft-a"))
+        self.assertEqual(status, 200, raw)
+        self.assertIn(saved["profile_id"], {p["profile_id"] for p in json.loads(raw)["brand_catalog"]})
+
+        # Deleting a built-in fails; deleting custom succeeds
+        status, _, _ = self._http("POST", "/api/library/brand-profile-delete", {"profile_id": "clean_tech"})
+        self.assertNotEqual(status, 200)
+        status, _, raw = self._http("POST", "/api/library/brand-profile-delete", {"profile_id": saved["profile_id"]})
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(len(json.loads(raw)["profiles"]), 6)
+
+    def test_waveform_endpoint_and_multiphase_quick_cut(self):
+        # 1. Waveform endpoint enforces X-Pausio-Client: studio and returns real FFmpeg peaks.
+        status, _, _ = self._http(
+            "GET", f"/api/library/waveform?session=shoot&asset={self.asset1}", headers={}
+        )
+        self.assertEqual(status, 403)
+        status, _, raw = self._http(
+            "GET",
+            f"/api/library/waveform?session=shoot&asset={self.asset1}",
+            headers={"X-Pausio-Client": "studio"},
+        )
+        self.assertEqual(status, 200, raw)
+        wf_data = json.loads(raw)
+        self.assertEqual(wf_data["asset_id"], self.asset1)
+        self.assertTrue(wf_data["has_audio"])
+        self.assertGreater(len(wf_data["peaks"]), 10)
+        self.assertTrue(all(isinstance(p, int) and 0 <= p <= 1000 for p in wf_data["peaks"]))
+
+        # 2. create_cut and create_speed work on phase="audio" without violating _AUDIO_ALT_KEYS.
+        scope = self._grant_full_director()
+        base = dict(session="shoot", variant="draft-a", revision=0)
+        self._http("POST", "/api/library/workflow-brief",
+                   dict(base, workflow_version=0, brief=dict(audience="Team", thesis="Test")))
+        clip = dict(asset_id=self.asset1, start_ms=0, end_ms=3000, reason="Test")
+        c_state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=1, phase="content",
+            summary="Base", alternatives=[dict(alternative_id="c1", rank=1, title="C1",
+                                               rationale="Test", tradeoffs="Test", clips=[clip])],
+            take_coverage=[
+                dict(asset_id=self.asset1, status="included", reason="Test"),
+                dict(asset_id=self.asset2, status="excluded", reason="Test")]), self.client)
+        c_ana = c_state["phases"]["content"]["analysis"]
+        sel = call_tool("pausio_select_editorial_alternative", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=c_state["workflow_version"],
+            phase="content", analysis_id=c_ana["analysis_id"], alternative_id="c1", reason="Ok"), self.client)
+        a_state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=sel["workflow_version"],
+            phase="audio", summary="Audio base",
+            alternatives=[dict(alternative_id="a1", rank=1, title="A1", rationale="Test",
+                               tradeoffs="Test", clips=[clip], vad_profile="natural",
+                               pause_removed_ms=0, joins_count=0, protected_words_ok=True,
+                               uncertain_edges=[])]), self.client)
+        a_ana = a_state["phases"]["audio"]["analysis"]
+        # Cut 1000..1600 ms in Audio phase
+        req = dict(base, workflow_version=a_state["workflow_version"], phase="audio",
+                   summary="Audio manual cut", alternatives=[],
+                   create_cut=dict(analysis_id=a_ana["analysis_id"], alternative_id="a1",
+                                   asset_id=self.asset1, start_ms=1000, end_ms=1600, title="A1 tagliata"))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", req)
+        self.assertEqual(status, 200, raw)
+        a_state2 = json.loads(raw)
+        a_alts = a_state2["phases"]["audio"]["analysis"]["alternatives"]
+        self.assertEqual(len(a_alts), 2)
+        self.assertEqual(a_alts[1]["duration_ms"], 2400)
+        self.assertEqual(a_alts[1]["joins_count"], 1)
+        self.assertNotIn("cut_items", a_alts[1])
+
+        # Speed 500..1000 ms to 200% on the new audio alternative
+        a_ana2 = a_state2["phases"]["audio"]["analysis"]
+        req_spd = dict(base, workflow_version=a_state2["workflow_version"], phase="audio",
+                       summary="Audio speed", alternatives=[],
+                       create_speed=dict(analysis_id=a_ana2["analysis_id"],
+                                         alternative_id=a_alts[1]["alternative_id"],
+                                         asset_id=self.asset1, start_ms=500, end_ms=1000,
+                                         speed_pct=200, muted=True, title="A1 veloce"))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", req_spd)
+        self.assertEqual(status, 200, raw)
+        a_state3 = json.loads(raw)
+        a_alts3 = a_state3["phases"]["audio"]["analysis"]["alternatives"]
+        self.assertEqual(len(a_alts3), 3)
+        self.assertEqual(a_alts3[2]["duration_ms"], 2150)
+
+        # workflow-alternative includes clip_words list on audio phase
+        status, _, raw = self._http("POST", "/api/library/workflow-alternative", dict(
+            session="shoot", variant="draft-a",
+            analysis_id=a_state3["phases"]["audio"]["analysis"]["analysis_id"],
+            alternative_id=a_alts3[2]["alternative_id"],
+        ))
+        self.assertEqual(status, 200, raw)
+        self.assertIsInstance(json.loads(raw)["clip_words"], list)
+
+        # 3. overwrite=True updates in place and workflow-restore rolls back (1-click Undo).
+        prev_ana = a_state3["phases"]["audio"]["analysis"]
+        prev_alt = a_alts3[0]
+        # Reject invalid overwrite type and mutual exclusivity with replace_alternative_id
+        for bad_extra in ({"overwrite": "yes"}, {"overwrite": True, "replace_alternative_id": a_alts3[1]["alternative_id"]}):
+            bad_req = dict(base, workflow_version=a_state3["workflow_version"], phase="audio",
+                           summary="Bad", alternatives=[],
+                           create_cut=dict(analysis_id=prev_ana["analysis_id"],
+                                           alternative_id=prev_alt["alternative_id"],
+                                           asset_id=self.asset1, start_ms=200, end_ms=700, **bad_extra))
+            self.assertNotEqual(self._http("POST", "/api/library/workflow-analysis", bad_req)[0], 200)
+
+        ow_req = dict(base, workflow_version=a_state3["workflow_version"], phase="audio",
+                      summary="Overwrite A1", alternatives=[],
+                      create_cut=dict(analysis_id=prev_ana["analysis_id"],
+                                      alternative_id=prev_alt["alternative_id"],
+                                      asset_id=self.asset1, start_ms=200, end_ms=700,
+                                      overwrite=True))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", ow_req)
+        self.assertEqual(status, 200, raw)
+        a_state4 = json.loads(raw)
+        a_alts4 = a_state4["phases"]["audio"]["analysis"]["alternatives"]
+        self.assertEqual(len(a_alts4), 3)
+        self.assertEqual(a_alts4[0]["alternative_id"], prev_alt["alternative_id"])
+        self.assertEqual(a_alts4[0]["duration_ms"], prev_alt["duration_ms"] - 500)
+
+        # Restore previous analysis (1-click Undo)
+        status, _, raw = self._http("POST", "/api/library/workflow-restore", dict(
+            base, workflow_version=a_state4["workflow_version"],
+            analysis_id=prev_ana["analysis_id"],
+        ))
+        self.assertEqual(status, 200, raw)
+        restored = json.loads(raw)["workflow"]["phases"]["audio"]["analysis"]["alternatives"]
+        self.assertEqual(restored[0]["duration_ms"], prev_alt["duration_ms"])
+
+        # 4. Cutting against an earlier/locked audio analysis ID (as Fase 3 · Video does) succeeds.
+        ver = json.loads(raw)["workflow"]["workflow_version"]
+        earlier_req = dict(base, workflow_version=ver, phase="audio",
+                           summary="Cut from earlier locked audio", alternatives=[],
+                           create_cut=dict(analysis_id=a_ana["analysis_id"],
+                                           alternative_id="a1",
+                                           asset_id=self.asset1, start_ms=300, end_ms=800,
+                                           overwrite=True))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", earlier_req)
+        self.assertEqual(status, 200, raw)
+        earlier_alts = json.loads(raw)["phases"]["audio"]["analysis"]["alternatives"]
+        self.assertEqual(earlier_alts[0]["duration_ms"], 2500)
+
+        # 5. Direct cut inside Fase 3 · Video keeps Audio untouched and preserves Video style/beats/commands.
+        v_sel = call_tool("pausio_select_editorial_alternative", dict(
+            scope=scope, variant="draft-a", revision=0,
+            workflow_version=json.loads(raw)["workflow_version"],
+            phase="audio", analysis_id=json.loads(raw)["phases"]["audio"]["analysis"]["analysis_id"],
+            alternative_id=earlier_alts[0]["alternative_id"], reason="Ok"), self.client)
+        v_state = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=v_sel["workflow_version"],
+            phase="video", summary="Video base",
+            alternatives=[dict(
+                alternative_id="v1", rank=1, title="V1 Styled", rationale="Test", tradeoffs="Test",
+                direction_label="Clean", style_profile="clean_tech",
+                visual_beats=[dict(output_start_ms=0, duration_ms=1000, kind="title", label="Hook", reason="Intro")],
+                caption_settings=None,
+                commands=[dict(type="style.profile.apply",
+                               payload=dict(profile_id="clean_tech", version=1, overrides={}))],
+            )]), self.client)
+        v_ana = v_state["phases"]["video"]["analysis"]
+        v_cut_req = dict(base, workflow_version=v_state["workflow_version"], phase="video",
+                         summary="Video direct cut", alternatives=[],
+                         create_cut=dict(analysis_id=v_ana["analysis_id"], alternative_id="v1",
+                                         asset_id=self.asset1, start_ms=1000, end_ms=1500,
+                                         title="V1 Tagliata", overwrite=False))
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", v_cut_req)
+        self.assertEqual(status, 200, raw)
+        v_state2 = json.loads(raw)
+        # Audio phase was NOT touched
+        self.assertEqual(v_state2["phases"]["audio"]["analysis"]["alternatives"][0]["duration_ms"], 2500)
+        # Video phase got a new proposal with shorter clips AND preserved style/beats/commands
+        v_alts = v_state2["phases"]["video"]["analysis"]["alternatives"]
+        self.assertEqual(len(v_alts), 2)
+        v_new = v_alts[1]
+        self.assertEqual(v_new["title"], "V1 Tagliata")
+        self.assertEqual(v_new["duration_ms"], 2000)
+        self.assertEqual(v_new["style_profile"], "clean_tech")
+        self.assertEqual(len(v_new["visual_beats"]), 1)
+        self.assertEqual(v_new["commands"][0]["type"], "style.profile.apply")
+        # Rollback restores previous Video analysis cleanly
+        status, _, raw = self._http("POST", "/api/library/workflow-restore", dict(
+            base, workflow_version=v_state2["workflow_version"],
+            analysis_id=v_ana["analysis_id"],
+        ))
+        self.assertEqual(status, 200, raw)
+        self.assertEqual(len(json.loads(raw)["workflow"]["phases"]["video"]["analysis"]["alternatives"]), 1)
+
+        # 6. Video direct cut ripples inherited audio, scene template, visual beats,
+        # renders real FFmpeg MP4, and applies cleanly to ProjectTape.
+        from pausio import composition_assets, editorial_workflow_service as wf_svc
+        from pausio.media import probe, render
+
+        def _make_wav(path: Path, duration_s: float, freq: int) -> None:
+            subprocess.run(
+                [
+                    "ffmpeg", "-v", "error", "-f", "lavfi",
+                    "-i", f"sine=frequency={freq}:duration={duration_s}:sample_rate=48000",
+                    "-c:a", "pcm_s16le", str(path),
+                ],
+                check=True,
+                timeout=30,
+            )
+
+        music_wav = self.root / "bed.wav"
+        sfx_wav = self.root / "ding.wav"
+        vo_wav = self.root / "vo.wav"
+        _make_wav(music_wav, 4.0, 220)
+        _make_wav(sfx_wav, 0.4, 880)
+        _make_wav(vo_wav, 4.0, 440)
+        with self.service.library() as lib:
+            with music_wav.open("rb") as mf:
+                music_asset = composition_assets.ingest(
+                    lib, "shoot", "bed.wav", mf, music_wav.stat().st_size, "music"
+                )
+            with sfx_wav.open("rb") as sf:
+                sfx_asset = composition_assets.ingest(
+                    lib, "shoot", "ding.wav", sf, sfx_wav.stat().st_size, "sfx"
+                )
+            with vo_wav.open("rb") as vf:
+                vo_asset = composition_assets.ingest(
+                    lib, "shoot", "vo.wav", vf, vo_wav.stat().st_size, "voiceover"
+                )
+
+        # Fresh Audio selection (4000 ms) with full music bed + SFX at 2000..2400 ms
+        c_state = json.loads(
+            self._http(
+                "POST", "/api/library/workflow-analysis",
+                dict(
+                    base, workflow_version=json.loads(raw)["workflow"]["workflow_version"],
+                    phase="content", summary="4s single take",
+                    take_coverage=[
+                        {"asset_id": self.asset1, "status": "included", "reason": "ok"},
+                        {"asset_id": self.asset2, "status": "excluded", "reason": "unused"},
+                    ],
+                    alternatives=[{
+                        "alternative_id": "c4", "rank": 1, "title": "C4",
+                        "rationale": "r", "tradeoffs": "t",
+                        "clips": [{"asset_id": self.asset1, "start_ms": 0, "end_ms": 4000, "reason": "full"}],
+                    }],
+                ),
+            )[2]
+        )
+        c_sel = call_tool("pausio_select_editorial_alternative", dict(
+            scope=scope, variant="draft-a", revision=0,
+            workflow_version=c_state["workflow_version"],
+            phase="content", analysis_id=c_state["phases"]["content"]["analysis"]["analysis_id"],
+            alternative_id="c4", reason="Ok"), self.client)
+        a_ripple = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=c_sel["workflow_version"],
+            phase="audio", summary="Music + SFX",
+            alternatives=[{
+                "alternative_id": "a4", "rank": 1, "title": "A4",
+                "rationale": "r", "tradeoffs": "t",
+                "clips": [{"asset_id": self.asset1, "start_ms": 0, "end_ms": 4000, "reason": "full"}],
+                "vad_profile": "natural",
+                "pause_removed_ms": 0,
+                "joins_count": 0,
+                "protected_words_ok": True,
+                "uncertain_edges": [],
+                "commands": [
+                    {"type": "audio.add", "payload": {"clip": {
+                        "id": "a" * 32, "asset_sha256": music_asset["sha256"],
+                        "filename": music_asset["filename"], "start_ms": 0, "duration_ms": 4000,
+                        "gain_db": -12, "bus": "music", "fade_in_ms": 200, "fade_out_ms": 600,
+                    }}},
+                    {"type": "audio.add", "payload": {"clip": {
+                        "id": "b" * 32, "asset_sha256": sfx_asset["sha256"],
+                        "filename": sfx_asset["filename"], "start_ms": 2000, "duration_ms": 400,
+                        "gain_db": -6, "bus": "fx",
+                    }}},
+                    {"type": "audio.add", "payload": {"clip": {
+                        "id": "d" * 32, "asset_sha256": vo_asset["sha256"],
+                        "filename": vo_asset["filename"], "start_ms": 0, "duration_ms": 4000,
+                        "gain_db": 0, "bus": "voiceover",
+                    }}},
+                ],
+            }]), self.client)
+        a_sel = call_tool("pausio_select_editorial_alternative", dict(
+            scope=scope, variant="draft-a", revision=0,
+            workflow_version=a_ripple["workflow_version"],
+            phase="audio", analysis_id=a_ripple["phases"]["audio"]["analysis"]["analysis_id"],
+            alternative_id="a4", reason="Ok"), self.client)
+        v_ripple = call_tool("pausio_save_editorial_analysis", dict(
+            scope=scope, variant="draft-a", revision=0, workflow_version=a_sel["workflow_version"],
+            phase="video", summary="Video with scene and beat",
+            alternatives=[{
+                "alternative_id": "v4", "rank": 1, "title": "V4 Avorio",
+                "rationale": "r", "tradeoffs": "t",
+                "direction_label": "Avorio", "style_profile": "ibrida_avorio",
+                "visual_beats": [
+                    {"output_start_ms": 2100, "duration_ms": 1000, "kind": "title", "label": "Key", "reason": "After cut"},
+                ],
+                "caption_settings": None,
+                "commands": [
+                    {"type": "style.profile.apply", "payload": {"profile_id": "ibrida_avorio", "version": 1, "overrides": {}}},
+                    {"type": "scene.template.add", "payload": {"scene": {
+                        "id": "c" * 32, "template": "floating_insight",
+                        "start_ms": 2100, "duration_ms": 1000, "accent": "mint",
+                        "content": {"title": "Punto chiave", "detail": "Spiegazione sintetica"},
+                    }}},
+                ],
+            }]), self.client)
+        v4_ana = v_ripple["phases"]["video"]["analysis"]
+
+        # Cut 500..1100 ms directly in Video phase (-600 ms)
+        status, _, raw = self._http("POST", "/api/library/workflow-analysis", dict(
+            base, workflow_version=v_ripple["workflow_version"], phase="video",
+            summary="Cut 600ms inside Video", alternatives=[],
+            create_cut=dict(analysis_id=v4_ana["analysis_id"], alternative_id="v4",
+                            asset_id=self.asset1, start_ms=500, end_ms=1100,
+                            title="V4 Tagliata", overwrite=False),
+        ))
+        self.assertEqual(status, 200, raw)
+        v_after = json.loads(raw)
+        # Audio proposal stays untouched
+        orig_audio = v_after["phases"]["audio"]["analysis"]["alternatives"][0]
+        self.assertEqual(orig_audio["duration_ms"], 4000)
+        self.assertEqual(orig_audio["commands"][1]["payload"]["clip"]["start_ms"], 2000)
+
+        # Video proposal rippled by -600 ms
+        v_cut = v_after["phases"]["video"]["analysis"]["alternatives"][1]
+        self.assertEqual(v_cut["duration_ms"], 3400)
+        self.assertEqual(v_cut["visual_beats"][0]["output_start_ms"], 1500)
+        scene_cmd = next(c for c in v_cut["commands"] if c["type"] == "scene.template.add")
+        self.assertEqual(scene_cmd["payload"]["scene"]["start_ms"], 1500)
+        self.assertEqual(scene_cmd["payload"]["scene"]["duration_ms"], 1000)
+
+        # Candidate tape has rippled music + SFX + scene and renders with real FFmpeg
+        v_cut_ana_id = v_after["phases"]["video"]["analysis"]["analysis_id"]
+        with self.service.lock, self.service.library() as lib:
+            tape = self.service._tape(lib, "shoot", "draft-a")
+            takes = lib.list_media("shoot")
+            st_dict = wf_svc._compute_state(self.service, lib, "shoot", "draft-a", tape, takes)
+            candidate, _ = wf_svc.build_candidate_tape(
+                self.service, lib, "shoot", "draft-a", tape, st_dict,
+                "video", v_cut_ana_id, v_cut["alternative_id"],
+            )
+            by_id = {c["id"]: c for c in candidate.view.audio_clips}
+            self.assertEqual((by_id["a" * 32]["start_ms"], by_id["a" * 32]["duration_ms"]), (0, 3400))
+            self.assertEqual((by_id["b" * 32]["start_ms"], by_id["b" * 32]["duration_ms"]), (1400, 400))
+            vo_clips = sorted(
+                (c for c in candidate.view.audio_clips if c.get("bus") == "voiceover"),
+                key=lambda c: c["start_ms"],
+            )
+            self.assertEqual(len(vo_clips), 2)
+            self.assertEqual((vo_clips[0]["start_ms"], vo_clips[0]["duration_ms"], vo_clips[0].get("source_start_ms", 0)), (0, 500, 0))
+            self.assertEqual((vo_clips[1]["start_ms"], vo_clips[1]["duration_ms"], vo_clips[1]["source_start_ms"]), (500, 2900, 1100))
+            self.assertNotEqual(vo_clips[0]["id"], vo_clips[1]["id"])
+            self.assertEqual(candidate.view.scene_templates[0]["start_ms"], 1500)
+            paths = self.service._check_sources(lib, "shoot", candidate, verify=True)
+            segments, inputs, options = self.service._render_inputs(candidate, paths)
+        mp4_out = self.root / "ripple-preview.mp4"
+        render(inputs[0][0], mp4_out, segments, size=(360, 640), **options)
+        info = probe(mp4_out)
+        self.assertTrue(info.has_audio)
+        self.assertLessEqual(abs(info.duration_ms - 3400), 200)
+
+        # Select & apply onto ProjectTape
+        v_sel = call_tool("pausio_select_editorial_alternative", dict(
+            scope=scope, variant="draft-a", revision=0,
+            workflow_version=v_after["workflow_version"],
+            phase="video", analysis_id=v_cut_ana_id,
+            alternative_id=v_cut["alternative_id"], reason="Ok"), self.client)
+        applied = call_tool("pausio_apply_editorial_selection", dict(
+            scope=scope, variant="draft-a", revision=0,
+            workflow_version=v_sel["workflow_version"], phase="video"), self.client)
+        self.assertGreater(applied["applied_commands"], 0)
+        with self.service.lock, self.service.library() as lib:
+            final_tape = self.service._tape(lib, "shoot", "draft-a")
+            by_id = {c["id"]: c for c in final_tape.view.audio_clips}
+            self.assertEqual((by_id["a" * 32]["start_ms"], by_id["a" * 32]["duration_ms"]), (0, 3400))
+            self.assertEqual((by_id["b" * 32]["start_ms"], by_id["b" * 32]["duration_ms"]), (1400, 400))
+            vo_clips = sorted(
+                (c for c in final_tape.view.audio_clips if c.get("bus") == "voiceover"),
+                key=lambda c: c["start_ms"],
+            )
+            self.assertEqual(len(vo_clips), 2)
+            self.assertEqual((vo_clips[0]["start_ms"], vo_clips[0]["duration_ms"], vo_clips[0].get("source_start_ms", 0)), (0, 500, 0))
+            self.assertEqual((vo_clips[1]["start_ms"], vo_clips[1]["duration_ms"], vo_clips[1]["source_start_ms"]), (500, 2900, 1100))
+            self.assertEqual(final_tape.view.scene_templates[0]["start_ms"], 1500)
+
     def test_security_and_lock_rejections(self) -> None:
         # Partial take grant must be rejected for workflow v2
         partial_scope = self._grant_full_director(assets=[self.asset1])

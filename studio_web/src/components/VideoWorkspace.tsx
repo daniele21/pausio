@@ -1,11 +1,13 @@
 import { BrandControl } from './BrandControl';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative, workflowPreviewFrameUrl } from '../api/client';
-import type { VideoAlternative, WorkflowState } from '../api/types';
+import type { TakeItem, VideoAlternative, WorkflowState } from '../api/types';
 import { formatMs, sumClipDurationMs } from '../utils/format';
 import { AlternativePreview } from './AlternativePreview';
 import { DetailTabs } from './DetailTabs';
+import { QuickCutDrawer } from './QuickCutDrawer';
+import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
 
 const GRAPHIC_CMD_PREFIXES = [
   'graphic.overlay.',
@@ -18,6 +20,7 @@ const GRAPHIC_CMD_PREFIXES = [
 
 interface VideoWorkspaceProps {
   workflow: WorkflowState;
+  takes: TakeItem[];
   selecting: boolean;
   onSelectAlternative: (
     analysisId: string,
@@ -29,6 +32,7 @@ interface VideoWorkspaceProps {
 
 export function VideoWorkspace({
   workflow,
+  takes,
   selecting,
   onSelectAlternative,
   onGoToAudio,
@@ -77,8 +81,11 @@ export function VideoWorkspace({
   );
 
   const [inspectedId, setInspectedId] = useState<string>('');
+  const pendingInspectId = useRef<string>('');
   const [reason, setReason] = useState<string>('');
   const [activeTab, setActiveTab] = useState<string>('beats');
+  const [quickCutOpen, setQuickCutOpen] = useState(false);
+  const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
   const [beatFilter, setBeatFilter] = useState<'all' | 'visual' | 'camera'>('all');
   const [previewToken, setPreviewToken] = useState<string | null>(null);
   const [seekRequest, setSeekRequest] = useState<{ ms: number; seq: number } | null>(null);
@@ -86,6 +93,14 @@ export function VideoWorkspace({
   useEffect(() => {
     if (!alternatives.length) {
       setInspectedId('');
+      return;
+    }
+    if (
+      pendingInspectId.current &&
+      alternatives.some((a) => a.alternative_id === pendingInspectId.current)
+    ) {
+      setInspectedId(pendingInspectId.current);
+      pendingInspectId.current = '';
       return;
     }
     if (
@@ -141,6 +156,10 @@ export function VideoWorkspace({
         }
       : inspectedSummary;
 
+  const effectiveDurationMs =
+    detail?.duration_ms ??
+    (detail?.clips?.length ? sumClipDurationMs(detail.clips) : audioDurationMs);
+  const videoEditClips = detail?.clips?.length ? detail.clips : detailQuery.data?.source_clips ?? [];
   const renderedVisuals =
     detailQuery.data?.alternative_id === inspectedId
       ? detailQuery.data.rendered_visuals ?? []
@@ -273,6 +292,13 @@ export function VideoWorkspace({
         </div>
       ) : null}
 
+      <QuickCutBanner
+        workflow={workflow}
+        notice={undoNotice}
+        onDismiss={() => setUndoNotice(null)}
+        onGoToAudio={onGoToAudio}
+      />
+
       {!analysis || alternatives.length === 0 ? (
         <div className="wf-empty">
           <h2>In attesa delle direzioni visive</h2>
@@ -330,7 +356,12 @@ export function VideoWorkspace({
                   <h3 className="wf-alt-title">{alt.title}</h3>
 
                   <div className="wf-alt-meta tabular">
-                    <span className="mono">{formatMs(audioDurationMs)}</span>
+                    <span className="mono">
+                      {formatMs(
+                        alt.duration_ms ??
+                          (alt.clips?.length ? sumClipDurationMs(alt.clips) : audioDurationMs),
+                      )}
+                    </span>
                     <span>{alt.style_profile || 'Standard'}</span>
                     <span>{alt.visual_beats?.length ?? 0} beat</span>
                     <span>{alt.commands?.length ?? 0} comandi</span>
@@ -355,7 +386,7 @@ export function VideoWorkspace({
                   analysisId={analysis.analysis_id}
                   alternativeId={detail.alternative_id}
                   initialToken={detailQuery.data?.preview_token}
-                  durationLabel={formatMs(audioDurationMs)}
+                  durationLabel={formatMs(effectiveDurationMs)}
                   seekRequest={seekRequest}
                   onTokenChange={setPreviewToken}
                 />
@@ -365,18 +396,30 @@ export function VideoWorkspace({
                       <p className="wf-eyebrow">Direzione #{detail.rank}</p>
                       <h2 className="wf-card-title">{detail.title}</h2>
                     </div>
-                    {detail.direction_label ? (
-                      <span className="pill pill-accent">
-                        {detail.direction_label}
-                      </span>
-                    ) : null}
+                    <div className="wf-alt-badges">
+                      {detail.direction_label ? (
+                        <span className="pill pill-accent">
+                          {detail.direction_label}
+                        </span>
+                      ) : null}
+                      {videoEditClips.length ? (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={selecting || phase.status === 'stale'}
+                          onClick={() => setQuickCutOpen(true)}
+                        >
+                          ✂ Taglia / Velocità
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="wf-metrics-grid">
                     <div className="wf-metric-box">
                       <div className="wf-metric-label">Durata</div>
                       <div className="wf-metric-value mono">
-                        {formatMs(audioDurationMs)}
+                        {formatMs(effectiveDurationMs)}
                       </div>
                     </div>
                     <div className="wf-metric-box">
@@ -655,6 +698,40 @@ export function VideoWorkspace({
           ) : null}
         </div>
       )}
+
+      {detail && analysis && videoEditClips.length ? (
+        <QuickCutDrawer
+          open={quickCutOpen}
+          onClose={() => setQuickCutOpen(false)}
+          step="video"
+          workflow={workflow}
+          takes={takes}
+          clips={videoEditClips}
+          clipWords={detailQuery.data?.clip_words ?? detailQuery.data?.review?.clip_words}
+          contextTitle={detail.title}
+          alternatives={alternatives}
+          analysisId={analysis.analysis_id}
+          alternativeId={detail.alternative_id}
+          contentAlternativeId={
+            detailQuery.data?.audio_source?.content_alternative_id ??
+            current?.content_alternative_id ??
+            undefined
+          }
+          onSaved={({ createdAlternativeId, overwritten, previousAnalysisId, title }) => {
+            if (createdAlternativeId) {
+              pendingInspectId.current = createdAlternativeId;
+              setInspectedId(createdAlternativeId);
+            }
+            setUndoNotice({
+              phase: 'video',
+              previousAnalysisId,
+              text: overwritten
+                ? `Proposta Video «${title ?? detail.title}» aggiornata mantenendo stile e sottotitoli.`
+                : `Nuova proposta Video «${title ?? ''}» salvata mantenendo stile e sottotitoli.`,
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

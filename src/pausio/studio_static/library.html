@@ -350,7 +350,7 @@
           <details class="library-options library-drawer" id="composition-options">
             <summary>Musica, effetti sonori, immagini e grafiche</summary>
             <form id="composition-upload" class="library-master-form">
-              <label>Tipo asset<select id="composition-role"><option value="music">Musica di sottofondo</option><option value="riser">Riser</option><option value="sfx">Effetto sonoro</option><option value="image">Immagine PIP</option><option value="video">Video B-roll</option></select></label>
+              <label>Tipo asset<select id="composition-role"><option value="music">Musica di sottofondo</option><option value="riser">Riser</option><option value="sfx">Effetto sonoro</option><option value="voiceover">Voiceover (voce fuori campo)</option><option value="image">Immagine PIP</option><option value="video">Video B-roll</option></select></label>
               <label>File locale<input id="composition-file" type="file" accept=".wav,.mp3,.m4a,.aac,.flac,.ogg,.png,.jpg,.jpeg,.webp,.mp4,.mov" required></label>
               <button class="button button-outline" type="submit">Importa asset</button>
             </form>
@@ -384,7 +384,8 @@
             <label class="library-check"><input id="master-level" type="checkbox"> Uniforma il volume delle clip</label>
             <label for="master-lufs">Loudness target (LUFS)<input id="master-lufs" type="number" min="-24" max="-12" step="1" required></label>
             <label for="master-peak">Picco massimo (dBTP)<select id="master-peak"><option value="-30">−3,0</option><option value="-25">−2,5</option><option value="-20">−2,0</option><option value="-15">−1,5</option><option value="-10">−1,0</option></select></label>
-            <label for="master-denoise">Riduzione rumore<select id="master-denoise"><option value="off">Disattivata</option><option value="light">Leggera</option></select></label>
+            <label for="master-denoise">Riduzione rumore<select id="master-denoise"><option value="off">Disattivata</option><option value="light">Leggera</option><option value="medium">Media</option></select></label>
+            <label for="master-voice-profile">Miglioramento voce<select id="master-voice-profile"><option value="off">Originale</option><option value="clean">Voce pulita</option><option value="broadcast">Broadcast / Podcast</option></select></label>
             <button id="master-save" class="button button-outline" type="submit">Salva impostazioni audio</button>
           </form>
           <p class="muted">Preset social: −16 LUFS e −1,5 dBTP. Il gain manuale si somma alla correzione automatica.</p>

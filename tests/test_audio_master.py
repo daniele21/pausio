@@ -153,3 +153,127 @@ class AudioMaster(unittest.TestCase):
         self.assertEqual(r["method"],"manual-gain-limiter")
         self.assertLess(r["output"]["true_peak_dbtp"],0)
         self.assertEqual(r["target_status"],"not-requested")
+
+    def test_voice_profile_and_medium_denoise_validation(self):
+        from pausio.project_commands import validate_multi_audio, validate_audio_mix, ProjectFormatError, ProjectTape
+        legacy = {k: v for k, v in default_multi_audio().items() if k != "voice_profile"}
+        self.assertEqual(validate_multi_audio(legacy)["voice_profile"], "off")
+        for profile in ("off", "clean", "broadcast"):
+            for denoise in ("off", "light", "medium"):
+                cfg = {**legacy, "denoise": denoise, "voice_profile": profile}
+                self.assertEqual(validate_multi_audio(cfg)["voice_profile"], profile)
+                self.assertEqual(validate_multi_audio(cfg)["denoise"], denoise)
+        for bad in ({"voice_profile": "robot"}, {"voice_profile": True}, {"denoise": "heavy"}, {"extra": 1}):
+            with self.assertRaises(ProjectFormatError):
+                validate_multi_audio({**default_multi_audio(), **bad})
+        base_mix = {"voice_gain_db": 0, "voice_muted": False, "fx_gain_db": 0, "fx_muted": False}
+        legacy_buses = {b: {"gain_db": 0, "muted": False} for b in ("music", "riser", "sfx")}
+        self.assertNotIn("voiceover", validate_audio_mix({**base_mix, "buses": legacy_buses})["buses"])
+        vo_buses = {**legacy_buses, "voiceover": {"gain_db": -2, "muted": False}}
+        self.assertEqual(validate_audio_mix({**base_mix, "buses": vo_buses})["buses"]["voiceover"]["gain_db"], -2)
+        with self.assertRaises(ProjectFormatError):
+            validate_audio_mix({**base_mix, "buses": {**legacy_buses, "other": {"gain_db": 0, "muted": False}}})
+        # Voiceover clips allow up to 600s; music/sfx remain capped at 180s.
+        from pausio.project_commands import MULTI_SOURCE_MEDIA
+        source = {"sha256": "a" * 64, "filename": "a.mp4", "duration_ms": 600_000, "has_audio": True}
+        tape = ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add", {
+            "clip_id": "d" * 32, "source": source, "start_ms": 0, "end_ms": 600_000
+        })
+        vo_clip = {"id": "b" * 32, "asset_sha256": "c" * 64, "filename": "vo.wav",
+                   "start_ms": 0, "duration_ms": 300_000, "gain_db": 0, "bus": "voiceover"}
+        self.assertEqual(tape.append("audio.add", {"clip": vo_clip}).view.audio_clips[0]["duration_ms"], 300_000)
+        with self.assertRaises(ProjectFormatError):
+            tape.append("audio.add", {"clip": {**vo_clip, "bus": "music"}})
+
+    def test_voice_polish_profiles_and_medium_denoise_render(self):
+        source = self.root / "voice.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=160x240:r=30:d=3",
+                        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+                        "-f", "lavfi", "-i", "anoisesrc=amplitude=0.01:color=white:sample_rate=48000:duration=3:seed=7",
+                        "-filter_complex", "[1:a][2:a]amix=inputs=2:normalize=0[a]", "-map", "0:v", "-map", "[a]",
+                        "-c:v", "libx264", "-threads", "1", "-c:a", "aac", "-shortest", str(source)],
+                       check=True, timeout=30)
+        for profile in ("clean", "broadcast"):
+            out, report = self.render(f"polish-{profile}.mp4", [(source, True)], [Interval(0, 2500)],
+                                      {**self.settings, "denoise": "medium", "voice_profile": profile})
+            self.assertEqual(report["settings"]["voice_profile"], profile)
+            self.assertEqual(report["settings"]["denoise"], "medium")
+            self.assertEqual(report["method"], "two-pass-loudnorm")
+            self.assertEqual(report["target_status"], "met")
+            self.assertAlmostEqual(probe(out).duration_ms, 2500, delta=80)
+
+    def test_voiceover_independent_of_fx_mute_and_works_on_silent_video(self):
+        from pausio.audio_master import mix_chains
+        from pausio.composition_assets import ingest
+        from pausio.media_library import MediaLibrary
+        cam = self.root / "cam.mp4"
+        tone(cam, 0.5, frequency=220, duration=3)
+        silent = self.root / "silent_cam.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=160x240:r=30:d=3",
+                        "-c:v", "libx264", "-threads", "1", str(silent)], check=True, timeout=30)
+        vo = self.root / "vo.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=48000:duration=2",
+                        str(vo)], check=True, timeout=30)
+        with MediaLibrary(self.root / "lib") as lib:
+            lib.create_session("s1", "VO test")
+            with vo.open("rb") as f:
+                row = ingest(lib, "s1", "vo.wav", f, vo.stat().st_size, "voiceover")
+            self.assertEqual(row["role"], "voiceover")
+        clip = {"id": "b" * 32, "asset_sha256": row["sha256"], "filename": "vo.wav",
+                "start_ms": 200, "duration_ms": 1800, "gain_db": 0, "bus": "voiceover", "muted": False}
+        mix = {"voice_gain_db": 0, "voice_muted": True, "fx_gain_db": -24, "fx_muted": True,
+               "buses": {b: {"gain_db": 0, "muted": False} for b in ("music", "riser", "sfx", "voiceover")}}
+        # Pure graph check: voiceover chain applies polish and ignores fx_muted / fx_gain_db.
+        chains = mix_chains([(vo, clip)], mix, 2500, 1, denoise="medium", voice_profile="clean")
+        vo_chain = chains[1]
+        self.assertIn("highpass=f=80", vo_chain)
+        self.assertIn("afftdn=nr=12", vo_chain)
+        self.assertIn("volume=0dB", vo_chain)
+        # Real render with camera muted AND fx muted: voiceover must still be audible.
+        out = self.root / "vo-cam-muted.mp4"
+        report = {}
+        render(cam, out, (Interval(0, 2500),), has_audio=True, size=(540, 960),
+               clip_sources=((cam, True),), multi_audio={**self.settings, "voice_profile": "clean"},
+               clip_gains=(0,), audio_fx=((vo, clip),), audio_mix=mix, audio_report=report)
+        self.assertGreater(rms_db(out, 0.5, 0.8), -30)
+        self.assertEqual(report["target_status"], "met")
+        # Real render on a silent video (no camera audio track) produces audible output.
+        out_silent = self.root / "vo-silent.mp4"
+        report_silent = {}
+        render(silent, out_silent, (Interval(0, 2500),), has_audio=True, size=(540, 960),
+               clip_sources=((silent, False),), multi_audio={**self.settings, "voice_profile": "broadcast"},
+               clip_gains=(0,), audio_fx=((vo, clip),), audio_mix=mix, audio_report=report_silent)
+        self.assertTrue(probe(out_silent).has_audio)
+        self.assertGreater(rms_db(out_silent, 0.5, 0.8), -30)
+
+    def test_clip_speed_atempo_and_mute_render(self):
+        from pausio.audio_master import _atempo_chain
+        from pausio.project_commands import MULTI_SOURCE_MEDIA, ProjectFormatError, ProjectTape, multi_output_clips
+        self.assertEqual(_atempo_chain(100), "")
+        self.assertEqual(_atempo_chain(300), "atempo=2.000,atempo=1.5000")
+        self.assertEqual(_atempo_chain(50), "atempo=0.5000")
+        src = {"sha256": "a" * 64, "filename": "a.mp4", "duration_ms": 10_000, "has_audio": True}
+        tape = ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add", {
+            "clip_id": "d" * 32, "source": src, "start_ms": 0, "end_ms": 4000
+        })
+        fast = tape.append("clip.speed.set", {"clip_id": "d" * 32, "speed_pct": 200})
+        self.assertEqual(multi_output_clips(fast)[0]["output_end_ms"], 2000)
+        reset = fast.append("clip.speed.set", {"clip_id": "d" * 32, "speed_pct": 100})
+        self.assertNotIn("speed_pct", reset.view.clips[0])
+        with self.assertRaises(ProjectFormatError):
+            tape.append("clip.speed.set", {"clip_id": "d" * 32, "speed_pct": 450})
+
+        clip_file = self.root / "speed.mp4"
+        tone(clip_file, 1.0, frequency=440, duration=4)
+        out = self.root / "speed-2x.mp4"
+        render(clip_file, out, (Interval(0, 4000),), has_audio=True, size=(540, 960),
+               clip_sources=((clip_file, True),), multi_audio=default_multi_audio(),
+               clip_gains=(0,), clip_speeds=(200,), clip_mutes=(False,))
+        self.assertAlmostEqual(probe(out).duration_ms, 2000, delta=120)
+        self.assertGreater(rms_db(out, 0.3, 0.6), -30)
+        out_muted = self.root / "speed-muted.mp4"
+        render(clip_file, out_muted, (Interval(0, 4000),), has_audio=True, size=(540, 960),
+               clip_sources=((clip_file, True),), multi_audio=default_multi_audio(),
+               clip_gains=(0,), clip_speeds=(200,), clip_mutes=(True,))
+        self.assertAlmostEqual(probe(out_muted).duration_ms, 2000, delta=120)
+        self.assertLess(rms_db(out_muted, 0.3, 0.6), -70)

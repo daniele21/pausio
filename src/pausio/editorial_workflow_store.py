@@ -28,6 +28,14 @@ def ensure_tables(db: sqlite3.Connection) -> None:
         PRIMARY KEY(session, variant),
         FOREIGN KEY(session, variant) REFERENCES assemblies(session_id, variant) ON DELETE CASCADE
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS custom_brand_profiles (
+        profile_id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        intent TEXT NOT NULL,
+        base_profile_id TEXT,
+        tokens_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+    )""")
     db.execute(
         """CREATE TABLE IF NOT EXISTS editorial_workflow_v2 (
             session TEXT NOT NULL,
@@ -193,6 +201,82 @@ def load_raw(db: sqlite3.Connection, session: str, variant: str) -> dict[str, An
         "analyses": [_decode_analysis_row(row) for row in analysis_rows],
         "selections": [_decode_selection_row(row) for row in selection_rows],
     }
+
+
+def list_custom_brands(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    ensure_tables(db)
+    rows = db.execute(
+        "SELECT profile_id, label, intent, base_profile_id, tokens_json, updated_at "
+        "FROM custom_brand_profiles ORDER BY updated_at DESC, label"
+    ).fetchall()
+    return [
+        {
+            "profile_id": r[0],
+            "version": 1,
+            "label": r[1],
+            "intent": r[2],
+            "base_profile_id": r[3],
+            "tokens": json.loads(r[4]),
+            "custom": True,
+            "updated_at": r[5],
+        }
+        for r in rows
+    ]
+
+
+def get_custom_brand(db: sqlite3.Connection, profile_id: str) -> dict[str, Any] | None:
+    ensure_tables(db)
+    row = db.execute(
+        "SELECT profile_id, label, intent, base_profile_id, tokens_json, updated_at "
+        "FROM custom_brand_profiles WHERE profile_id=?",
+        (profile_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "profile_id": row[0],
+        "version": 1,
+        "label": row[1],
+        "intent": row[2],
+        "base_profile_id": row[3],
+        "tokens": json.loads(row[4]),
+        "custom": True,
+        "updated_at": row[5],
+    }
+
+
+def upsert_custom_brand(
+    db: sqlite3.Connection,
+    profile_id: str,
+    label: str,
+    intent: str,
+    base_profile_id: str | None,
+    tokens: dict[str, Any],
+) -> dict[str, Any]:
+    ensure_tables(db)
+    now = int(time.time())
+    db.execute(
+        "INSERT OR REPLACE INTO custom_brand_profiles "
+        "(profile_id, label, intent, base_profile_id, tokens_json, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (profile_id, label, intent, base_profile_id, json.dumps(tokens, ensure_ascii=False), now),
+    )
+    return {
+        "profile_id": profile_id,
+        "version": 1,
+        "label": label,
+        "intent": intent,
+        "base_profile_id": base_profile_id,
+        "tokens": tokens,
+        "custom": True,
+        "updated_at": now,
+    }
+
+
+def delete_custom_brand(db: sqlite3.Connection, profile_id: str) -> bool:
+    ensure_tables(db)
+    cur = db.execute("DELETE FROM custom_brand_profiles WHERE profile_id=?", (profile_id,))
+    return cur.rowcount > 0
 
 
 def save_brief(

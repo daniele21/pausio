@@ -34,7 +34,7 @@ MULTI_SOURCE_VERSION = 11
 MULTI_SOURCE_MEDIA = {"kind": "multi-source"}
 MAX_MULTI_CLIPS = 24
 MAX_MULTI_DURATION_MS = 600_000
-MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "audio.master.configure", "timeline.approve",
+MULTI_TYPES = frozenset({"clip.add", "clip.replace", "clip.trim", "clip.move", "clip.remove", "clip.audio.gain", "clip.speed.set", "audio.master.configure", "timeline.approve",
                          "clip.split", "caption.sources.set", "caption.correct", "caption.retime",
                          "caption.emphasis.set", "caption.split", "caption.merge", "caption.style", "caption.configure", "caption.clear",
                          "style.profile.apply",
@@ -289,19 +289,29 @@ def _group_captions(kind: str, payload: Any, source_captions: dict, sources: dic
     return {**source_captions, sha: _captions(updated, sources[sha]["duration_ms"])}
 
 
+VOICE_PROFILES = ("off", "clean", "broadcast")
+DENOISE_MODES = ("off", "light", "medium")
+
+
 def default_multi_audio() -> dict:
     """Old v11 projects retain original audio unless the user opts in."""
     return {"enabled": False, "level_clips": True, "denoise": "off",
-            "target_lufs": -16, "true_peak_tenths": -15}
+            "voice_profile": "off", "target_lufs": -16, "true_peak_tenths": -15}
 
 
 def validate_multi_audio(raw: Any) -> dict:
-    config = _object(raw, set(default_multi_audio()), "audio.master.configure")
+    required = set(default_multi_audio()) - {"voice_profile"}
+    if (not isinstance(raw, dict) or not required <= set(raw)
+            or set(raw) - required - {"voice_profile"}):
+        raise ProjectFormatError("Invalid audio.master.configure fields")
+    config = {**raw, "voice_profile": raw.get("voice_profile", "off")}
     for key in ("enabled", "level_clips"):
         if type(config[key]) is not bool:
             raise ProjectFormatError(f"{key} must be boolean")
-    if not isinstance(config["denoise"], str) or config["denoise"] not in {"off", "light"}:
-        raise ProjectFormatError("denoise must be off or light")
+    if not isinstance(config["denoise"], str) or config["denoise"] not in DENOISE_MODES:
+        raise ProjectFormatError("denoise must be off, light or medium")
+    if not isinstance(config["voice_profile"], str) or config["voice_profile"] not in VOICE_PROFILES:
+        raise ProjectFormatError("voice_profile must be off, clean or broadcast")
     for key, low, high in (("target_lufs", -24, -12), ("true_peak_tenths", -30, -10)):
         if type(config[key]) is not int or not low <= config[key] <= high:
             raise ProjectFormatError(f"{key} outside supported range")
@@ -315,14 +325,23 @@ def validate_clip_gain(value: Any) -> int:
     return gain
 
 
+def validate_clip_speed(value: Any) -> int:
+    if type(value) is not int or not 50 <= value <= 400:
+        raise ProjectFormatError("La velocità deve essere un intero tra 50% e 400%.")
+    return value
+
+
 def default_audio_mix() -> dict:
     """Canonical default for old projects without mixer events."""
     return {"voice_gain_db": 0, "voice_muted": False,
             "fx_gain_db": 0, "fx_muted": False}
 
 
-AUDIO_BUSES = ("music", "riser", "sfx")
+AUDIO_BUSES = ("music", "riser", "sfx", "voiceover")
+_REQUIRED_AUDIO_BUSES = frozenset({"music", "riser", "sfx"})
 AUDIO_PLACEMENT_FIELDS = {"bus", "source_start_ms", "fade_in_ms", "fade_out_ms"}
+MAX_AUDIO_CLIP_MS = 180_000
+MAX_VOICEOVER_CLIP_MS = 600_000
 
 
 def validate_audio_mix(raw: Any) -> dict:
@@ -331,7 +350,10 @@ def validate_audio_mix(raw: Any) -> dict:
         raise ProjectFormatError("Invalid audio mixer fields")
     mix = raw
     if "buses" in mix:
-        buses = _object(mix["buses"], set(AUDIO_BUSES), "audio buses")
+        buses = mix["buses"]
+        if (not isinstance(buses, dict) or not _REQUIRED_AUDIO_BUSES <= set(buses)
+                or set(buses) - set(AUDIO_BUSES)):
+            raise ProjectFormatError("Invalid audio buses fields")
         for bus, params in buses.items():
             _object(params, {"gain_db", "muted"}, bus)
             if type(params["gain_db"]) is not int or not -36 <= params["gain_db"] <= 12 or type(params["muted"]) is not bool:
@@ -362,7 +384,11 @@ def _audio_clip(raw: Any, media_duration: int, *, multi=False) -> dict:
     start = _integer(clip["start_ms"], "audio.start_ms")
     length = _integer(clip["duration_ms"], "audio.duration_ms")
     gain = clip["gain_db"]
-    if not 0 <= start < media_duration or not 0 < length <= 180_000:
+    bus = clip.get("bus", "fx") if multi else "fx"
+    if multi and (not isinstance(bus, str) or bus not in ("fx", *AUDIO_BUSES)):
+        raise ProjectFormatError("Invalid audio bus")
+    max_len = MAX_VOICEOVER_CLIP_MS if (multi and bus == "voiceover") else MAX_AUDIO_CLIP_MS
+    if not 0 <= start < media_duration or not 0 < length <= max_len:
         raise ProjectFormatError("audio effect start/duration outside bounds")
     if type(gain) is not int or not -36 <= gain <= 12:
         raise ProjectFormatError("audio gain_db must be between -36 and 12")
@@ -375,11 +401,8 @@ def _audio_clip(raw: Any, media_duration: int, *, multi=False) -> dict:
     if "muted" in clip:
         result["muted"] = clip["muted"]
     if multi:
-        bus = clip.get("bus", "fx")
-        if not isinstance(bus, str) or bus not in ("fx", *AUDIO_BUSES):
-            raise ProjectFormatError("Invalid audio bus")
         offset, fade_in, fade_out = (clip.get(k, 0) for k in ("source_start_ms", "fade_in_ms", "fade_out_ms"))
-        if any(type(n) is not int or n < 0 for n in (offset, fade_in, fade_out)) or offset + length > 180_000 or fade_in + fade_out > length:
+        if any(type(n) is not int or n < 0 for n in (offset, fade_in, fade_out)) or offset + length > max_len or fade_in + fade_out > length:
             raise ProjectFormatError("Invalid audio source range or fades")
         result.update({k: clip[k] for k in AUDIO_PLACEMENT_FIELDS if k in clip})
     return result
@@ -852,8 +875,13 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
         else:
             fields = {"clip_id"} | ({"start_ms", "end_ms"} if kind == "clip.trim" else
                                      {"index"} if kind == "clip.move" else
-                                     {"gain_db"} if kind == "clip.audio.gain" else set())
-            _object(payload, fields, kind)
+                                     {"gain_db"} if kind == "clip.audio.gain" else
+                                     {"speed_pct"} if kind == "clip.speed.set" else set())
+            if kind == "clip.speed.set":
+                if not isinstance(payload, dict) or not fields <= set(payload) or set(payload) - fields - {"muted"}:
+                    raise ProjectFormatError("Invalid clip.speed.set fields")
+            else:
+                _object(payload, fields, kind)
             ident = _id(payload["clip_id"], "clip_id")
             index = next((i for i, c in enumerate(clips) if c["clip_id"] == ident), None)
             if index is None:
@@ -864,6 +892,21 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                 if not clips[index]["source"]["has_audio"]:
                     raise ProjectFormatError("Clip senza audio.")
                 clips[index] = {**clips[index], "gain_db": validate_clip_gain(payload["gain_db"])}
+            elif kind == "clip.speed.set":
+                speed = validate_clip_speed(payload["speed_pct"])
+                updated = dict(clips[index])
+                if speed == 100:
+                    updated.pop("speed_pct", None)
+                else:
+                    updated["speed_pct"] = speed
+                if "muted" in payload:
+                    if type(payload["muted"]) is not bool:
+                        raise ProjectFormatError("muted must be boolean")
+                    if payload["muted"]:
+                        updated["muted"] = True
+                    else:
+                        updated.pop("muted", None)
+                clips[index] = updated
             elif kind == "clip.move":
                 target = _integer(payload["index"], "index")
                 if not 0 <= target < len(clips):
@@ -923,14 +966,25 @@ def multi_output_captions(tape: ProjectTape) -> list[dict]:
     output = []
     for clip in multi_output_clips(tape):
         offset = clip["output_start_ms"]
+        speed = clip.get("speed_pct", 100)
         cues = remap_captions(by_asset.get(clip["source"]["sha256"], []),
                               (Interval(clip["start_ms"], clip["end_ms"]),))
         for cue in cues:
-            mapped = {**cue, "start_ms": cue["start_ms"] + offset,
-                      "end_ms": cue["end_ms"] + offset}
-            if "words" in cue:
-                mapped["words"] = [{**w, "start_ms": w["start_ms"] + offset,
-                                    "end_ms": w["end_ms"] + offset} for w in cue["words"]]
+            if speed != 100:
+                s = round(cue["start_ms"] * 100 / speed)
+                e = max(s + 1, round(cue["end_ms"] * 100 / speed))
+                mapped = {**cue, "start_ms": s + offset, "end_ms": e + offset}
+                if "words" in cue:
+                    mapped["words"] = [{**w, "start_ms": round(w["start_ms"] * 100 / speed) + offset,
+                                        "end_ms": max(round(w["start_ms"] * 100 / speed) + 1,
+                                                      round(w["end_ms"] * 100 / speed)) + offset}
+                                       for w in cue["words"]]
+            else:
+                mapped = {**cue, "start_ms": cue["start_ms"] + offset,
+                          "end_ms": cue["end_ms"] + offset}
+                if "words" in cue:
+                    mapped["words"] = [{**w, "start_ms": w["start_ms"] + offset,
+                                        "end_ms": w["end_ms"] + offset} for w in cue["words"]]
             output.append(mapped)
     return output
 
@@ -942,7 +996,8 @@ def multi_output_clips(tape: ProjectTape) -> list[dict]:
     output = 0
     rows = []
     for clip in tape.view.clips:
-        end = output + clip["end_ms"] - clip["start_ms"]
+        speed = clip.get("speed_pct", 100)
+        end = output + round((clip["end_ms"] - clip["start_ms"]) * 100 / speed)
         rows.append({**copy.deepcopy(clip), "output_start_ms": output, "output_end_ms": end})
         output = end
     return rows

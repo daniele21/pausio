@@ -134,7 +134,7 @@ def source_status(lib, session, tape):
         except LibraryError:
             composition[row["id"]] = "missing"
             continue
-        roles = {"music", "riser", "sfx"} if kind == "audio" else {kind}
+        roles = {"music", "riser", "sfx", "voiceover"} if kind == "audio" else {kind}
         if (asset["filename"] != row["filename"] or asset["role"] not in roles or
                 (kind != "image" and row["duration_ms"] + row.get("source_start_ms", 0) > asset["duration_ms"])):
             composition[row["id"]] = "metadata_mismatch"
@@ -240,10 +240,16 @@ def assess(tape, *, sources, render, job=None, speech=None, limits=None):
 
     if clips:
         has_voice = any(c["source"]["has_audio"] for c in clips)
+        mix = tape.view.audio_mix or {}
+        vo_bus_muted = (mix.get("buses", {}).get("voiceover", {})).get("muted", False)
+        has_voiceover = (not vo_bus_muted) and any(
+            c.get("bus") == "voiceover" and not c.get("muted", False)
+            for c in tape.view.audio_clips
+        )
         if not has_voice and not tape.view.audio_clips:
             add(_issue("audio_absent", "warning", start=0, end=duration,
                        suggestion="No clip or audio track carries sound. Confirm a silent video is intended."))
-        elif has_voice and (tape.view.audio_mix or {}).get("voice_muted"):
+        elif has_voice and mix.get("voice_muted") and not has_voiceover:
             add(_issue("voice_muted", "warning", start=0, end=duration,
                        suggestion="The voice bus is muted in the mixer.", command="audio.mixer.configure"))
         _captions(tape, clips, duration, has_voice, add, limits)

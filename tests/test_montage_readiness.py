@@ -101,6 +101,17 @@ class ReadinessTimelineChecks(unittest.TestCase):
         self.assertNotIn("loudness_unmeasured", codes(silent))
         p = tape(clip(A, "1", 0, 2000)).append("audio.mixer.configure", {**default_audio_mix(), "voice_muted": True})
         self.assertIn("voice_muted", codes(mr.assess(p, sources=OK, render=ABSENT)))
+        # An unmuted voiceover on an unmuted voiceover bus suppresses voice_muted.
+        vo = {"id": "f" * 32, "asset_sha256": "e" * 64, "filename": "vo.wav",
+              "start_ms": 0, "duration_ms": 1800, "gain_db": 0, "bus": "voiceover", "muted": False}
+        with_vo = p.append("audio.add", {"clip": vo})
+        self.assertNotIn("voice_muted", codes(mr.assess(with_vo, sources=OK, render=ABSENT)))
+        # Muting the voiceover clip or bus restores the warning.
+        muted_clip = with_vo.append("audio.clip.mix", {"clip_id": vo["id"], "gain_db": 0, "muted": True})
+        self.assertIn("voice_muted", codes(mr.assess(muted_clip, sources=OK, render=ABSENT)))
+        buses = {b: {"gain_db": 0, "muted": (b == "voiceover")} for b in ("music", "riser", "sfx", "voiceover")}
+        muted_bus = with_vo.append("audio.mixer.configure", {**default_audio_mix(), "voice_muted": True, "buses": buses})
+        self.assertIn("voice_muted", codes(mr.assess(muted_bus, sources=OK, render=ABSENT)))
 
     def test_caption_checks_over_cuts_and_limits(self):
         p = tape(clip(A, "1", 0, 2000), clip(A, "2", 4000, 8000))

@@ -12,8 +12,8 @@ from .video_overlays import VIDEO_EXTENSIONS, MAX_VIDEO_BYTES
 from .image_overlays import IMAGE_EXTENSIONS, MAX_IMAGE_BYTES
 
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"}
-MAX_AUDIO_BYTES = 32 * 1024**2
-ROLES = {"music", "riser", "sfx", "image", "video"}
+MAX_AUDIO_BYTES = 64 * 1024**2
+ROLES = {"music", "riser", "sfx", "voiceover", "image", "video"}
 MAX_ASSETS = 32
 
 

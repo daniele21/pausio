@@ -1435,6 +1435,15 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif action == "workflow-restore":
                 from pausio import editorial_workflow_service as wf_service
                 result = wf_service.restore_analysis(service, self._read_json())
+            elif action == "brand-profiles":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.list_brand_profiles(service, self._read_json())
+            elif action == "brand-profile-save":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.save_brand_profile(service, self._read_json())
+            elif action == "brand-profile-delete":
+                from pausio import editorial_workflow_service as wf_service
+                result = wf_service.delete_brand_profile(service, self._read_json())
             elif action == "montage-experiment":
                 result = montage_experiments.for_studio(service, self._read_json())
             elif action == "montage-experiments":
@@ -1482,6 +1491,11 @@ class StudioHandler(BaseHTTPRequestHandler):
                     self._failed(403, "Client Studio richiesto.")
                     return
                 self._json(200, service.observation(**args))
+            elif action == "waveform" and not headers_only and set(args) == {"session", "asset"}:
+                if self.headers.get("X-Pausio-Client") != "studio":
+                    self._failed(403, "Client Studio richiesto.")
+                    return
+                self._json(200, service.waveform(args["session"], args["asset"]))
             elif action == "evidence-pack" and not headers_only and set(args) == {"session", "token", "file"}:
                 if self.headers.get("X-Pausio-Client") != "studio":
                     self._failed(403, "Client Studio richiesto.")

@@ -16,6 +16,7 @@ from pathlib import Path
 from . import avorio
 from . import cut_review
 from . import style_profiles
+from . import timeline_remap
 from .project_commands import ProjectFormatError, multi_output_captions
 from .speech_integrity import load_evidence
 from typing import Any
@@ -106,6 +107,7 @@ def _compute_state(
     row = lib.db.execute("SELECT profile_id FROM editorial_brand_v2 WHERE session=? AND variant=?",
                          (session, variant)).fetchone()
     state["brand_profile"] = row[0] if row else None
+    state["brand_catalog"] = _all_brand_profiles(lib.db)
     _reason_labels = {
         "brief_missing": "Brief editoriale mancante.",
         "brief_changed": "Brief aggiornato rispetto a questa analisi.",
@@ -204,11 +206,102 @@ def save_brief(studio: Any, args: dict[str, Any], access: Any | None = None) -> 
         return _compute_state(studio, lib, session, variant, tape, takes)
 
 
-def branded(payload, profile):
+def _all_brand_profiles(db: Any) -> list[dict[str, Any]]:
+    builtins = [{**p, "custom": False} for p in style_profiles.catalog()["profiles"]]
+    return builtins + store.list_custom_brands(db)
+
+
+def _brand_meta() -> dict[str, Any]:
+    from .captions import CAPTION_BEHAVIORS, CAPTION_FONTS, CAPTION_WEIGHTS
+    return {
+        "fonts": list(CAPTION_FONTS),
+        "behaviors": list(CAPTION_BEHAVIORS),
+        "weights": list(CAPTION_WEIGHTS),
+        "treatments": list(style_profiles.CAPTION_TREATMENTS),
+        "anchors": list(style_profiles.GRAPHIC_ANCHORS),
+        "easings": list(style_profiles.EASINGS),
+    }
+
+
+def list_brand_profiles(studio: Any, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    if args is not None and (not isinstance(args, dict) or set(args)):
+        raise LibraryError("Parametri non validi.")
+    with studio.lock, studio.library() as lib:
+        return {"profiles": _all_brand_profiles(lib.db), **_brand_meta()}
+
+
+def save_brand_profile(studio: Any, args: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(args, dict):
+        raise LibraryError("Parametri non validi.")
+    allowed = {"profile_id", "label", "intent", "base_profile_id", "tokens"}
+    if not {"label", "tokens"}.issubset(args) or not set(args).issubset(allowed):
+        raise LibraryError("Campi profilo non validi.")
+    label = args["label"]
+    if not isinstance(label, str) or not 1 <= len(label.strip()) <= 80:
+        raise LibraryError("Inserisci un nome per lo stile (1–80 caratteri).")
+    label = label.strip()
+    intent = args.get("intent", "")
+    if not isinstance(intent, str) or len(intent.strip()) > 240:
+        raise LibraryError("La descrizione non può superare 240 caratteri.")
+    intent = intent.strip()
+    base_id = args.get("base_profile_id")
+    if base_id is not None and (not isinstance(base_id, str) or base_id not in style_profiles.PROFILE_IDS):
+        raise LibraryError("Profilo base non valido.")
+    raw_id = args.get("profile_id")
+    if raw_id is None or raw_id == "":
+        profile_id = f"custom_{uuid.uuid4().hex[:10]}"
+    else:
+        if not isinstance(raw_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{1,47}", raw_id):
+            raise LibraryError("ID profilo non valido.")
+        if raw_id in style_profiles.PROFILE_IDS:
+            raise LibraryError("Non puoi sovrascrivere uno stile di sistema: duplicalo per crearne uno personalizzato.")
+        profile_id = raw_id
+    try:
+        tokens = style_profiles.validate_tokens(args["tokens"])
+    except style_profiles.StyleProfileError as exc:
+        raise LibraryError(str(exc)) from exc
+    with studio.mutation(), studio.library() as lib, lib._write():
+        saved = store.upsert_custom_brand(lib.db, profile_id, label, intent, base_id, tokens)
+        return {"profile": saved, "profiles": _all_brand_profiles(lib.db), **_brand_meta()}
+
+
+def delete_brand_profile(studio: Any, args: dict[str, Any]) -> dict[str, Any]:
+    studio._keys(args, ("profile_id",))
+    profile_id = args["profile_id"]
+    if not isinstance(profile_id, str) or profile_id in style_profiles.PROFILE_IDS:
+        raise LibraryError("Non puoi eliminare uno stile di sistema.")
+    with studio.mutation(), studio.library() as lib, lib._write():
+        if not store.delete_custom_brand(lib.db, profile_id):
+            raise LibraryError("Stile personalizzato non trovato.")
+        return {"deleted": profile_id, "profiles": _all_brand_profiles(lib.db), **_brand_meta()}
+
+
+def _resolve_brand_apply(profile: str, db: Any = None) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """Return (builtin_profile_id, overrides, caption_config) for builtin or custom brand profiles."""
+    if profile in style_profiles.PROFILE_IDS:
+        return profile, {}, style_profiles.caption_config(style_profiles.resolve(profile, 1, {}))
+    custom = store.get_custom_brand(db, profile) if db is not None else None
+    if custom is None:
+        raise style_profiles.StyleProfileError("Profilo del brand non trovato.")
+    base_id = custom.get("base_profile_id") or "clean_tech"
+    if base_id not in style_profiles.PROFILE_IDS:
+        base_id = "clean_tech"
+    base_tokens = style_profiles.builtin(base_id, 1)["tokens"]
+    overrides: dict[str, Any] = {}
+    for key in style_profiles.OVERRIDABLE:
+        group, field = key.split(".")
+        value = custom["tokens"][group][field]
+        if value != base_tokens[group][field]:
+            overrides[key] = value
+    resolved = style_profiles.resolve(base_id, 1, overrides)
+    return base_id, overrides, style_profiles.caption_config(resolved)
+
+
+def branded(payload, profile, *, db=None):
     """Replace presentation only. Keep source cues, emphasis, cuts and direction."""
     from . import style_profiles
     try:
-        config = style_profiles.caption_config(style_profiles.resolve(profile, 1, {}))
+        base_id, overrides, config = _resolve_brand_apply(profile, db=db)
     except style_profiles.StyleProfileError as exc:
         raise LibraryError(str(exc)) from exc
     result = deepcopy(payload)
@@ -221,8 +314,8 @@ def branded(payload, profile):
         commands = [c for c in commands if c["type"] not in
                     ("style.profile.apply", "caption.configure", "caption.style")]
         commands.append({"type": "style.profile.apply",
-                         "payload": {"profile_id": profile, "version": 1, "overrides": {}}})
-        alt.update(commands=commands, style_profile=profile, caption_settings=config)
+                         "payload": {"profile_id": base_id, "version": 1, "overrides": overrides}})
+        alt.update(commands=commands, style_profile=base_id, caption_settings=config)
     return result
 
 
@@ -249,7 +342,7 @@ def apply_brand(studio, args, access=None):
             for origin, analysis in video["by_source"].items():
                 if analysis["parent_selection_id"] != lock["selection_id"]:
                     raise LibraryError("Selezione Audio cambiata.")
-                payload = branded({k: analysis[k] for k in ("summary", "alternatives")}, profile)
+                payload = branded({k: analysis[k] for k in ("summary", "alternatives")}, profile, db=lib.db)
                 try:
                     normalized = wf.validate_analysis("video", payload, durations=durations,
                         parent_selection=lock, parent_clips=None, take_ids=set(durations))
@@ -266,8 +359,7 @@ def apply_brand(studio, args, access=None):
                 for alt in normalized["alternatives"]:
                     candidate, _ = build_candidate_tape(studio, lib, session, variant, tape, state,
                                                         "video", ident, alt["alternative_id"])
-                    if not candidate.view.clips or sum(c["end_ms"] - c["start_ms"]
-                            for c in candidate.view.clips) > 180000:
+                    if not candidate.view.clips or timeline_remap.total_output_ms(candidate.view.clips) > 180000:
                         raise LibraryError("Anteprima Video limitata a 3 minuti.")
                     items.append((ident, alt["alternative_id"]))
             if not 1 <= len(items) <= 16:
@@ -279,10 +371,76 @@ def apply_brand(studio, args, access=None):
             request_scope=access.scope if access is not None else None, brand_items=items)
 
 
+def _video_audio_alt(
+    lib: Any,
+    session: str,
+    variant: str,
+    state: dict[str, Any],
+    analysis: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """Resolve (audio_lock, audio_analysis, audio_alternative) underlying a video analysis."""
+    audio_lock = state["locks"].get("audio")
+    parent_id = analysis.get("parent_selection_id")
+    if parent_id and parent_id != (audio_lock or {}).get("selection_id"):
+        audio_lock = store.get_selection(lib.db, session, variant, parent_id)
+    if audio_lock and audio_lock.get("video_sources"):
+        origin_cid = analysis.get("content_alternative_id")
+        audio_lock = next(
+            (s for s in audio_lock["video_sources"] if s.get("content_alternative_id") == origin_cid),
+            None,
+        )
+    if not audio_lock:
+        return None, None, None
+    audio_ana = store.get_analysis(lib.db, session, variant, audio_lock["analysis_id"])
+    if not audio_ana:
+        return audio_lock, None, None
+    try:
+        audio_alt = _find_alternative(audio_ana, audio_lock["alternative_id"])
+    except LibraryError:
+        return audio_lock, audio_ana, None
+    return audio_lock, audio_ana, audio_alt
+
+
+def _resolve_edit_analysis(
+    lib: Any,
+    session: str,
+    variant: str,
+    state: dict[str, Any],
+    phase: str,
+    origin: str | None,
+    req_analysis_id: Any,
+) -> dict[str, Any] | None:
+    """Resolve the target analysis for create_cut/create_speed.
+
+    Content edits stay strict (non-stale active analysis only). Audio and Video
+    edits also accept ``by_source[origin]`` or a stored analysis of the same
+    phase and ``origin`` so edits stay anchored directly to the active proposal.
+    """
+    if not isinstance(req_analysis_id, str) or not req_analysis_id:
+        return None
+    if phase == "content":
+        current = state["phases"]["content"]
+        analysis = current.get("analysis")
+        if not analysis or current["analysis_stale"] or analysis["analysis_id"] != req_analysis_id:
+            return None
+        return analysis
+    phase_state = state["phases"][phase]
+    by_source = phase_state.get("by_source") or {}
+    candidate = by_source.get(origin) if origin in by_source else phase_state.get("analysis")
+    if candidate and candidate.get("analysis_id") == req_analysis_id:
+        return candidate
+    stored = store.get_analysis(lib.db, session, variant, req_analysis_id)
+    if stored and stored.get("phase") == phase:
+        stored_origin = stored.get("content_alternative_id")
+        if stored_origin is None or origin is None or stored_origin == origin:
+            return stored
+    return None
+
+
 def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
     key = "scope" if access is not None else "session"
     required = {key, "variant", "workflow_version", "revision", "phase", "summary", "alternatives"}
-    optional = {"take_coverage", "parent_selection_id", "restore_cut", "content_alternative_id"}
+    optional = {"take_coverage", "parent_selection_id", "restore_cut", "create_cut", "create_speed", "content_alternative_id"}
     if not isinstance(args, dict) or not required.issubset(args) or not set(args).issubset(required | optional):
         raise LibraryError("Parametri non validi.")
     with studio.lock, studio.library() as lib, lib._write():
@@ -344,6 +502,11 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
 
         try:
             request = args.get("restore_cut")
+            create_req = args.get("create_cut")
+            speed_req = args.get("create_speed")
+            created_alt_id: str | None = None
+            if sum(k in args for k in ("restore_cut", "create_cut", "create_speed")) > 1:
+                raise LibraryError("Usa una sola operazione tra restore_cut, create_cut e create_speed.")
             if "restore_cut" in args:
                 current = state["phases"]["content"]
                 analysis = current.get("analysis")
@@ -359,9 +522,242 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                 for item in alternatives:
                     item.pop("duration_ms", None)
                 payload.update(alternatives=alternatives, take_coverage=analysis["take_coverage"])
-            if phase == "video":
+            elif "create_cut" in args:
+                if phase not in ("content", "audio", "video") or args["alternatives"] != [] or "take_coverage" in args:
+                    raise LibraryError("Taglio manuale non valido per questa fase.")
+                allowed_cut = {"analysis_id", "alternative_id", "asset_id", "start_ms", "end_ms", "reason", "kind", "title", "replace_alternative_id", "overwrite"}
+                required_cut = {"analysis_id", "alternative_id", "asset_id", "start_ms", "end_ms"}
+                analysis = (
+                    _resolve_edit_analysis(lib, session, variant, state, phase, origin if phase in ("audio", "video") else None, create_req.get("analysis_id"))
+                    if isinstance(create_req, dict) else None
+                )
+                if (not isinstance(create_req, dict)
+                        or not required_cut.issubset(create_req)
+                        or not set(create_req).issubset(allowed_cut)
+                        or not analysis):
+                    raise LibraryError("Taglio manuale non valido o analisi superata.")
+                overwrite = create_req.get("overwrite", False)
+                if type(overwrite) is not bool:
+                    raise LibraryError("overwrite deve essere booleano.")
+                if overwrite and create_req.get("replace_alternative_id"):
+                    raise LibraryError("overwrite e replace_alternative_id sono mutuamente esclusivi.")
+                alternatives = deepcopy(analysis["alternatives"])
+                base_alt = _find_alternative({"alternatives": alternatives}, create_req["alternative_id"])
+                new_alt = deepcopy(base_alt)
+                created_alt_id = base_alt["alternative_id"] if overwrite else f"alt-cut-{uuid.uuid4().hex[:8]}"
+                raw_title = create_req.get("title")
+                if isinstance(raw_title, str) and raw_title.strip():
+                    title = raw_title.strip()[:120]
+                elif overwrite:
+                    title = base_alt["title"]
+                else:
+                    suffix = " (taglio)"
+                    title = base_alt["title"][: 120 - len(suffix)] + suffix
+                cut_kind = create_req.get("kind", "editorial")
+                if cut_kind not in ("editorial", "acoustic"):
+                    raise LibraryError("Tipo di taglio non valido.")
+                cut_reason = create_req.get("reason")
+                if not isinstance(cut_reason, str) or not cut_reason.strip():
+                    cut_reason = "Taglio manuale"
+                cut_reason = cut_reason.strip()[:300]
+                if phase == "video":
+                    base_clips = new_alt.get("clips")
+                    if not base_clips:
+                        _, _, audio_alt = _video_audio_alt(lib, session, variant, state, analysis)
+                        if not audio_alt:
+                            raise LibraryError("Clip di base della proposta Video non trovate.")
+                        base_clips = audio_alt["clips"]
+                    old_clips = deepcopy(base_clips)
+                    work = {"clips": deepcopy(base_clips)}
+                    cut_review.add_cut(
+                        work,
+                        create_req["asset_id"],
+                        create_req["start_ms"],
+                        create_req["end_ms"],
+                        reason=cut_reason,
+                        kind=cut_kind,
+                        cut_id=f"manual-{uuid.uuid4().hex[:8]}",
+                        audio_only=True,
+                    )
+                    new_alt["clips"] = work["clips"]
+                    mapper = timeline_remap.build_clip_mapper(old_clips, new_alt["clips"])
+                    if isinstance(new_alt.get("commands"), list):
+                        new_alt["commands"] = timeline_remap.remap_commands(new_alt["commands"], mapper)
+                    if isinstance(new_alt.get("visual_beats"), list):
+                        new_alt["visual_beats"] = timeline_remap.remap_visual_beats(new_alt["visual_beats"], mapper)
+                else:
+                    old_clips = deepcopy(new_alt["clips"])
+                    cut_review.add_cut(
+                        new_alt,
+                        create_req["asset_id"],
+                        create_req["start_ms"],
+                        create_req["end_ms"],
+                        reason=cut_reason,
+                        kind=cut_kind,
+                        cut_id=f"manual-{uuid.uuid4().hex[:8]}",
+                        audio_only=(phase == "audio"),
+                    )
+                    if phase == "audio" and isinstance(new_alt.get("commands"), list):
+                        mapper = timeline_remap.build_clip_mapper(old_clips, new_alt["clips"])
+                        new_alt["commands"] = timeline_remap.remap_commands(new_alt["commands"], mapper)
+                new_alt["alternative_id"] = created_alt_id
+                new_alt["title"] = title
+                new_alt["rationale"] = (
+                    f"{'Aggiornata' if overwrite else 'Derivata'} da '{base_alt['title']}' con taglio manuale "
+                    f"{create_req['start_ms']}–{create_req['end_ms']} ms: {cut_reason}"
+                )[:1000]
+                new_alt["tradeoffs"] = (
+                    "Proposta aggiornata con taglio manuale. Riascolta il raccordo o usa Annulla."
+                    if overwrite
+                    else "Taglio manuale salvato come nuova proposta. Riascolta il raccordo prima di selezionare."
+                )
+                if overwrite:
+                    idx = next(i for i, a in enumerate(alternatives) if a["alternative_id"] == base_alt["alternative_id"])
+                    new_alt["rank"] = base_alt["rank"]
+                    alternatives[idx] = new_alt
+                elif len(alternatives) < 4:
+                    new_alt["rank"] = max(a["rank"] for a in alternatives) + 1
+                    alternatives.append(new_alt)
+                else:
+                    replace_id = create_req.get("replace_alternative_id")
+                    if replace_id:
+                        if replace_id == base_alt["alternative_id"]:
+                            raise LibraryError("Non puoi sostituire la stessa proposta di partenza.")
+                        idx = next((i for i, a in enumerate(alternatives) if a["alternative_id"] == replace_id), None)
+                        if idx is None:
+                            raise LibraryError("Proposta da sostituire non trovata.")
+                        new_alt["rank"] = alternatives[idx]["rank"]
+                        alternatives[idx] = new_alt
+                    else:
+                        base_copy = deepcopy(base_alt)
+                        base_copy["rank"] = 1
+                        new_alt["rank"] = 2
+                        alternatives = [base_copy, new_alt]
+                for item in alternatives:
+                    item.pop("duration_ms", None)
+                payload.update(alternatives=alternatives)
+                if phase == "content":
+                    payload["take_coverage"] = analysis["take_coverage"]
+            elif "create_speed" in args:
+                if phase not in ("content", "audio", "video") or args["alternatives"] != [] or "take_coverage" in args:
+                    raise LibraryError("Modifica velocità non valida per questa fase.")
+                allowed_spd = {"analysis_id", "alternative_id", "asset_id", "start_ms", "end_ms",
+                               "speed_pct", "muted", "reason", "title", "replace_alternative_id", "overwrite"}
+                required_spd = {"analysis_id", "alternative_id", "asset_id", "start_ms", "end_ms", "speed_pct"}
+                analysis = (
+                    _resolve_edit_analysis(lib, session, variant, state, phase, origin if phase in ("audio", "video") else None, speed_req.get("analysis_id"))
+                    if isinstance(speed_req, dict) else None
+                )
+                if (not isinstance(speed_req, dict)
+                        or not required_spd.issubset(speed_req)
+                        or not set(speed_req).issubset(allowed_spd)
+                        or not analysis):
+                    raise LibraryError("Modifica velocità non valida o analisi superata.")
+                overwrite = speed_req.get("overwrite", False)
+                if type(overwrite) is not bool:
+                    raise LibraryError("overwrite deve essere booleano.")
+                if overwrite and speed_req.get("replace_alternative_id"):
+                    raise LibraryError("overwrite e replace_alternative_id sono mutuamente esclusivi.")
+                alternatives = deepcopy(analysis["alternatives"])
+                base_alt = _find_alternative({"alternatives": alternatives}, speed_req["alternative_id"])
+                new_alt = deepcopy(base_alt)
+                created_alt_id = base_alt["alternative_id"] if overwrite else f"alt-spd-{uuid.uuid4().hex[:8]}"
+                speed_pct = speed_req["speed_pct"]
+                muted = speed_req.get("muted", False)
+                label = f"{speed_pct / 100:g}x"
+                raw_title = speed_req.get("title")
+                if isinstance(raw_title, str) and raw_title.strip():
+                    title = raw_title.strip()[:120]
+                elif overwrite:
+                    title = base_alt["title"]
+                else:
+                    suffix = f" ({label})"
+                    title = base_alt["title"][: 120 - len(suffix)] + suffix
+                spd_reason = speed_req.get("reason")
+                if not isinstance(spd_reason, str) or not spd_reason.strip():
+                    spd_reason = f"Velocità {label}" + (" (muto)" if muted else "")
+                if phase == "video":
+                    base_clips = new_alt.get("clips")
+                    if not base_clips:
+                        _, _, audio_alt = _video_audio_alt(lib, session, variant, state, analysis)
+                        if not audio_alt:
+                            raise LibraryError("Clip di base della proposta Video non trovate.")
+                        base_clips = audio_alt["clips"]
+                    old_clips = deepcopy(base_clips)
+                    work = {"clips": deepcopy(base_clips)}
+                    cut_review.set_speed(
+                        work,
+                        speed_req["asset_id"],
+                        speed_req["start_ms"],
+                        speed_req["end_ms"],
+                        speed_pct,
+                        muted=muted,
+                        reason=spd_reason,
+                        audio_only=True,
+                    )
+                    new_alt["clips"] = work["clips"]
+                    mapper = timeline_remap.build_clip_mapper(old_clips, new_alt["clips"])
+                    if isinstance(new_alt.get("commands"), list):
+                        new_alt["commands"] = timeline_remap.remap_commands(new_alt["commands"], mapper)
+                    if isinstance(new_alt.get("visual_beats"), list):
+                        new_alt["visual_beats"] = timeline_remap.remap_visual_beats(new_alt["visual_beats"], mapper)
+                else:
+                    old_clips = deepcopy(new_alt["clips"])
+                    cut_review.set_speed(
+                        new_alt,
+                        speed_req["asset_id"],
+                        speed_req["start_ms"],
+                        speed_req["end_ms"],
+                        speed_pct,
+                        muted=muted,
+                        reason=spd_reason,
+                        audio_only=(phase == "audio"),
+                    )
+                    if phase == "audio" and isinstance(new_alt.get("commands"), list):
+                        mapper = timeline_remap.build_clip_mapper(old_clips, new_alt["clips"])
+                        new_alt["commands"] = timeline_remap.remap_commands(new_alt["commands"], mapper)
+                new_alt["alternative_id"] = created_alt_id
+                new_alt["title"] = title
+                new_alt["rationale"] = (
+                    f"{'Aggiornata' if overwrite else 'Derivata'} da '{base_alt['title']}' con velocità {label} "
+                    f"su {speed_req['start_ms']}–{speed_req['end_ms']} ms"
+                    + (" (audio silenziato)." if muted else ".")
+                )[:1000]
+                new_alt["tradeoffs"] = (
+                    "Proposta aggiornata con velocità modificata. Verifica ritmo e audio o usa Annulla."
+                    if overwrite
+                    else "Velocità modificata come nuova proposta. Verifica ritmo e audio prima di selezionare."
+                )
+                if overwrite:
+                    idx = next(i for i, a in enumerate(alternatives) if a["alternative_id"] == base_alt["alternative_id"])
+                    new_alt["rank"] = base_alt["rank"]
+                    alternatives[idx] = new_alt
+                elif len(alternatives) < 4:
+                    new_alt["rank"] = max(a["rank"] for a in alternatives) + 1
+                    alternatives.append(new_alt)
+                else:
+                    replace_id = speed_req.get("replace_alternative_id")
+                    if replace_id:
+                        if replace_id == base_alt["alternative_id"]:
+                            raise LibraryError("Non puoi sostituire la stessa proposta di partenza.")
+                        idx = next((i for i, a in enumerate(alternatives) if a["alternative_id"] == replace_id), None)
+                        if idx is None:
+                            raise LibraryError("Proposta da sostituire non trovata.")
+                        new_alt["rank"] = alternatives[idx]["rank"]
+                        alternatives[idx] = new_alt
+                    else:
+                        base_copy = deepcopy(base_alt)
+                        base_copy["rank"] = 1
+                        new_alt["rank"] = 2
+                        alternatives = [base_copy, new_alt]
+                for item in alternatives:
+                    item.pop("duration_ms", None)
+                payload.update(alternatives=alternatives)
+                if phase == "content":
+                    payload["take_coverage"] = analysis["take_coverage"]
+            if phase == "video" and not created_alt_id:
                 if state["brand_profile"]:
-                    payload = branded(payload, state["brand_profile"])
+                    payload = branded(payload, state["brand_profile"], db=lib.db)
                 elif isinstance(payload.get("alternatives"), list):
                     # Default only new caption proposals without an explicit visual choice.
                     payload = deepcopy(payload)
@@ -397,11 +793,30 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                         alt["assembled_text"] = " ".join(texts)[:8000]
                         alt["uncertain_edges"] = edges
                         alt["tradeoffs"] = "Taglio ripristinato. Riascolta i raccordi prima di selezionare."
+                    if created_alt_id and alt["alternative_id"] == created_alt_id:
+                        if phase == "content":
+                            alt["assembled_text"] = " ".join(texts)[:8000]
+                        alt["uncertain_edges"] = edges
         except wf.WorkflowValidationError as exc:
             raise LibraryError(str(exc)) from exc
 
         if phase in ("audio", "video") and origin:
             normalized["content_alternative_id"] = origin
+        if created_alt_id:
+            target_alt = _find_alternative(normalized, created_alt_id)
+            mem_analysis = dict(normalized, parent_selection_id=parent_selection_id)
+            _materialize_alt(
+                studio,
+                lib,
+                session,
+                variant,
+                tape,
+                state,
+                phase,
+                mem_analysis,
+                target_alt,
+                audio_lock=parent_selection if phase == "video" else None,
+            )
         analysis_id = f"ana-{phase}-{uuid.uuid4().hex[:16]}"
         store.save_analysis(
             lib.db,
@@ -456,6 +871,102 @@ def preview_path(studio: Any, lib: Any, session: str, variant: str, tape: Any, t
     return path
 
 
+def _materialize_alt(
+    studio: Any,
+    lib: Any,
+    session: str,
+    variant: str,
+    tape: Any,
+    state: dict[str, Any],
+    phase: str,
+    analysis: dict[str, Any],
+    alt: dict[str, Any],
+    *,
+    audio_lock: dict[str, Any] | None = None,
+    allow_previous_video: bool = True,
+) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Materialize an alternative onto an in-memory ``ProjectTape``.
+
+    Returns ``(proposed_tape, applied_clips, applied_cmds, applied_count)``.
+    Never mutates ``tape`` or writes to SQLite, and never allows
+    ``timeline.approve`` or commands outside ``MONTAGE_EDIT_TYPES``.
+    """
+    proposed = tape
+    applied_count = 0
+
+    def _apply_cmd(cmd_type: str, cmd_payload: dict[str, Any]) -> None:
+        nonlocal proposed, applied_count
+        if cmd_type == "timeline.approve" or cmd_type not in MONTAGE_EDIT_TYPES:
+            raise LibraryError(f"Comando non consentito nell'anteprima: {cmd_type!r}.")
+        try:
+            proposed = studio.edit_tape(lib, session, proposed, cmd_type, cmd_payload)
+        except ProjectFormatError as exc:
+            raise LibraryError(f"Comando {cmd_type} non valido: {exc}") from exc
+        applied_count += 1
+
+    if phase == "content":
+        applied_clips = _strip_clips(alt["clips"])
+        applied_cmds: list[dict[str, Any]] = []
+        _apply_cmd("clip.replace", {"clips": applied_clips})
+        _apply_clip_speeds(_apply_cmd, proposed, alt["clips"])
+    elif phase == "audio":
+        applied_clips = _strip_clips(alt["clips"])
+        applied_cmds = list(alt.get("commands") or [])
+        _apply_cmd("clip.replace", {"clips": applied_clips})
+        _apply_clip_speeds(_apply_cmd, proposed, alt["clips"])
+        for cmd in applied_cmds:
+            _apply_cmd(cmd["type"], cmd["payload"])
+    elif phase == "video":
+        resolved_audio_lock = audio_lock if audio_lock is not None else state["locks"].get("audio")
+        parent_id = analysis.get("parent_selection_id")
+        analysis_id = analysis.get("analysis_id")
+        if (
+            allow_previous_video
+            and audio_lock is None
+            and parent_id
+            and parent_id != (resolved_audio_lock or {}).get("selection_id")
+        ):
+            if not any(
+                item["analysis"]["analysis_id"] == analysis_id
+                for item in state.get("previous_video_sources", [])
+            ):
+                raise LibraryError("Proposta non disponibile per queste sorgenti.")
+            resolved_audio_lock = store.get_selection(lib.db, session, variant, parent_id)
+            if not resolved_audio_lock or resolved_audio_lock.get("phase") != "audio":
+                raise LibraryError("Selezione Audio precedente non disponibile.")
+        if not resolved_audio_lock:
+            raise LibraryError("Selezione Audio bloccata richiesta per il Video.")
+        if resolved_audio_lock.get("video_sources"):
+            origin = analysis.get("content_alternative_id")
+            resolved_audio_lock = next(
+                (
+                    source
+                    for source in resolved_audio_lock["video_sources"]
+                    if source["content_alternative_id"] == origin
+                ),
+                None,
+            )
+            if not resolved_audio_lock:
+                raise LibraryError("Ritmo Audio del Video non trovato.")
+        audio_ana = store.get_analysis(lib.db, session, variant, resolved_audio_lock["analysis_id"])
+        audio_alt = _find_alternative(audio_ana, resolved_audio_lock["alternative_id"])
+        inherited_audio_cmds = list(audio_alt.get("commands") or [])
+        effective_clips = alt.get("clips") or audio_alt["clips"]
+        if alt.get("clips"):
+            audio_mapper = timeline_remap.build_clip_mapper(audio_alt["clips"], effective_clips)
+            inherited_audio_cmds = timeline_remap.remap_commands(inherited_audio_cmds, audio_mapper)
+        applied_clips = _strip_clips(effective_clips)
+        applied_cmds = inherited_audio_cmds + _video_commands(alt)
+        _apply_cmd("clip.replace", {"clips": applied_clips})
+        _apply_clip_speeds(_apply_cmd, proposed, effective_clips)
+        for cmd in applied_cmds:
+            _apply_cmd(cmd["type"], cmd["payload"])
+    else:
+        raise LibraryError(f"Fase non supportata per la materializzazione: {phase!r}.")
+
+    return proposed, applied_clips, applied_cmds, applied_count
+
+
 def build_candidate_tape(
     studio: Any,
     lib: Any,
@@ -479,58 +990,9 @@ def build_candidate_tape(
         raise LibraryError("Analisi non trovata per questa fase.")
     alt = _find_alternative(analysis, alternative_id)
 
-    proposed = tape
-
-    def _apply_cmd(cmd_type: str, cmd_payload: dict[str, Any]) -> None:
-        nonlocal proposed
-        if cmd_type == "timeline.approve" or cmd_type not in MONTAGE_EDIT_TYPES:
-            raise LibraryError(f"Comando non consentito nell'anteprima: {cmd_type!r}.")
-        try:
-            proposed = studio.edit_tape(lib, session, proposed, cmd_type, cmd_payload)
-        except ProjectFormatError as exc:
-            raise LibraryError(f"Comando {cmd_type} non valido: {exc}") from exc
-
-    if phase == "content":
-        applied_clips = _strip_clips(alt["clips"])
-        applied_cmds: list[dict[str, Any]] = []
-        _apply_cmd("clip.replace", {"clips": applied_clips})
-    elif phase == "audio":
-        applied_clips = _strip_clips(alt["clips"])
-        applied_cmds = list(alt.get("commands") or [])
-        _apply_cmd("clip.replace", {"clips": applied_clips})
-        for cmd in applied_cmds:
-            _apply_cmd(cmd["type"], cmd["payload"])
-    elif phase == "video":
-        audio_lock = state["locks"].get("audio")
-        parent_id = analysis.get("parent_selection_id")
-        if parent_id and parent_id != (audio_lock or {}).get("selection_id"):
-            if not any(item["analysis"]["analysis_id"] == analysis_id
-                       for item in state.get("previous_video_sources", [])):
-                raise LibraryError("Proposta non disponibile per queste sorgenti.")
-            audio_lock = store.get_selection(lib.db, session, variant, parent_id)
-            if not audio_lock or audio_lock.get("phase") != "audio":
-                raise LibraryError("Selezione Audio precedente non disponibile.")
-        if not audio_lock:
-            raise LibraryError("Selezione Audio bloccata richiesta per l'anteprima Video.")
-        if audio_lock.get("video_sources"):
-            origin = analysis.get("content_alternative_id")
-            audio_lock = next(
-                (
-                    source
-                    for source in audio_lock["video_sources"]
-                    if source["content_alternative_id"] == origin
-                ),
-                None,
-            )
-            if not audio_lock:
-                raise LibraryError("Ritmo Audio del Video non trovato.")
-        audio_ana = store.get_analysis(lib.db, session, variant, audio_lock["analysis_id"])
-        audio_alt = _find_alternative(audio_ana, audio_lock["alternative_id"])
-        applied_clips = _strip_clips(audio_alt["clips"])
-        applied_cmds = list(audio_alt.get("commands") or []) + _video_commands(alt)
-        _apply_cmd("clip.replace", {"clips": applied_clips})
-        for cmd in applied_cmds:
-            _apply_cmd(cmd["type"], cmd["payload"])
+    proposed, applied_clips, applied_cmds, _ = _materialize_alt(
+        studio, lib, session, variant, tape, state, phase, analysis, alt
+    )
 
     # Hash base tape digest + exact applied clips/commands (not random event_ids from edit_tape).
     base_digest = chain(tape)[tape.history_cursor]
@@ -559,10 +1021,14 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
         alt = _find_alternative(analysis, args["alternative_id"])
         assert analysis is not None
         review = {}
+        clip_words: list[list[dict[str, Any]]] = []
+        source_clips: list[dict[str, Any]] | None = None
+        audio_source: dict[str, Any] | None = None
+        durations = {t["asset_id"]: t["metadata"]["duration_ms"] for t in takes}
         if analysis["phase"] == "content":
             evidence = load_evidence(lib, session, {c["asset_id"] for c in alt["clips"]}, text=True)
-            texts, edges, checked = cut_review.inspect(
-                alt, evidence, {t["asset_id"]: t["metadata"]["duration_ms"] for t in takes})
+            texts, edges, checked = cut_review.inspect(alt, evidence, durations)
+            clip_words = cut_review.clip_words(alt["clips"], evidence, durations)
             items = []
             for cut in cut_review.cuts_for(alt):
                 try:
@@ -574,8 +1040,33 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
             for i, t in enumerate(texts):
                 texts[i] = t[:budget]
                 budget -= len(texts[i])
-            review = {"clip_texts": texts, "cuts": items,
+            review = {"clip_texts": texts, "clip_words": clip_words, "cuts": items,
                       "edges": edges, "verified_timing": checked}
+        elif analysis["phase"] == "audio":
+            evidence = load_evidence(lib, session, {c["asset_id"] for c in alt["clips"]}, text=True)
+            clip_words = cut_review.clip_words(alt["clips"], evidence, durations)
+            review = {"clip_texts": [], "clip_words": clip_words, "cuts": [],
+                      "edges": list(alt.get("uncertain_edges") or []), "verified_timing": bool(alt.get("protected_words_ok"))}
+        elif analysis["phase"] == "video":
+            state_for_vid = _compute_state(studio, lib, session, variant, tape, takes)
+            audio_lock, audio_ana, audio_alt = _video_audio_alt(lib, session, variant, state_for_vid, analysis)
+            effective_clips = alt.get("clips") or (audio_alt["clips"] if audio_alt else None)
+            if effective_clips:
+                source_clips = list(effective_clips)
+                if audio_lock and audio_ana and audio_alt:
+                    audio_source = {
+                        "analysis_id": audio_ana["analysis_id"],
+                        "alternative_id": audio_alt["alternative_id"],
+                        "content_alternative_id": (
+                            audio_ana.get("content_alternative_id")
+                            or audio_lock.get("content_alternative_id")
+                            or analysis.get("content_alternative_id")
+                        ),
+                    }
+                evidence = load_evidence(lib, session, {c["asset_id"] for c in source_clips}, text=True)
+                clip_words = cut_review.clip_words(source_clips, evidence, durations)
+                review = {"clip_texts": [], "clip_words": clip_words, "cuts": [],
+                          "edges": [], "verified_timing": bool(audio_alt.get("protected_words_ok") if audio_alt else True)}
         preview_token: str | None = None
         rendered_visuals: list[dict[str, Any]] = []
         if analysis["phase"] in ("content", "audio", "video"):
@@ -624,6 +1115,9 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
         return {
             "alternative_id": alt["alternative_id"],
             "review": review,
+            "clip_words": clip_words,
+            "source_clips": source_clips,
+            "audio_source": audio_source,
             "preview_token": preview_token,
             "rendered_visuals": rendered_visuals,
             "session": session,
@@ -768,6 +1262,17 @@ def _strip_clips(clips: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _apply_clip_speeds(apply_cmd: Any, proposed: Any, clips: list[dict[str, Any]]) -> None:
+    for tape_clip, wf_clip in zip(proposed.view.clips, clips):
+        speed = wf_clip.get("speed_pct", 100)
+        muted = bool(wf_clip.get("muted", False))
+        if speed != 100 or muted:
+            payload: dict[str, Any] = {"clip_id": tape_clip["clip_id"], "speed_pct": speed}
+            if muted:
+                payload["muted"] = True
+            apply_cmd("clip.speed.set", payload)
+
+
 def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None) -> dict[str, Any]:
     """Materialize a locked workflow selection onto ``ProjectTape`` atomically.
 
@@ -797,47 +1302,23 @@ def apply_selection(studio: Any, args: dict[str, Any], access: Any | None = None
             raise LibraryError("Più montaggi in confronto. Scegli un risultato Audio prima di applicare.")
         if phase == "audio" and len(lock.get("video_sources", [])) > 1:
             raise LibraryError("Scegli il Video prima di applicare più ritmi.")
-        applied_commands = 0
-        proposed = tape
 
-        def _apply_cmd(cmd_type: str, cmd_payload: dict[str, Any]) -> None:
-            nonlocal proposed, applied_commands
-            if cmd_type == "timeline.approve" or cmd_type not in MONTAGE_EDIT_TYPES:
-                raise LibraryError(f"Comando non consentito in apply_selection: {cmd_type!r}.")
-            try:
-                proposed = studio.edit_tape(lib, session, proposed, cmd_type, cmd_payload)
-            except ProjectFormatError as exc:
-                raise LibraryError(f"Comando {cmd_type} non valido: {exc}") from exc
-            applied_commands += 1
-
-        if phase == "content":
-            ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
-            alt = _find_alternative(ana, lock["alternative_id"])
-            _apply_cmd("clip.replace", {"clips": _strip_clips(alt["clips"])})
-        elif phase == "audio":
-            ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
-            alt = _find_alternative(ana, lock["alternative_id"])
-            _apply_cmd("clip.replace", {"clips": _strip_clips(alt["clips"])})
-            for cmd in alt.get("commands") or []:
-                _apply_cmd(cmd["type"], cmd["payload"])
-        elif phase == "video":
-            audio_lock = state["locks"].get("audio")
-            if not audio_lock:
-                raise LibraryError("Selezione Audio bloccata richiesta prima di applicare il Video.")
-            if audio_lock.get("video_sources"):
-                audio_lock = next((source for source in audio_lock["video_sources"]
-                                   if source["content_alternative_id"] == lock.get("content_alternative_id")), None)
-                if not audio_lock:
-                    raise LibraryError("Ritmo Audio del Video non trovato.")
-            audio_ana = store.get_analysis(lib.db, session, variant, audio_lock["analysis_id"])
-            audio_alt = _find_alternative(audio_ana, audio_lock["alternative_id"])
-            _apply_cmd("clip.replace", {"clips": _strip_clips(audio_alt["clips"])})
-            for cmd in audio_alt.get("commands") or []:
-                _apply_cmd(cmd["type"], cmd["payload"])
-            video_ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
-            video_alt = _find_alternative(video_ana, lock["alternative_id"])
-            for cmd in _video_commands(video_alt):
-                _apply_cmd(cmd["type"], cmd["payload"])
+        ana = store.get_analysis(lib.db, session, variant, lock["analysis_id"])
+        alt = _find_alternative(ana, lock["alternative_id"])
+        assert ana is not None
+        proposed, _, _, applied_commands = _materialize_alt(
+            studio,
+            lib,
+            session,
+            variant,
+            tape,
+            state,
+            phase,
+            ana,
+            alt,
+            audio_lock=state["locks"].get("audio") if phase == "video" else None,
+            allow_previous_video=False,
+        )
 
         studio._check_sources(lib, session, proposed, verify=True)
         studio._save(lib, session, variant, proposed)
