@@ -387,7 +387,11 @@ def render(
     if videos and clip_sources is None:
         raise MediaError("Video B-roll requires the multi-source renderer.")
     overlays = [(p,c,False) for p,c in images] + [(p,c,True) for p,c in videos]
-    output_ms = sum(s.end_ms - s.start_ms for s in segments)
+    if clip_speeds is not None and (len(clip_speeds) != len(segments) or
+            any(type(n) is not int or not 50 <= n <= 400 for n in clip_speeds)):
+        raise MediaError("Velocità clip non valida.")
+    output_ms = sum(round((s.end_ms - s.start_ms) * 100 / (clip_speeds[i] if clip_speeds else 100))
+                    for i, s in enumerate(segments))
     try:
         validate_window(output_window, output_ms)
         if range_window is not None:
@@ -482,7 +486,7 @@ def render(
     # subtitle/safe-zone coordinates and source-time mapping.
     try:
         motion_groups = prepare_motion_fx(segments, video_fx)
-        transition_fades = compile_dips(segments, video_transitions)
+        transition_fades = compile_dips(segments, video_transitions, speeds=clip_speeds)
     except ValueError as exc:
         raise MediaError(str(exc)) from exc
     components: list[str] = []
@@ -507,7 +511,11 @@ def render(
                      f"tpad=stop_mode=clone:stop_duration=0.1,trim=duration={out_span:.3f},setpts=PTS-STARTPTS")
             if motion_groups.get(i):
                 # Frame windows are relative to the piece start: same frames.
-                chain += "," + motion_filter(motion_groups[i], seg.start_ms + head, size)
+                motions = motion_groups[i]
+                if speed_pct != 100:
+                    motions = [{**fx, **{k: seg.start_ms + round((fx[k]-seg.start_ms)*100/speed_pct)
+                                         for k in ("start_ms", "end_ms")}} for fx in motions]
+                chain += "," + motion_filter(motions, seg.start_ms + head, size)
             if transition_fades.get(i):
                 # Dip fades are clip-local; evaluate them on the clip clock.
                 shift = head * 30 // 1000

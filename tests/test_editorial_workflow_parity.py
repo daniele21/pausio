@@ -171,6 +171,56 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertEqual(len(sessions), 1)
         return sessions[0]["scope"]
 
+    def test_auto_sound_video_and_plan_parity(self):
+        import hashlib
+        import os
+        from unittest.mock import patch
+        from pausio import sound_library as sl, editorial_workflow_service as workflow
+        from test_sound_library import fixture
+
+        base, params, videos = self._video_sources()
+        scope = {"scope": params["scope"], "variant":"draft-a"}
+        row = sl.lookup("U07-M")
+        raw = fixture()
+        path = self.root.joinpath(*sl.relative_path(row))
+        path.parent.mkdir(parents=True)
+        path.write_bytes(raw)
+        with patch.dict(os.environ, {sl.DRIVE_ENV: str(self.root)}), patch.dict(
+                row, sha256=hashlib.sha256(raw).hexdigest()):
+            with self.service.library() as lib:
+                sl.sync(lib)
+            settings = call_tool("pausio_get_sound_library",scope,self.client)["settings"]
+            settings["director"].update(automatic=True,markers=[{"slot":"U07","at_ms":500}])
+            for key,slot in settings["slots"].items():
+                if key != "U07":
+                    slot["sound"]="off"
+            call_tool("pausio_save_sound_profile",dict(params,version=0,settings=settings),self.client)
+            status,_,body=self._http("POST","/api/library/workflow-state",
+                                    {"session":"shoot","variant":"draft-a"})
+            self.assertEqual(status,200)
+            state=json.loads(body)
+            with self.service.library() as lib:
+                tape=self.service._tape(lib,"shoot","draft-a")
+                candidate,token=workflow.build_candidate_tape(
+                    self.service,lib,"shoot","draft-a",tape,state,"video",
+                    videos["alt1"]["analysis_id"],"clean")
+                self.assertEqual(len(candidate.view.audio_clips),1)
+                self.assertEqual(candidate.view.audio_clips[0]["start_ms"],500)
+                self.assertEqual(tape.revision,0)
+                self.assertTrue(token)
+            self.service.mutate("command",dict(base,type="clip.add",
+                payload={"asset_id":self.asset1,"start_ms":0,"end_ms":3000}))
+            args=dict(scope,revision=1,version=1)
+            plan=call_tool("pausio_plan_sound_direction",args,self.client)
+            status,_,raw=self._http("POST","/api/library/plan-sound-direction",
+                                   dict(base,revision=1,version=1))
+            self.assertEqual(status,200)
+            self.assertEqual(plan,json.loads(raw))
+            self.assertEqual(plan["commands"][0]["type"],"audio.add")
+            for bad in ({"scope":"0"*32},{"version":0},{"revision":0}):
+                with self.assertRaises(MCPToolError):
+                    call_tool("pausio_plan_sound_direction",dict(args,**bad),self.client)
+
     def test_sound_round_trip(self):
         import hashlib
         import os

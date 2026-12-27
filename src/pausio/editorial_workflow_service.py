@@ -1058,11 +1058,30 @@ def _materialize_alt(
             audio_mapper = timeline_remap.build_clip_mapper(audio_alt["clips"], effective_clips)
             inherited_audio_cmds = timeline_remap.remap_commands(inherited_audio_cmds, audio_mapper)
         applied_clips = _strip_clips(effective_clips)
+        sound = state.get("sound_profile")
+        automatic = sound and sound["settings"].get("director", {}).get("automatic")
+        # A previous score can extend beyond a shorter recut. Only release
+        # unchanged Director placements in the private candidate before replacing clips.
+        removals = []
+        if automatic:
+            from .sound_director import for_variant, managed_clips
+            for clip_id in managed_clips(proposed.view):
+                _apply_cmd("audio.remove", {"clip_id": clip_id})
+                removals.append({"type": "audio.remove", "payload": {"clip_id": clip_id}})
         applied_cmds = inherited_audio_cmds + _video_commands(alt)
         _apply_cmd("clip.replace", {"clips": applied_clips})
         _apply_clip_speeds(_apply_cmd, proposed, effective_clips)
         for cmd in applied_cmds:
             _apply_cmd(cmd["type"], cmd["payload"])
+        if automatic:
+            applied_cmds = removals + applied_cmds
+            plan = for_variant(lib, proposed, sound, sound["profile_id"])
+            if plan["missing"]:
+                raise LibraryError("Sincronizza i suoni o disattiva la regia automatica: " +
+                                   ", ".join(plan["missing"]))
+            for command in plan["commands"]:
+                _apply_cmd(command["type"], command["payload"])
+            applied_cmds.extend(plan["commands"])
     else:
         raise LibraryError(f"Fase non supportata per la materializzazione: {phase!r}.")
 

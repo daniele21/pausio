@@ -424,3 +424,7 @@ their original masters. No auto-approval or export.
 ## Moltisanti Signature Audio
 
 [Setup e flusso UI/MCP](BRAND_SOUND_LIBRARY.md) per `pausio_get_sound_library`, `pausio_sync_sound_library`, `pausio_audition_brand_sound` e `pausio_save_sound_profile`.
+
+### M3 · Regia sonora
+
+[Le istruzioni per la regia](BRAND_SOUND_LIBRARY.md) coprono la modalità automatica nelle proposte Video e il piano sulla bozza. Usa `pausio_plan_sound_direction` con scope, variant, revision e version correnti. In Studio usa **Calcola sulla bozza**. Esamina le omissioni prima del batch v11 e verifica la preview. Il consenso Director completo rimane obbligatorio per MCP.

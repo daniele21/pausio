@@ -116,7 +116,17 @@ _SOUND_SETTINGS = _object(
         offset_ms={"type":"integer","minimum":-5000,"maximum":5000})
         for k in _sounds.FIELDS}))
 
+_SOUND_SETTINGS["properties"]["director"] = _object(
+    automatic={"type":"boolean"}, visuals={"type":"boolean"},
+    hook_ms={**_TIME,"maximum":3600000}, spacing_ms={**_TIME,"maximum":10000},
+    max_cues={"type":"integer","minimum":1,"maximum":12},
+    markers={"type":"array","maxItems":12,"items":_object(
+        slot={"type":"string","enum":[k for k in _sounds.FIELDS if k=="complete" or k.startswith("U")]},
+        at_ms={**_TIME,"maximum":3600000})})
+
 MONTAGE_TOOLS = [
+    _tool("pausio_plan_sound_direction", "Full Director. Read-only v11 sound plan for a draft. Use revision/version from get_sound_library. Inspect missing/skipped and stage returned commands with stage_montage_edits on same revision. For automatic Video proposals save settings.director.automatic=true. hook_ms and spacing_ms 0 mean auto. Markers use output ms.",
+          _object(**_SOUND_EDIT,version=_TIME)) ,
     _tool("pausio_get_sound_library", "Full Director. Read Moltisanti Signature catalog, cached IDs, variant settings and version. Use cached asset_id and asset_filename directly in audio.add clip.asset_sha256 and clip.filename. No import.",
           _object(**_SOUND_SCOPE)),
     _tool("pausio_sync_sound_library", "Full Director. Start local Drive mirror sync. Poll get_sound_library until sync.status is done or failed. No paths accepted.",

@@ -268,6 +268,7 @@ export interface ArchivedRecord {
 }
 
 export interface WorkflowState {
+  sound_profile?: { version: number; settings: { director: { automatic: boolean }; intensity: string } };
   previous_video_sources?: Array<{source: VideoSource; analysis: VideoAnalysis}>;
   brand_default?: string;
   director_outro?: {template:string; instruction:string};

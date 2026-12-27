@@ -25,3 +25,37 @@ Con accesso Director all'intera sessione usa questi strumenti con scope e varian
 4. `pausio_save_sound_profile` salva le preferenze con controllo di concorrenza. Rileggi il profilo risolto prima di preparare il montaggio.
 
 Le preferenze guidano il Director. Il salvataggio lascia invariata la timeline. Per applicare un suono disponibile usa il comando audio.add con asset_sha256 e filename della clip valorizzati da catalog.asset_id e catalog.asset_filename. Verifica la preview e mantieni l'approvazione umana per l'export.
+
+## M3 · Regia sonora
+
+Apri **Brand Kit → Regia sonora** con una variante selezionata e Moltisanti Signature attivo. Configura gli eventi e salva le preferenze audio.
+
+- **Applica alle proposte Video** abilita il calcolo durante la costruzione delle anteprime e l'applicazione della proposta Video. È disattivato inizialmente anche sulle varianti precedenti. Un WAV necessario assente blocca questa modalità e indica gli ID da sincronizzare.
+- **Calcola sulla bozza** esamina il montaggio corrente. Mostra tempi, guadagni, motivi e omissioni. **Applica alla bozza** verifica nuovamente la proposta e invia un gruppo di comandi v11. Con una cache parziale puoi applicare i soli suoni disponibili a una bozza senza regia precedente. La sostituzione di una regia esistente richiede tutti i suoni previsti.
+- Per sospendere l'automatismo togli la spunta. Per rimuovere i posizionamenti automatici esistenti scegli intensità off, salva, calcola e applica. Le clip manuali o ritoccate sono preservate. Dopo un cambio di ritmo ricalcola la bozza.
+
+### Scelte del Director
+
+| Segnale | Regola |
+| --- | --- |
+| Hook | Imposta la fine in ms di uscita. Con 0 viene usata la prima fine sottotitolo fra 1 e 5,5 s, poi il primo stacco fra 0,9 e 5,5 s, infine un terzo del video fino a 3 s. È una stima temporale. Usa il testo per scegliere il punto preciso via MCP o Studio. |
+| Salita e accento | La salita termina sull'hook. With Impact usa la durata della salita prima della coda ed esclude il secondo colpo. Gli offset si sommano agli ancoraggi. |
+| Musica | Ripresa ogni 90 s, dissolvenze brevi, bus music. Una traccia manuale sul bus music ha precedenza. Il mixer esistente rimane invariato. |
+| Zoom e transizioni | U14 o U15 secondo la scala. Sweep, stacchi dip e B-roll usano U13. |
+| Overlay e scene | Testo U06, metriche U07, codice U08, permessi U01, processi U09, immagini e card U05, insight U03, takeaway con accento di completamento. |
+| Marker | Fino a 12 eventi espliciti in ms di uscita, fra U01–U16 e complete. Ad esempio aggiungi complete alla comparsa della risposta AI. Hanno precedenza sulle associazioni visive. |
+| Chiusura | La firma termina alla fine del corpo, prima della card aggiunta dal renderer. La scelta A/B/off nella proposta prevale sul valore di variante. |
+
+Il limite configurabile di 1–12 posizionamenti riguarda il piano, musica inclusa. La timeline v11 ammette 16 clip audio complessive. Il planner riserva spazio alle clip manuali. Gli accenti visivi e i marker rispettano una distanza minima dagli attacchi già occupati. Con distanza 0 usa 450 ms per dynamic, 800 per creator, 1700 per documentary e 1000 per auto. Controlla gli eventi esclusi prima di applicare.
+
+### MCP
+
+1. Con consenso Director completo leggi `pausio_get_sound_library`. Conserva gli slot e modifica `settings.director` tramite `pausio_save_sound_profile`. Esempio del sotto-oggetto per un video con hook a 2,35 s e risultato a 8,4 s
+
+```json
+{"automatic":true,"visuals":true,"hook_ms":2350,"spacing_ms":800,"max_cues":10,"markers":[{"slot":"complete","at_ms":8400}]}
+```
+
+2. Nel workflow v2 inserisci le istruzioni visive nella proposta Video. Pausio calcola i suoni dopo le istruzioni visive sul candidato. Non duplicarli nel payload Video. Rigenera la preview dopo le modifiche.
+3. Per una bozza già montata chiama `pausio_plan_sound_direction` con scope, variant, revision e version aggiornati. È una lettura. Controlla cues, skipped, missing e blocked. Verifica e applica i commands tramite gli strumenti di montaggio esistenti solo sulla stessa revisione. Salta i batch vuoti. Ricalcola dopo cambi di profilo o revisione.
+4. Verifica la voce e i raccordi su una preview renderizzata. La conferma finale resta umana.

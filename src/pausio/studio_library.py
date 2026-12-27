@@ -743,6 +743,8 @@ class SessionStudio:
                         item["analysis_id"],
                         item["alternative_id"],
                     )
+                    if token != item["token"]:
+                        raise LibraryError("Configurazione anteprima cambiata. Ricalcola la proposta.")
                     paths = self._check_sources(lib, session, candidate, verify=True)
                     clips = candidate.view.clips
                     duration = timeline_remap.total_output_ms(clips) + tail_ms(candidate)

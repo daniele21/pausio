@@ -38,9 +38,16 @@ def options(slot):
     return ["auto", "off"] + [k for k in sounds.CATALOG if k.startswith(prefix)]
 
 
+def director_defaults():
+    from .sound_director import DEFAULT
+
+    return {**DEFAULT, "markers": []}
+
+
 def defaults():
     return {
         "profile": "auto",
+        "director": director_defaults(),
         "intensity": "balanced",
         "slots": {
             key: {"sound": "auto", "gain_db": gain, "offset_ms": 0}
@@ -54,7 +61,13 @@ def validate(value):
         if not isinstance(obj, dict) or set(obj) != set(keys):
             raise LibraryError("Campi del profilo sonoro non validi.")
 
-    names(value, ("profile", "intensity", "slots"))
+    from .sound_director import validate as validate_director
+
+    if isinstance(value, dict) and "director" in value:
+        names(value, ("profile", "intensity", "slots", "director"))
+        validate_director(value["director"])
+    else:
+        names(value, ("profile", "intensity", "slots"))
     if value["profile"] not in PROFILES or value["intensity"] not in LEVELS:
         raise LibraryError("Profilo o intensità non validi.")
     names(value["slots"], FIELDS)
@@ -99,6 +112,7 @@ def read(db, session, variant, outro):
     ).fetchone()
     settings = json.loads(row[1]) if row else defaults()
     validate(settings)
+    settings.setdefault("director", director_defaults())
     return {
         "profile_id": BRAND,
         "version": row[0] if row else 0,
@@ -115,6 +129,7 @@ def save(lib, session, variant, args):
         previous = read(lib.db, session, variant, "A")
         if type(args["version"]) is not int or previous["version"] != args["version"]:
             raise LibraryError("Versione audio superata. Ricarica prima di salvare.")
+        value = {**value, "director": value.get("director", previous["settings"]["director"])}
         lib.db.execute(
             "INSERT OR REPLACE INTO sound_profile_v1 VALUES (?,?,?,?)",
             (session, variant, args["version"] + 1, json.dumps(value)),
@@ -149,6 +164,7 @@ def sample(access, tape, lib, item, start):
 
 
 OPERATIONS = {
+    "plan_sound_direction": ("revision", "version"),
     "get_sound_library": (),
     "sync_sound_library": ("revision",),
     "save_sound_profile": ("revision", "version", "settings"),
@@ -162,7 +178,7 @@ def handle(studio, op, args, access=None):
     # The local Brand Kit can be browsed before creating the first project.
     # MCP always enters the scoped branch, including read-only requests.
     if access is None and isinstance(args, dict) and "session" not in args:
-        if op == "save_sound_profile":
+        if op in ("save_sound_profile", "plan_sound_direction"):
             raise LibraryError("Seleziona un montaggio.")
         studio._keys(args, OPERATIONS[op])
         with studio.lock, studio.library() as lib:
@@ -182,13 +198,27 @@ def handle(studio, op, args, access=None):
             _check_revision(tape, args["revision"])
             if studio.closed or studio.job["status"] == "running":
                 raise LibraryError("Studio chiuso o elaborazione in corso.")
-            if access is not None:
+            if access is not None and op != "plan_sound_direction":
                 access.limit(access.montage.experiment_writes, 12)
         store.ensure_tables(lib.db)
         if op == "sync_sound_library":
             studio.sound_sync.start(studio, access.scope if access is not None else None)
         elif op == "save_sound_profile":
+
+            def same_video(item):
+                return (
+                    item
+                    and item["session"] == session
+                    and item["variant"] == variant
+                    and item["phase"] == "video"
+                )
+
+            if same_video(studio.preview_active) or any(map(same_video, studio.preview_queue)):
+                raise LibraryError("Attendi le anteprime Video prima di cambiare regia.")
             save(lib, session, variant, args)
+            for token, item in list(studio.preview_recent.items()):
+                if same_video(item):
+                    del studio.preview_recent[token]
         elif op == "audition_brand_sound":
             item = sounds.lookup(args["sound_id"])
             if access is None:
@@ -198,9 +228,18 @@ def handle(studio, op, args, access=None):
             "SELECT template FROM editorial_outro_v1 WHERE session=? AND variant=? AND profile_id=?",
             (session, variant, BRAND),
         ).fetchone()
-        return _response(
-            studio, lib, tape.revision, read(lib.db, session, variant, row[0] if row else "A")
-        )
+        profile = read(lib.db, session, variant, row[0] if row else "A")
+        if op == "plan_sound_direction":
+            from .sound_director import for_variant
+
+            if type(args["version"]) is not int or profile["version"] != args["version"]:
+                raise LibraryError("Preferenze cambiate. Ricarica la regia.")
+            brand = lib.db.execute(
+                "SELECT profile_id FROM editorial_brand_v2 WHERE session=? AND variant=?",
+                (session, variant),
+            ).fetchone()
+            return for_variant(lib, tape, profile, brand[0] if brand else BRAND)
+        return _response(studio, lib, tape.revision, profile)
 
 
 def _listen(lib, args):

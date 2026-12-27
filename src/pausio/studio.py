@@ -1417,7 +1417,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             elif action == "workflow-brief":
                 from pausio import editorial_workflow_service as wf_service
                 result = wf_service.save_brief(service, self._read_json())
-            elif action in {"get-sound-library", "sync-sound-library", "save-sound-profile",
+            elif action in {"plan-sound-direction", "get-sound-library", "sync-sound-library", "save-sound-profile",
                             "audition-brand-sound"}:
                 from . import sound_profile
                 result = sound_profile.handle(service, action.replace("-", "_"), self._read_json())

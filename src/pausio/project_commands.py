@@ -542,6 +542,13 @@ def _validate_multi_audio_clips(items, total):
         raise ProjectFormatError("Traccia audio fuori dalla timeline; modifica prima il suo intervallo.")
 
 
+def _audio_extent(clips):
+    # Keep older v11 projects readable if a speed edit shortened the body.
+    # The renderer independently enforces the actual output bound.
+    from .timeline_remap import total_output_ms
+    return max(total_output_ms(clips), sum(c["end_ms"]-c["start_ms"] for c in clips))
+
+
 def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
     """Ordered, repeatable source intervals; output time is derived, never edited."""
     clips: list[dict] = []
@@ -595,7 +602,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             approved = False
             continue
         if kind.startswith("audio."):
-            total = sum(c["end_ms"]-c["start_ms"] for c in clips)
+            total = _audio_extent(clips)
             if kind == "audio.add":
                 _object(payload, {"clip"}, kind)
                 row = _audio_clip(payload["clip"], total, multi=True)
@@ -927,7 +934,7 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
             validate_scenes(scene_templates, total, profile_accent=True)
             validate_image_overlays(image_overlays, total)
             validate_video_overlays(video_overlays, total)
-            _validate_multi_audio_clips(audio_clips, total)
+            _validate_multi_audio_clips(audio_clips, _audio_extent(clips))
         except ValueError as exc:
             raise ProjectFormatError("Modifica prima le scene che uscirebbero dalla timeline.") from exc
         # A trim/move/split must not silently drop or re-anchor existing FX.
@@ -951,10 +958,16 @@ def _replay_multi(commands: tuple[dict, ...]) -> ProjectView:
                                              for sha, cues in source_captions.items()))
 
 
+def output_time(clip, source_ms):
+    return clip["output_start_ms"] + round(
+        (source_ms - clip["start_ms"]) * 100 / clip.get("speed_pct", 100)
+    )
+
+
 def multi_output_graphics(tape: ProjectTape) -> list[dict]:
     by_clip = {c["clip_id"]: c for c in multi_output_clips(tape)}
-    return [{**g, "start_ms": g["start_ms"] + by_clip[g["segment_id"]]["output_start_ms"] - by_clip[g["segment_id"]]["start_ms"],
-             "end_ms": g["end_ms"] + by_clip[g["segment_id"]]["output_start_ms"] - by_clip[g["segment_id"]]["start_ms"]}
+    return [{**g, "start_ms": output_time(by_clip[g["segment_id"]], g["start_ms"]),
+             "end_ms": output_time(by_clip[g["segment_id"]], g["end_ms"])}
             for g in tape.view.graphic_overlays]
 
 
