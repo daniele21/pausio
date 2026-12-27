@@ -12,6 +12,13 @@ from . import sound_library as sounds
 from .media_library import LibraryError
 
 BRAND = "moltisanti_signature"
+QUALITY_RANGES = {
+    "silence_ms": (1000, 250, 5000),
+    "silence_db": (-50, -80, -25),
+    "peak_tenths": (-10, -60, 0),
+    "sync_tolerance_ms": (50, 0, 500),
+}
+QUALITY_DEFAULTS = {k: v[0] for k, v in QUALITY_RANGES.items()}
 PROFILES = ("auto", "creator", "dynamic", "documentary")
 LEVELS = ("off", "minimal", "balanced", "expressive")
 FIELDS = {
@@ -48,6 +55,7 @@ def director_defaults():
 def defaults():
     return {
         "profile": "auto",
+        "quality": dict(QUALITY_DEFAULTS),
         "smart_mix": {**smart_mix.DEFAULT, "mode": "inherit"},
         "director": director_defaults(),
         "intensity": "balanced",
@@ -65,6 +73,13 @@ def validate(value):
 
     from .sound_director import validate as validate_director
 
+    if isinstance(value, dict) and "quality" in value:
+        quality = value["quality"]
+        names(quality, QUALITY_RANGES)
+        for key, (_, low, high) in QUALITY_RANGES.items():
+            if type(quality[key]) is not int or not low <= quality[key] <= high:
+                raise LibraryError(f"Soglia di controllo non valida per {key}.")
+        value = {k: v for k, v in value.items() if k != "quality"}
     if isinstance(value, dict) and "smart_mix" in value:
         try:
             smart_mix.validate(value["smart_mix"], profile=True)
@@ -121,6 +136,7 @@ def read(db, session, variant, outro):
     settings = json.loads(row[1]) if row else defaults()
     validate(settings)
     settings.setdefault("director", director_defaults())
+    settings.setdefault("quality", dict(QUALITY_DEFAULTS))
     settings.setdefault("smart_mix", {**smart_mix.DEFAULT, "mode": "inherit"})
     return {
         "profile_id": BRAND,
@@ -173,6 +189,7 @@ def sample(access, tape, lib, item, start):
 
 
 OPERATIONS = {
+    "check_sound_quality": ("revision", "version"),
     "plan_sound_direction": ("revision", "version"),
     "get_sound_library": (),
     "sync_sound_library": ("revision",),
@@ -183,6 +200,14 @@ OPERATIONS = {
 
 def handle(studio, op, args, access=None):
     from .editorial_workflow_service import _check_revision, _resolve_context
+
+    if op == "check_sound_quality":
+        from .sound_quality_service import QualityRequest
+
+        # Session tools dispatch under the Studio lock. Defer the scan until
+        # the HTTP handler exits that section and revalidate the grant twice.
+        request = QualityRequest(args)
+        return request if access is not None else request.run(studio)
 
     # The local Brand Kit can be browsed before creating the first project.
     # MCP always enters the scoped branch, including read-only requests.

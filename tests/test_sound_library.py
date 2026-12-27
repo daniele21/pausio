@@ -62,6 +62,22 @@ class SoundLibraryTests(unittest.TestCase):
                 v["slots"]["music"].update(change)
                 profile.validate(v)
 
+    def test_quality_settings_are_bounded(self):
+        for key, bad in (
+            ("silence_db", -81),
+            ("silence_ms", 0),
+            ("sync_tolerance_ms", 501),
+            ("peak_tenths", True),
+            ("filter", "anull"),
+        ):
+            with self.subTest(key=key), self.assertRaises(LibraryError):
+                settings = profile.defaults()
+                settings["quality"][key] = bad
+                profile.validate(settings)
+        old = profile.defaults()
+        del old["quality"]
+        profile.validate(old)
+
     def test_resumable_cache_and_tamper(self):
         with tempfile.TemporaryDirectory() as tmp, MediaLibrary(Path(tmp) / "studio") as lib:
             source = Path(tmp) / "drive"

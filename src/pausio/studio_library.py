@@ -62,6 +62,7 @@ class SessionStudio:
         self.lock = threading.RLock()
         from .sound_library import SoundSync
         self.sound_sync = SoundSync()
+        self.quality_lock = threading.Lock()
         self.verify_lock = threading.Lock()
         self.verified = OrderedDict()
         self._waveforms: OrderedDict[tuple[str, str], dict] = OrderedDict()

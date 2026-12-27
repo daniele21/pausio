@@ -56,3 +56,26 @@
 }
 .sound-panel .direction input[type=checkbox] { width: 18px; height: 18px; }
 .sound-panel .direction button { white-space: normal; }
+.sound-quality {
+    margin-top: 16px;
+    border-top: 1px solid #8797aa66;
+}
+.sound-quality .sound-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr));
+}
+.sound-quality dl div {
+    padding: 10px;
+    border-radius: 8px;
+    background: #8797aa1a;
+}
+.sound-quality dt { font-size: 13px; }
+.sound-quality dd {
+    margin: 4px 0 0;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+.sound-quality ul { padding-inline-start: 18px; }
+.sound-quality li { margin-block: 8px; }
+.sound-quality [data-result='pass'] { color: #87ddbc; }
+.sound-quality [data-result='review'] { color: #ffc083; }
+.sound-quality [data-result='fail'] { color: #ff9a94; }

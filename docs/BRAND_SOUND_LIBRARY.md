@@ -108,3 +108,24 @@ pausio studio
 ```
 
 Conserva la variabile Drive descritta in M1. Riconnetti il profilo pausio con lo stesso eseguibile della virtualenv e argomento mcp. Il controllo locale usa stdio e verifica tool e schema M4. Sul tunnel richiama pausio_get_capabilities e confronta tools_fingerprint con il valore locale. M3 e M4 hanno entrambi 67 tool. M4 espone anche feature_flags.smart_mix.available. Se necessario aggiorna il catalogo degli strumenti nel client.
+
+## M5 · Controllo qualità audio e sincronizzazione
+
+In **Brand Kit → Controllo qualità audio** scegli **Verifica audio**. La prima verifica può avvenire prima del render. Controlla la densità degli accenti, le sovrapposizioni e la disponibilità dei canali vocali. Con Moltisanti Signature confronta inoltre le clip gestite dal Director con un nuovo piano calcolato sugli effetti visivi della timeline e verifica il mixer. Le tracce modificate manualmente restano manuali.
+
+Genera l'anteprima completa della bozza e ripeti la verifica. Solo con questa anteprima Pausio misura volume integrato, picco reale, dinamica e silenzi del mix decodificato. Un risultato parziale resta da verificare. Se la revisione, le preferenze, il catalogo o il file cambiano durante la misura, ripeti il controllo.
+
+| Preferenza in settings.quality | Default | Intervallo |
+| --- | --- | --- |
+| silence_ms | 1000 | 250–5000 ms |
+| silence_db | −50 | −80…−25 dB |
+| peak_tenths | −10 | −60…0 decimi di dBTP |
+| sync_tolerance_ms | 50 | 0–500 ms |
+
+L'interfaccia mostra i picchi in dBTP. Con mastering attivo valgono il limite del master e il suo target di volume con tolleranza di 1 LU. Altrimenti la fascia di riferimento è −24…−12 LUFS. Le soglie servono alla revisione e non alterano il mix. Il confronto temporale riguarda gli eventi della timeline. Ascolta il parlato e guarda i raccordi per verificare comprensibilità e sincronizzazione percepita.
+
+**Confronto.** Lo storico temporaneo mostra fino a tre misure di anteprime nella stessa sessione, identificate da variante, revisione e versione del profilo. Confronta lo stesso taglio a intensità minimal, balanced ed expressive. Applica la regia a ciascuna bozza prima del render. Svuota lo storico dal pannello oppure ricarica la pagina.
+
+**MCP.** Dopo aver letto pausio_get_sound_library, usa pausio_save_sound_profile per modificare le soglie. Chiama pausio_check_sound_quality con scope, variant, revision e version correnti. Occorre un consenso Director completo con audio. La misura di un'anteprima usa una lettura audio del budget. Il rapporto contiene solo indicatori e messaggi. Non inviare percorsi o media. Per confrontare varianti autorizzate conserva i risultati delle singole chiamate con metrics.preview_measured vero. Il controllo non applica modifiche e non autorizza l'export.
+
+Con M5 il bridge espone 68 strumenti e feature_flags.sound_quality.available. Verifica sia la build locale con scripts/check_audio_mcp.py sia il fingerprint sul tunnel.

@@ -390,7 +390,11 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertIn("version", schemas["pausio_plan_sound_direction"]["required"])
         mix = schemas["pausio_save_sound_profile"]["properties"]["settings"]["properties"]["smart_mix"]
         self.assertEqual(mix["properties"]["mode"]["enum"], ["inherit","on","off"])
-        self.assertEqual(len(TOOLS), 67)
+        qa = next(t for t in TOOLS if t["name"] == "pausio_check_sound_quality")
+        self.assertTrue(qa["annotations"]["readOnlyHint"])
+        self.assertEqual(set(qa["inputSchema"]["required"]), {"scope","variant","revision","version"})
+        self.assertIn("quality", schemas["pausio_save_sound_profile"]["properties"]["settings"]["properties"])
+        self.assertEqual(len(TOOLS), 68)
         review = schemas["pausio_save_editorial_analysis"]["properties"]
         self.assertEqual(review["alternatives"]["maxItems"], 4)
         self.assertFalse(review["restore_cut"]["additionalProperties"])
