@@ -63,6 +63,8 @@ ALLOWED_VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".m4v", ".mkv", ".webm"})
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/favicon.ico": ("favicon.ico", "image/x-icon"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
     "/library": ("library.html", "text/html; charset=utf-8"),
     "/library.css": ("library.css", "text/css; charset=utf-8"),
     "/library_monitor.js": ("library_monitor.js", "text/javascript; charset=utf-8"),
@@ -1661,12 +1663,6 @@ class StudioHandler(BaseHTTPRequestHandler):
         if not self._check_local_host():
             return
         path = urlsplit(self.path).path
-        if path == "/favicon.ico":
-            # Browsers request this even without a declared icon. A deliberately
-            # empty response avoids a misleading 404 without adding new assets.
-            self._headers(204, 0, "image/x-icon")
-            self.end_headers()
-            return
         if path in ASSETS:
             file_name, mime = ASSETS[path]
             try:
@@ -1807,8 +1803,14 @@ class StudioHandler(BaseHTTPRequestHandler):
         if not self._check_local_host():
             return
         path = urlsplit(self.path).path
-        if path == "/favicon.ico":
-            self._headers(204, 0, "image/x-icon")
+        if path in ("/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"):
+            file_name, mime = ASSETS[path]
+            try:
+                size = (STATIC_DIR / file_name).stat().st_size
+            except OSError:
+                self._failed(500, "Asset UI non disponibile.")
+                return
+            self._headers(200, size, mime)
             self.end_headers()
             return
         if path == "/api/library/media":

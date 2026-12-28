@@ -182,8 +182,8 @@ export function QuickCutDrawer({
       height: 84,
       waveColor: 'rgba(134, 212, 197, 0.55)',
       progressColor: '#86d4c5',
-      cursorColor: '#f1f0ee',
-      cursorWidth: 2,
+      cursorColor: 'transparent',
+      cursorWidth: 0,
       barWidth: 2,
       barGap: 1,
       barRadius: 2,
@@ -261,12 +261,60 @@ export function QuickCutDrawer({
     }
   }, [selStartMs, selEndMs, actionMode, activeClip, clipDurSec, viewMode, clipPeaks]);
 
-  // Keep WaveSurfer cursor synced to video playhead
+  // Keep playheadMs synced at 60fps with native <video> playback and scrubbing
   useEffect(() => {
-    if (!wsRef.current || !activeClip || playheadMs === null) return;
-    const rel = Math.max(0, Math.min(clipDurSec, (playheadMs - activeClip.start_ms) / 1000));
-    wsRef.current.setTime(rel);
-  }, [playheadMs, activeClip, clipDurSec]);
+    if (!open) return;
+    const el = videoRef.current;
+    if (!el) return;
+    let rafId = 0;
+
+    const syncNow = () => {
+      if (!Number.isFinite(el.currentTime)) return;
+      setPlayheadMs(Math.round(el.currentTime * 1000));
+    };
+
+    const tick = () => {
+      syncNow();
+      if (!el.paused && !el.ended) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const onPlay = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(tick);
+    };
+    const onStop = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      syncNow();
+    };
+
+    el.addEventListener('play', onPlay);
+    el.addEventListener('pause', onStop);
+    el.addEventListener('ended', onStop);
+    el.addEventListener('timeupdate', syncNow);
+    el.addEventListener('seeked', syncNow);
+    if (!el.paused && !el.ended) onPlay();
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      el.removeEventListener('play', onPlay);
+      el.removeEventListener('pause', onStop);
+      el.removeEventListener('ended', onStop);
+      el.removeEventListener('timeupdate', syncNow);
+      el.removeEventListener('seeked', syncNow);
+    };
+  }, [open, safeClipIdx, activeClip?.asset_id]);
+
+  const playheadPct = useMemo(() => {
+    if (!activeClip || playheadMs === null) return 0;
+    const span = Math.max(1, activeClip.end_ms - activeClip.start_ms);
+    return Math.min(100, Math.max(0, ((playheadMs - activeClip.start_ms) / span) * 100));
+  }, [activeClip, playheadMs]);
 
   function seekVideo(clip: ClipRange, sourceMs: number) {
     stopPlayRef.current();
@@ -765,7 +813,14 @@ export function QuickCutDrawer({
                     <div className="qcd-wave-loading">Estrazione forma d’onda reale…</div>
                   ) : (
                     <>
-                      <div ref={waveContainerRef} className="qcd-wave-canvas" />
+                      <div className="qcd-wave-stage">
+                        <div ref={waveContainerRef} className="qcd-wave-canvas" />
+                        <div
+                          className="qcd-wave-playhead"
+                          style={{ left: `${playheadPct}%` }}
+                          aria-hidden="true"
+                        />
+                      </div>
                       <div ref={timelineRef} className="qcd-wave-timeline" />
                       <p className="wf-muted" style={{ margin: '6px 0 0', fontSize: '11.5px' }}>
                         Trascina sulla forma d’onda per creare la selezione e sposta le maniglie laterali.

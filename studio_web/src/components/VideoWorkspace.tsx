@@ -7,6 +7,7 @@ import { fetchWorkflowAlternative, workflowPreviewFrameUrl } from '../api/client
 import type { TakeItem, VideoAlternative, VideoChoice, WorkflowState } from '../api/types';
 import { formatMs, sumClipDurationMs } from '../utils/format';
 import { AlternativePreview } from './AlternativePreview';
+import { BatchPreviewButton, QueueStatusPill } from './PreviewQueueDrawer';
 import { DetailTabs } from './DetailTabs';
 import { QuickCutDrawer } from './QuickCutDrawer';
 import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
@@ -424,11 +425,27 @@ export function VideoWorkspace({
       ) : (
         <div className="wf-split">
           {/* Layer 1: minimal scannable comparison list */}
-          <div
-            className="wf-alt-list"
-            role="listbox"
-            aria-label="Direzioni visive"
-          >
+          <div className="wf-alt-col">
+            {analysis ? (
+              <div className="pq-list-bar">
+                <BatchPreviewButton
+                  session={workflow.session}
+                  variant={workflow.variant}
+                  revision={workflow.revision}
+                  phase="video"
+                  items={alternatives.map((a) => ({
+                    analysisId: analysis.analysis_id,
+                    alternativeId: a.alternative_id,
+                  }))}
+                  disabled={selecting || historical}
+                />
+              </div>
+            ) : null}
+            <div
+              className="wf-alt-list"
+              role="listbox"
+              aria-label="Direzioni visive"
+            >
             {alternatives.map((alt) => {
               const isInspected = alt.alternative_id === inspectedId;
               const altKey = analysis ? `${analysis.analysis_id}::${alt.alternative_id}` : '';
@@ -474,6 +491,14 @@ export function VideoWorkspace({
                       {alt.direction_label ? (
                         <span className="pill">{alt.direction_label}</span>
                       ) : null}
+                      {analysis ? (
+                        <QueueStatusPill
+                          phase="video"
+                          analysisId={analysis.analysis_id}
+                          alternativeId={alt.alternative_id}
+                          revision={workflow.revision}
+                        />
+                      ) : null}
                     </div>
                   </div>
 
@@ -491,6 +516,7 @@ export function VideoWorkspace({
                 </button>
               );
             })}
+            </div>
           </div>
 
           {/* Layer 2 (Video-first hero stage + side inspector with tabs) */}

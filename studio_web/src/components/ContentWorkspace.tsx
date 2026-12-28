@@ -15,6 +15,7 @@ import {
   sumClipDurationMs,
 } from '../utils/format';
 import { AlternativePreview } from './AlternativePreview';
+import { BatchPreviewButton, QueueStatusPill } from './PreviewQueueDrawer';
 import { CutReview } from './CutReview';
 import { DetailTabs } from './DetailTabs';
 import { QuickCutDrawer } from './QuickCutDrawer';
@@ -322,11 +323,25 @@ export function ContentWorkspace({
 
       <div className="wf-split">
         {/* Layer 1: minimal scannable comparison list */}
-        <div
-          className="wf-alt-list"
-          role="listbox"
-          aria-label="Proposte narrative"
-        >
+        <div className="wf-alt-col">
+          <div className="pq-list-bar">
+            <BatchPreviewButton
+              session={workflow.session}
+              variant={workflow.variant}
+              revision={workflow.revision}
+              phase="content"
+              items={alternatives.map((a) => ({
+                analysisId: analysis.analysis_id,
+                alternativeId: a.alternative_id,
+              }))}
+              disabled={selecting}
+            />
+          </div>
+          <div
+            className="wf-alt-list"
+            role="listbox"
+            aria-label="Proposte narrative"
+          >
           {alternatives.map((alt) => {
             const isInspected = alt.alternative_id === inspectedId;
             const isLocked =
@@ -363,6 +378,12 @@ export function ContentWorkspace({
                     ) : isLocked ? (
                       <span className="pill pill-selected">Scelta ✓</span>
                     ) : null}
+                    <QueueStatusPill
+                      phase="content"
+                      analysisId={analysis.analysis_id}
+                      alternativeId={alt.alternative_id}
+                      revision={workflow.revision}
+                    />
                   </div>
                   <span
                     className="mono"
@@ -395,6 +416,7 @@ export function ContentWorkspace({
               </button>
             );
           })}
+          </div>
         </div>
 
         {/* Layer 2 (Video-first hero stage + side inspector with tabs) */}

@@ -29,6 +29,7 @@ import { ContentWorkspace } from './components/ContentWorkspace';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { LibraryView } from './components/LibraryView';
 import { PhaseNav } from './components/PhaseNav';
+import { PreviewQueueDrawer } from './components/PreviewQueueDrawer';
 import { ProjectsEmpty } from './components/ProjectsEmpty';
 import { ReviewWorkspace } from './components/ReviewWorkspace';
 import { TopBar, type StudioArea } from './components/TopBar';
@@ -87,6 +88,7 @@ export function App() {
   const [syncedVariantKey, setSyncedVariantKey] = useState('');
   const [briefOpen, setBriefOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [notice, setNotice] = useState<{
     kind: 'info' | 'success' | 'error';
     text: string;
@@ -625,7 +627,9 @@ export function App() {
       {activeArea === 'workflow' && workflow ? (
         !classic ? <GuidedNav key={session + '/' + variant}
           project={project} workflow={workflow} phase={viewingPhase} finishing={finishing}
-          pending={(libraryData?.preview_queue?.active ? 1 : 0) + (libraryData?.preview_queue?.queued?.length ?? 0)}
+          pending={(libraryData?.preview_queue?.active ? 1 : 0) + (libraryData?.preview_queue?.queued?.length ?? 0) + (job.status === 'running' || job.status === 'queued' ? 1 : 0)}
+          recentCount={libraryData?.preview_queue?.recent?.length ?? 0}
+          onOpenQueue={() => setQueueOpen(true)}
           busy={anyBusy || job.status === 'running' || job.status === 'queued'} go={go}
           brief={() => setBriefOpen(true)} history={() => setHistoryOpen(true)}
           openSounds={() => setActiveArea('sound')} copy={name => edit.mutate({ name })}
@@ -634,6 +638,7 @@ export function App() {
           workflow={workflow}
           viewingPhase={viewingPhase}
           previewQueue={libraryData?.preview_queue ?? null}
+          onOpenQueue={() => setQueueOpen(true)}
           onSelectPhase={setViewingPhase}
           onOpenBrief={() => setBriefOpen(true)}
           onOpenHistory={() => setHistoryOpen(true)}
@@ -925,6 +930,21 @@ export function App() {
             setBriefOpen(false);
           }}
           onSave={(brief) => briefMutation.mutate(brief)}
+        />
+      ) : null}
+
+      {workflow ? (
+        <PreviewQueueDrawer
+          open={queueOpen}
+          onClose={() => setQueueOpen(false)}
+          session={workflow.session}
+          variant={workflow.variant}
+          queue={libraryData?.preview_queue ?? null}
+          job={job}
+          onGoToPhase={(nextPhase) => {
+            setActiveArea('workflow');
+            go(nextPhase);
+          }}
         />
       ) : null}
     </div>

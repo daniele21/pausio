@@ -93,13 +93,22 @@ class StudioHttpTests(unittest.TestCase):
         self.assertIn(b'id="approve-action"', self.request("GET", "/")[2])
 
     def test_browser_favicon_request_is_not_a_spurious_404(self):
-        for method in ("GET", "HEAD"):
-            with self.subTest(method=method):
-                status, headers, body = self.request(method, "/favicon.ico")
-                self.assertEqual(status, 204)
-                self.assertEqual(body, b"")
-                self.assertEqual(headers["Content-Length"], "0")
-                self.assertEqual(headers["Cross-Origin-Resource-Policy"], "same-origin")
+        for path, mime in (
+            ("/favicon.ico", "image/x-icon"),
+            ("/favicon.svg", "image/svg+xml"),
+            ("/apple-touch-icon.png", "image/png"),
+        ):
+            for method in ("GET", "HEAD"):
+                with self.subTest(method=method, path=path):
+                    status, headers, body = self.request(method, path)
+                    self.assertEqual(status, 200)
+                    self.assertEqual(headers["Content-Type"], mime)
+                    self.assertGreater(int(headers["Content-Length"]), 0)
+                    self.assertEqual(headers["Cross-Origin-Resource-Policy"], "same-origin")
+                    if method == "HEAD":
+                        self.assertEqual(body, b"")
+                    else:
+                        self.assertEqual(len(body), int(headers["Content-Length"]))
         self.assertEqual(self.get_state()["job"]["status"], "idle")
         self.assertEqual(self.request("GET", "/unknown-resource")[0], 404)
 

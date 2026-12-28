@@ -56,11 +56,14 @@ export function TopBar({
     <header className="wf-topbar">
       <div className="wf-topbar-left">
         <a href="/workflow/" className="wf-brand" aria-label="Pausio Workflow">
-          <span className="wf-brand-icon" aria-hidden="true">
-            <span />
-            <i />
-            <span />
-          </span>
+          <img
+            src="/favicon.svg"
+            alt=""
+            width={28}
+            height={28}
+            className="wf-brand-logo"
+            aria-hidden="true"
+          />
           <span className="wf-brand-word">
             pausio<span className="wf-brand-dot">.</span>
           </span>

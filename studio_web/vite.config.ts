@@ -28,6 +28,8 @@ export default defineConfig({
       '/api': proxyEntry,
       '/library': proxyEntry,
       '/favicon.svg': proxyEntry,
+      '/favicon.ico': proxyEntry,
+      '/apple-touch-icon.png': proxyEntry,
     },
   },
 });

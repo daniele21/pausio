@@ -594,7 +594,7 @@ class SessionStudio:
     def _preview_queue_summary(self, session=None, variant=None):
         if not session or not variant:
             return {"active": None, "queued": [], "recent": []}
-        fields = ("token", "phase", "analysis_id", "alternative_id", "revision", "status", "error")
+        fields = ("token", "phase", "analysis_id", "alternative_id", "revision", "status", "error", "label")
         with self.lock:
             active = None
             if (
@@ -614,6 +614,7 @@ class SessionStudio:
                         "analysis_id": item["analysis_id"],
                         "alternative_id": item["alternative_id"],
                         "revision": item["revision"],
+                        "label": item.get("label"),
                         "status": "queued",
                         "position": pos,
                         "error": None,
@@ -624,6 +625,58 @@ class SessionStudio:
                 if rec["session"] == session and rec["variant"] == variant
             ]
             return {"active": active, "queued": queued, "recent": recent}
+
+    def _cancel_workflow_preview(self, body):
+        allowed = {"kind", "session", "variant", "token"}
+        if not isinstance(body, dict) or not set(body).issubset(allowed) or not {"kind", "session", "variant"}.issubset(body):
+            raise LibraryError("Parametri cancellazione coda non validi.")
+        session, variant = body["session"], body["variant"]
+        token = body.get("token")
+        if not isinstance(session, str) or not isinstance(variant, str):
+            raise LibraryError("Sessione o variante non valida.")
+        if token is not None and not isinstance(token, str):
+            raise LibraryError("Token anteprima non valido.")
+        removed = 0
+        with self.lock:
+            kept = deque()
+            for item in self.preview_queue:
+                match = (
+                    item["session"] == session
+                    and item["variant"] == variant
+                    and (token is None or item["token"] == token)
+                )
+                if match:
+                    removed += 1
+                else:
+                    kept.append(item)
+            self.preview_queue = kept
+        return {
+            "status": "ok",
+            "kind": "workflow-preview-cancel",
+            "removed": removed,
+            "session": session,
+            "variant": variant,
+        }
+
+    def _find_alternative_label(self, state, phase, analysis_id, alternative_id):
+        phase_data = (state.get("phases") or {}).get(phase) or {}
+        candidates = []
+        if phase_data.get("analysis"):
+            candidates.append(phase_data["analysis"])
+        for grouped in (phase_data.get("by_source") or {}).values():
+            if grouped:
+                candidates.append(grouped)
+        for analysis in candidates:
+            if analysis.get("analysis_id") != analysis_id:
+                continue
+            for alt in analysis.get("alternatives") or []:
+                if alt.get("alternative_id") == alternative_id:
+                    title = str(alt.get("title") or "").strip()
+                    rank = alt.get("rank")
+                    if title and rank is not None:
+                        return f"#{rank} · {title}"
+                    return title or alternative_id
+        return alternative_id
 
     def _enqueue_workflow_preview(self, body):
         from . import editorial_workflow_service as wf_svc
@@ -654,6 +707,12 @@ class SessionStudio:
             duration_ms = timeline_remap.total_output_ms(candidate.view.clips) + tail_ms(candidate)
             if duration_ms > 180_000:
                 raise LibraryError("Anteprima configurazione limitata a 3 minuti.")
+            label = self._find_alternative_label(
+                state,
+                body["phase"],
+                body["analysis_id"],
+                body["alternative_id"],
+            )
             out = wf_svc.preview_path(self, lib, session, variant, tape, token)
             if out.is_file() and not out.is_symlink():
                 return {
@@ -675,6 +734,7 @@ class SessionStudio:
             "analysis_id": body["analysis_id"],
             "alternative_id": body["alternative_id"],
             "token": token,
+            "label": label,
         }
         with self.lock:
             if self.closed:
@@ -898,6 +958,8 @@ class SessionStudio:
     def start_job(self, body, *, resume_id=None, request_scope=None, brand_items=None):
         if isinstance(body, dict) and body.get("kind") == "workflow-preview":
             return self._enqueue_workflow_preview(body)
+        if isinstance(body, dict) and body.get("kind") == "workflow-preview-cancel":
+            return self._cancel_workflow_preview(body)
         with self.mutation(), self.library() as lib:
             if not isinstance(body, dict):
                 raise LibraryError("Job non valido.")

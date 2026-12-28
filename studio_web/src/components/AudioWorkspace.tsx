@@ -18,6 +18,7 @@ import {
 } from '../utils/format';
 import { useQuickAudio } from '../utils/quickAudio';
 import { AlternativePreview } from './AlternativePreview';
+import { BatchPreviewButton, QueueStatusPill } from './PreviewQueueDrawer';
 import { DetailTabs } from './DetailTabs';
 import { QuickCutDrawer } from './QuickCutDrawer';
 import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
@@ -401,11 +402,27 @@ export function AudioWorkspace({
       ) : (
         <div className="wf-split">
           {/* Layer 1: unified card list with inline Pick + Quick Listen */}
-          <div
-            className="wf-alt-list"
-            role="listbox"
-            aria-label="Alternative audio"
-          >
+          <div className="wf-alt-col">
+            <div className="pq-list-bar">
+              <BatchPreviewButton
+                session={workflow.session}
+                variant={workflow.variant}
+                revision={workflow.revision}
+                phase="audio"
+                items={activeGroups.flatMap((g) =>
+                  (g.analysis?.alternatives ?? []).map((a) => ({
+                    analysisId: g.analysis!.analysis_id,
+                    alternativeId: a.alternative_id,
+                  })),
+                )}
+                disabled={selecting || phase.status === 'stale'}
+              />
+            </div>
+            <div
+              className="wf-alt-list"
+              role="listbox"
+              aria-label="Alternative audio"
+            >
             {alternatives.map((alt) => {
               const isInspected = alt.alternative_id === inspectedId;
               const isPicked =
@@ -454,6 +471,12 @@ export function AudioWorkspace({
                       >
                         {alt.protected_words_ok ? (classic ? 'ASR OK' : 'Parole rispettate') : 'Da verificare'}
                       </span>
+                      <QueueStatusPill
+                        phase="audio"
+                        analysisId={analysis.analysis_id}
+                        alternativeId={alt.alternative_id}
+                        revision={workflow.revision}
+                      />
                     </div>
                     <span
                       className="mono"
@@ -539,6 +562,7 @@ export function AudioWorkspace({
                 </div>
               );
             })}
+            </div>
           </div>
 
           {/* Layer 2 (Video-first hero stage + side inspector with tabs) */}

@@ -537,6 +537,7 @@ export interface PreviewQueueEntry {
   analysis_id: string;
   alternative_id: string;
   revision: number;
+  label?: string | null;
   status: 'queued' | 'running' | 'done' | 'error';
   position?: number;
   error?: string | null;

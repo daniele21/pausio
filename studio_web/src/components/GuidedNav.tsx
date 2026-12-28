@@ -11,6 +11,8 @@ interface Props {
   finishing: boolean;
   busy: boolean;
   pending: number;
+  recentCount?: number;
+  onOpenQueue?: () => void;
   go: (to: Destination) => void;
   brief: () => void;
   history: () => void;
@@ -18,7 +20,7 @@ interface Props {
   undo: (action: 'undo' | 'redo') => void;
   openSounds: () => void;
 }
-export function GuidedNav({ workflow, project, phase, finishing, busy, pending, go, brief, history, copy, undo, openSounds }: Props) {
+export function GuidedNav({ workflow, project, phase, finishing, busy, pending, recentCount = 0, onOpenQueue, go, brief, history, copy, undo, openSounds }: Props) {
   const section = phase === 'review' ? finishing ? 1 : 2 : phase === 'video' ? 1 : 0;
   const clips = Boolean(project?.clips.length);
   const approved = project?.approved;
@@ -52,7 +54,23 @@ export function GuidedNav({ workflow, project, phase, finishing, busy, pending, 
             <span>{i+1} · </span>{name}
           </button>)}
       </div>
-      {pending > 0 && <small role="status">Anteprime in corso · {pending}</small>}
+      {(pending > 0 || recentCount > 0) && onOpenQueue && (
+        <button
+          type="button"
+          className={`btn btn-outline btn-sm pq-nav-btn${pending > 0 ? ' is-active' : ''}`}
+          role="status"
+          onClick={onOpenQueue}
+        >
+          {pending > 0 ? (
+            <>
+              <span className="wf-spinner wf-spinner-sm" aria-hidden="true" />
+              <span>Coda anteprime · {pending}</span>
+            </>
+          ) : (
+            <span>Anteprime ({recentCount})</span>
+          )}
+        </button>
+      )}
       <button className="btn btn-outline btn-sm" onClick={() => {search(''); dialog.current?.showModal();}}>Strumenti</button>
     </div>
     <div className="guide-actions">
