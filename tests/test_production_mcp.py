@@ -378,10 +378,18 @@ class DispatcherTests(unittest.TestCase):
         self.assertLessEqual(len(result["tool_error"]["error"]), 300)
 
     def test_unimplemented_services_pass_through_cleanly(self):
-        for op, args in (("pausio_get_overview", {}), ("pausio_get_job", {}),
-                         ("pausio_get_proposal", {"node_id": "n1"}),
-                         ("pausio_export_final_videos", {"leaf_node_ids": ["so-1"]})):
-            with self.subTest(op=op):
+        # Simulate a service that is not implemented yet (independent of which
+        # tracks have landed): the code must reach the Director unchanged.
+        from pausio.production_contract import not_implemented
+
+        def pending(name):
+            def fn(studio, args, access=None):
+                raise not_implemented(name)
+            return fn
+        for op, name, args in (("pausio_get_overview", "get_tree", {}), ("pausio_get_job", "get_queue", {}),
+                               ("pausio_get_proposal", "get_node", {"node_id": "n1"}),
+                               ("pausio_export_final_videos", "export_finals", {"leaf_node_ids": ["so-1"]})):
+            with self.subTest(op=op), patch.object(service, name, pending(name)):
                 self.assertToolError(self.tool(op, **args), "not_implemented")
 
     def test_scope_is_replaced_by_the_session_and_access_is_passed(self):
