@@ -476,6 +476,7 @@ export interface TakeItem {
 }
 
 export interface AudioClipPlacement {
+  outro_music?: boolean;
   id: string;
   asset_sha256: string;
   filename: string;

@@ -339,7 +339,7 @@ def default_audio_mix() -> dict:
 
 AUDIO_BUSES = ("music", "riser", "sfx", "voiceover")
 _REQUIRED_AUDIO_BUSES = frozenset({"music", "riser", "sfx"})
-AUDIO_PLACEMENT_FIELDS = {"bus", "source_start_ms", "fade_in_ms", "fade_out_ms"}
+AUDIO_PLACEMENT_FIELDS = {"outro_music", "bus", "source_start_ms", "fade_in_ms", "fade_out_ms"}
 MAX_AUDIO_CLIP_MS = 180_000
 MAX_VOICEOVER_CLIP_MS = 600_000
 
@@ -410,6 +410,11 @@ def _audio_clip(raw: Any, media_duration: int, *, multi=False) -> dict:
         offset, fade_in, fade_out = (clip.get(k, 0) for k in ("source_start_ms", "fade_in_ms", "fade_out_ms"))
         if any(type(n) is not int or n < 0 for n in (offset, fade_in, fade_out)) or offset + length > max_len or fade_in + fade_out > length:
             raise ProjectFormatError("Invalid audio source range or fades")
+        if "outro_music" in clip:
+            from .brand_outro import MUSIC
+            if type(clip["outro_music"]) is not bool or (clip["outro_music"] and
+                    (bus != "music" or digest not in MUSIC)):
+                raise ProjectFormatError("Scegli un tema musicale Moltisanti per l’outro A.")
         result.update({k: clip[k] for k in AUDIO_PLACEMENT_FIELDS if k in clip})
     return result
 
@@ -542,6 +547,8 @@ class ProjectView:
 
 
 def _validate_multi_audio_clips(items, total):
+    if sum(bool(c.get("outro_music")) for c in items) > 1:
+        raise ProjectFormatError("Disattiva prima il tema già scelto per l’outro A.")
     if len(items) > 16 or len({row["id"] for row in items}) != len(items):
         raise ProjectFormatError("Massimo 16 tracce audio con ID distinti.")
     if any(row["start_ms"] + row["duration_ms"] > total for row in items):

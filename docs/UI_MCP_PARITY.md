@@ -1166,3 +1166,7 @@ then stage or apply the commands and prepare a preview. Final approval stays hum
 Historical emphasis-only Avorio captions retain their ink but no longer synthesize
 upper titles on regeneration. Add explicit cards to retain desired headings.
 Existing narrative refund illustrations remain independent of emphasis.
+
+### Musica dell’outro A
+
+Timeline audio → Musica → Usa per outro A. Per MCP impostare `outro_music: true` nella clip di `audio.add` o nel payload di `audio.update` insieme a clip_id, start_ms, duration_ms e gain_db. False ripristina la traccia originale. Una sola clip music per volta, tra gli MP3 originali Forward Thinking, Human Intelligence e Strategic Vision. La firma usa un estratto calibrato di 4,6 s indipendente dal volume del parlato. Muto sulla clip o sul bus silenzia la firma. B e off restano invariati. Rigenerare l’anteprima completa.
