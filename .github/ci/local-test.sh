@@ -115,6 +115,19 @@ else
 fi
 stage_done
 
+stage_start "Sound monitor regressions and Studio web build"
+export PYTHONPATH="$PWD/src"
+python -m unittest tests.test_sound_monitor tests.test_sound_director tests.test_sound_quality -v
+(
+  cd studio_web
+  npm ci --ignore-scripts --no-audit --no-fund
+  npm run typecheck
+  npm run build
+  grep -q 'library_monitor.js' ../src/pausio/studio_static/workflow/index.html
+  grep -ql 'pausio-monitor' ../src/pausio/studio_static/workflow/assets/*.js
+)
+stage_done
+
 stage_start "Security, skill, preset & syntax checks"
 python scripts/check_security_workflows.py
 python scripts/validate_skills.py
