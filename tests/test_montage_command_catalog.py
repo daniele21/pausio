@@ -461,7 +461,10 @@ class PauseAnalysisBranches(unittest.TestCase):
 
     def test_declared_flat_schema_lists_both_branches(self):
         schema = next(t for t in TOOLS if t["name"] == "pausio_analyze_montage_pauses")["inputSchema"]
-        self.assertEqual(schema["required"], ["scope", "variant", "revision"])
+        # Only scope is common to every branch: the v3 project grant's
+        # project_benchmark takes no variant/revision (track D2).
+        self.assertEqual(schema["required"], ["scope"])
+        self.assertEqual(PAUSE_ANALYSIS_BRANCHES["project_benchmark"]["required"], ["scope", "assets"])
         for branch in PAUSE_ANALYSIS_BRANCHES.values():
             self.assertTrue(set(branch["properties"]) <= set(schema["properties"]))
             self.assertTrue(set(branch["required"]) <= set(schema["properties"]))

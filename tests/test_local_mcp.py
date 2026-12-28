@@ -387,12 +387,21 @@ class DirectorProductionContract(unittest.TestCase):
         for name in ("sync_sound_library", "save_sound_profile"):
             self.assertFalse(next(t for t in TOOLS if t["name"] == "pausio_"+name)["annotations"]["readOnlyHint"])
         self.assertEqual(len(schemas["pausio_audition_brand_sound"]["properties"]["sound_id"]["enum"]), 75)
-        self.assertIn("version", schemas["pausio_plan_sound_direction"]["required"])
+        # Tools that stay in the v3 catalog keep one flat schema; their variant
+        # and project argument branches are declared in TOOL_ARGUMENT_BRANCHES.
+        from pausio.mcp_tool_catalog import TOOL_ARGUMENT_BRANCHES
+        plan_branches = TOOL_ARGUMENT_BRANCHES["pausio_plan_sound_direction"]
+        self.assertIn("version", plan_branches["variant"]["required"])
+        self.assertEqual(plan_branches["project"]["required"], ["scope", "node_id"])
+        self.assertEqual(schemas["pausio_plan_sound_direction"]["required"], ["scope"])
         mix = schemas["pausio_save_sound_profile"]["properties"]["settings"]["properties"]["smart_mix"]
         self.assertEqual(mix["properties"]["mode"]["enum"], ["inherit","on","off"])
         qa = next(t for t in TOOLS if t["name"] == "pausio_check_sound_quality")
         self.assertTrue(qa["annotations"]["readOnlyHint"])
-        self.assertEqual(set(qa["inputSchema"]["required"]), {"scope","variant","revision","version"})
+        quality = TOOL_ARGUMENT_BRANCHES["pausio_check_sound_quality"]
+        self.assertEqual(set(quality["variant"]["required"]), {"scope","variant","revision","version"})
+        self.assertEqual(set(quality["project"]["required"]), {"scope","node_id"})
+        self.assertEqual(set(qa["inputSchema"]["properties"]), {"scope","variant","revision","version","node_id"})
         self.assertIn("quality", schemas["pausio_save_sound_profile"]["properties"]["settings"]["properties"])
         self.assertIn("video_choices", schemas["pausio_select_editorial_alternative"]["properties"])
         self.assertIn("pausio_branch_editorial_choices", schemas)

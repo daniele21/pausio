@@ -95,7 +95,19 @@ integer milliseconds, half-open `[start_ms, end_ms)`: story/cut clips and
 `cut_range`/`speed` on the SOURCE clock of takes; look, sound, excerpts, frames
 and audio of proposals on the OUTPUT clock of the path.
 
-Known limit: under the project grant, source take frames/audio, asset import,
-sound library and HyperFrames tools are still variant-bound; rely on
-transcripts, evidence and proposal previews until they move to the project
-grant.
+## See and hear the takes (project grant, no variant)
+
+Legacy tools that stay take `scope` and never `variant`/`revision` (branch
+`project` in `pausio_get_capabilities` → `tool_argument_branches`):
+`pausio_get_take_frame({scope, asset_id, at_ms})` and
+`pausio_get_take_audio({scope, asset_id, start_ms, duration_ms})` on the SOURCE
+clock; batches with `pausio_prepare_samples` → `pausio_list_shared_samples({scope})`
+→ `pausio_read_shared_sample` (no extra consent); words of up to 8 takes with
+`pausio_get_take_evidence({scope, asset_ids, include_transcript})`; VAD benchmark
+`pausio_analyze_montage_pauses({scope, assets})`; face framing
+`pausio_analyze_montage_face({scope, node_id, clip_index, start_ms, end_ms, zoom_pct})`;
+assets `pausio_import_montage_asset`, `pausio_generate_hyperframes_asset`;
+sound `pausio_get_sound_library`, `pausio_audition_brand_sound`,
+`pausio_plan_sound_direction({scope, node_id: <look>})` (put its `commands` and
+`settings_for_proposal` in a sound proposal) and `pausio_check_sound_quality`
+on a sound node. Job results: `pausio_get_job` → `analysis_job`. Same budgets.

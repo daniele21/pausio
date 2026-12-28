@@ -359,7 +359,7 @@ Nessuna proposta viene selezionata o esportata.
 - Copre tutti i take, tutte le proposte e tutti i video finali della sessione. Un elenco parziale di take viene rifiutato; un take importato dopo il grant non è coperto finché l'autore non rinnova.
 - Volatile (vita del processo, mai salvato su disco), revocabile con `POST /api/library/revoke-session`, sostituito da un nuovo grant, chiuso allo spegnimento di Studio. Confermare un video finale non lo revoca.
 - `pausio_list_sessions` riporta `project: true`, lo `scope` da passare a ogni tool v3 e `last_seen_at` (secondi Unix dell'ultima chiamata autorizzata).
-- I grant legacy (variante, ristretti, solo proposte) non possono usare i tool v3. Il grant di progetto non usa i tool di montaggio legati a una variante e non crea né duplica varianti legacy (resta la lettura `pausio_list_variants`); i tool di sessione e take (`pausio_list_takes`, `pausio_get_take_evidence`, `pausio_prepare_*`) funzionano su tutti i take.
+- I grant legacy (variante, ristretti, solo proposte) non possono usare i tool v3. Il grant di progetto non usa i tool di montaggio legati a una variante e non crea né duplica varianti legacy (resta la lettura `pausio_list_variants`); i tool che restano funzionano con il ramo `project` (§11.1).
 
 | Tool | Servizio | Scopo e unità |
 | --- | --- | --- |
@@ -389,6 +389,94 @@ Nessuna proposta viene selezionata o esportata.
 
 **Proiezione.** Come i tool legacy, il MCP non restituisce i nomi file originali dei take: in `pausio_get_overview` l'etichetta di ogni take diventa `Take N` (stesso ordine, stesso `asset_id`); Studio mostra le etichette reali.
 
-**Mappatura dei 69 tool legacy.** `LEGACY_TOOL_DESTINATIONS` in mcp_tool_catalog.py codifica l'Appendice A del piano: `"stays"` oppure i tool che ne assorbono la capacità. I tool che "restano" sono ancora legati al grant di variante finché non vengono estesi al grant di progetto, in particolare `pausio_get_take_frame`/`_audio`, `pausio_import_montage_asset`, `pausio_analyze_montage_pauses`, `pausio_analyze_montage_face`, gli strumenti suono e `pausio_generate_hyperframes_asset`. Fino ad allora il Director v3 legge il girato tramite trascrizioni ed evidenze, non tramite frame o audio sorgente.
+**Mappatura dei 69 tool legacy.** `LEGACY_TOOL_DESTINATIONS` in mcp_tool_catalog.py codifica l'Appendice A del piano: `"stays"` oppure i tool che ne assorbono la capacità. Ogni tool che "resta" è **chiamabile** con il grant di progetto (test di non regressione `test_every_tool_that_stays_has_a_project_grant_path` e chiamate reali in `tests/test_production_mcp_analysis.py`).
+
+### 11.1 Tool che restano, con il grant di progetto (traccia D2)
+
+Con il grant di progetto questi tool prendono lo `scope` del progetto e **mai** `variant`/`revision`: ogni tool ha uno schema piatto e rami di argomenti mutuamente esclusivi, dichiarati in `TOOL_ARGUMENT_BRANCHES` (e `PAUSE_ANALYSIS_BRANCHES`) e pubblicati in forma compatta in `pausio_get_capabilities` → `tool_argument_branches` (chiavi esatte separate da spazi, `?` = facoltativa). Il bridge e Studio (`director_project_tools.py`) controllano lo stesso ramo; i rami `variant` dei grant legacy restano invariati. Con il grant di progetto un ramo `variant` viene rifiutato con un messaggio che indica il ramo `project`; un grant legacy non può usare i rami `project`.
+
+| Tool | Ramo `project` (oltre a `scope`) | Note |
+| --- | --- | --- |
+| `pausio_list_takes` | — | come prima |
+| `pausio_get_take_evidence` | `asset_id` **oppure** `asset_ids` (1–8, risposta `takes[]` nello stesso ordine), `include_transcript` | ramo `multi` valido per ogni grant; dossier ≤3 MiB |
+| `pausio_prepare_takes` | `assets`, `kind` + `profile?` (solo proxy, 360p/720p) o `model?`/`language?` (solo transcript) | assorbe `prepare_take_proxies`/`_transcripts`; rami `proxy`, `audio_qc`, `asr` |
+| `pausio_get_take_frame` | `asset_id`, `at_ms` (ms **sorgente**) | JPEG reale; 12/min e 120/ora condivisi con ogni frame |
+| `pausio_get_take_audio` | `asset_id`, `start_ms`, `duration_ms` 500–6000 | WAV 16 kHz mono con dBFS; 4/min e 40/ora |
+| `pausio_prepare_samples` | `windows` (1–6, 500–6000 ms), `frames`, `audio` | un nuovo lotto sostituisce il lotto precedente dello stesso progetto |
+| `pausio_list_shared_samples` | (solo `scope`) | senza argomenti resta il consenso Studio legacy |
+| `pausio_read_shared_sample` | `sample_id`, `kind` con lo scope del progetto | nessun consenso separato; un'unità di budget per frame |
+| `pausio_import_montage_asset` | `role`, `filename`, `origin`, `data_base64` (≤512 KiB) | entra nel catalogo della sessione; 4/min; nessun posizionamento |
+| `pausio_generate_hyperframes_asset` | `start_ms` (ms d'uscita dove la grafica lo metterà), `recipe` | job di sessione; risultato in `pausio_get_job` → `analysis_job.hyperframes` (asset + comando) |
+| `pausio_get_sound_library` / `pausio_sync_sound_library` | — | catalogo, cache e stato sync; nessuna impostazione di variante |
+| `pausio_audition_brand_sound` | `sound_id`, `start_ms` | ≤6 s di un suono brand in cache; budget audio |
+| `pausio_plan_sound_direction` | `node_id` di una proposta **look**, `settings?` (forma della proposta suono), `director?` | compone il percorso e restituisce `commands` e `settings_for_proposal` da usare in `pausio_propose` stage sound; 12/min (analisi) |
+| `pausio_check_sound_quality` | `node_id` di una proposta **sound** | controlla il percorso con le sue `settings`; misura l'anteprima completa se renderizzata (un'unità audio) |
+| `pausio_analyze_montage_pauses` | `assets` (ramo `project_benchmark`) | benchmark VAD a sette impostazioni sui take interi (≤10 min); le pause di una proposta vengono da `pausio_get_evidence` kind cut |
+| `pausio_analyze_montage_face` | `node_id` (cut o look), `clip_index`, `start_ms`/`end_ms` sorgente nella clip (500 ms–60 s), `zoom_pct` 105–130 | risultato `analysis_job.face_proposal` con comando `video.transform.add` per una proposta look sullo stesso taglio |
+| `pausio_get_scene_templates`, `pausio_get_capabilities` | — | cataloghi locali del bridge, nessun grant |
+
+**Job.** Benchmark VAD, inquadratura e HyperFrames usano l'unico slot job di Studio (un job alla volta, 4 avvii/min). `pausio_get_job` aggiunge `analysis_job` (solo per lo scope che l'ha avviato): `kind`, `status`, `done`, `total`, `error?`, e `results` (preparazioni), `next` (campioni pronti), `benchmark` (≤1 MiB, altrimenti senza `evidence`), `face_proposal` o `hyperframes`.
+
+**Catalogo.** Il grant di progetto include il catalogo di composizione della sessione e gli import AI limitati (`asset_upload: true`, `composition_count` in `pausio_list_sessions`). `pausio_get_overview` aggiunge `composition_assets` (sha256, filename generato, ruolo, dimensioni, provenienza; mai l'etichetta originale; ≤200 righe).
+
+**Limiti noti.** `pausio_check_sound_quality` confronta la proposta con il piano calcolato dalle sue `settings`: le opzioni `director` (marker, hook) usate in `pausio_plan_sound_direction` non sono salvate nella proposta e i relativi suoni risultano "fuori piano". Le ricette di scena (`validate_montage_edits {recipe}`) non hanno ancora un equivalente di progetto.
+
+### 11.2 Forma delle evidenze (`pausio_get_evidence`)
+
+Copiata dal docstring di `src/pausio/production_evidence.py` (fonte di verità):
+
+```text
+Response (``schema_version`` 1). Common keys: ``kind``, ``session``,
+``node_id``, ``node_stage``, ``for_stage``, ``node_status``, ``parent_kept``,
+``path[{node_id, stage}]``, ``review_only: true``, ``text_included``,
+``clocks``, ``status: complete|partial``, ``pending[{code, message, action?,
+asset_ids?, clip_indexes?}]`` (retry or prepare), ``unavailable[...]`` (same
+shape, not computable now), ``notes[]``, ``truncated?``.
+
+* cut: ``engines{webrtc, silero, energy}``, ``presets[]``, ``totals{
+  story_duration_ms, clips, analyzed_clips, candidates{safe, uncertain, risky},
+  edges{ok, tight, clipped, unknown}, profiles[{engine, level, profile, clips,
+  gaps, raw_ms, guarded_ms|null, guarded_unknown_clips, potential_ms{preset},
+  guarded_potential_ms{preset}|null}]}``; ``clips[{index, asset_id,
+  source{start_ms, end_ms}, output{start_ms, end_ms}, speed_pct, status:
+  analyzed|partial|pending|no_audio|unavailable, reason, alignment{transcript,
+  mode, phrases, aligned_phrases, coverage_pct|null, untimed[]},
+  protected{words, spans[{start_ms, end_ms, kind: words|unaligned}],
+  spans_omitted, head_free_ms|null, tail_free_ms|null}, edges[{edge, source_ms,
+  output_ms, status, reason, nearest_word_boundary_ms, inside_word}], energy{},
+  profiles{name: {gaps, raw_ms, guarded_ms|null, silero_conflicts?}},
+  disagreements{vad_over_protected, asr_only, silero|null}, candidates{counts},
+  anomalies[]}]``; ``candidates[{id, clip_index, output_start_ms,
+  output_end_ms, start_ms, end_ms, duration_ms, unprotected_ms|null,
+  classification, reasons[], sources[], profiles{name: ms}, touches_protection,
+  sentence_boundary, clause_boundary, silero_mean_pct|null, quiet_ratio,
+  listen{start_ms, duration_ms}, guards{left_end_ms, right_start_ms,
+  inside}|null, left_word?, right_word?, punctuation?}]`` (≤200, story order),
+  ``candidates_omitted``, ``disagreements[...]`` (Silero 50 vs word clocks,
+  ≤24), ``listening_windows[{rank, clock: source, asset_id, start_ms,
+  duration_ms, reasons[], refs[]}]`` (≤24, priority order).
+* look: ``composition{status: composed|unavailable, digest|reason, detail?}``,
+  ``timeline{clock_source: composed|payload, duration_ms, outro_tail_ms?,
+  clips[{index, clip_id?, asset_id, start_ms, end_ms, speed_pct,
+  output_start_ms, output_end_ms}], joins[{output_ms, from_index, to_index,
+  take_change, source_gap_ms}]}``,
+  ``phrases{items[{output_start_ms, output_end_ms, clip_index, aligned,
+  partial, words, text?}]}``, ``captions{status: composed|none|unavailable,
+  items[...]}``, ``moments{text_source, items[{kind: code|stat|tip,
+  score_0_100, output_start_ms, output_end_ms, clip_index, clip_id?, asset_id,
+  source_ms, quote?}]}``, ``motion{points[{kind: cut_join|phrase_start,
+  output_ms, clip_index, asset_id, source_ms, segment_ms, eligible[]}], rules{},
+  suggestions{preset: {advisory, candidates[], missing_signals[]}}|null}``,
+  ``face{status: unavailable}``, ``layout{canvas, safe_areas, caption_anchor,
+  face_clearance: unknown, occupied[]|null}``.
+* sound: ``composition``, ``timeline``, ``speech{takes[{asset_id, status,
+  integrated_lufs, loudness_range_lu, true_peak_dbtp, rms_dbfs, peak_risk,
+  quiet_percent}], output_quiet{items[...]}}``, ``captions{status}``,
+  ``events[{output_ms, duration_ms?, kind: join|caption_cue|speech_phrase|
+  visual_beat|visual, source, slot?, label?}]`` (≤200), ``placement_plan{status,
+  settings: brand_defaults, advisory, clock: output, hook_ms, cues, skipped,
+  missing, commands, smart_mix, blocked, manual_count}`` or ``{status:
+  unavailable, reason}``.
+```
 
 Playbook operativo: [CHATGPT_EDITOR_TRIAL.md › Albero delle proposte v3](CHATGPT_EDITOR_TRIAL.md#albero-delle-proposte-v3-playbook-del-director) e skill `pausio-ai-director`.

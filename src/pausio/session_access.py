@@ -10,7 +10,12 @@ grant replaces the previous one):
   Studio action. It covers the whole project (all proposals and final videos
   of the session), lives until revocation, replacement or Studio shutdown,
   is never persisted, and is the only grant accepted by the v3 tools
-  (``production_access.py``). Approving a final video does not end it.
+  (``production_access.py``). Approving a final video does not end it. It
+  also drives the legacy tools that stay in the v3 catalog (take frames and
+  audio, sample batches, sound library, asset import, HyperFrames, face and
+  VAD analysis) through their project argument branch, without variant or
+  revision (``director_project_tools.py``); it includes the session
+  composition catalog and bounded AI imports, like the full variant grant.
 """
 from collections import defaultdict, deque
 import time
@@ -18,6 +23,7 @@ import uuid
 
 from . import library_jobs, composition_assets
 from .local_asr import DEFAULT_ASR_MODEL
+from .mcp_tool_catalog import MAX_EVIDENCE_TAKES
 from .media_library import LibraryError
 from .montage_access import MontageAccess, MONTAGE_OPERATIONS
 from . import montage_variants
@@ -136,6 +142,7 @@ class SessionAccess:
         with studio.library() as lib:
             studio._assets(lib, body["session"], body["assets"])
             takes = {take["asset_id"] for take in lib.list_media(body["session"])}
+            catalog = frozenset(row["sha256"] for row in composition_assets.catalog(lib, body["session"]))
         if set(body["assets"]) != takes:
             raise LibraryError("L'AI Director di progetto copre tutti i take: includili tutti.")
         self.montage.clear()
@@ -149,9 +156,11 @@ class SessionAccess:
         self.variant = None
         self.variants = set()
         self.agent_variants = set()
-        # No v3 import tool yet: no catalog access or uploads under this grant.
-        self.composition = frozenset()
-        self.asset_upload = False
+        # Like the full variant grant: the session composition catalog (current
+        # and later imports) and bounded AI imports (pausio_import_montage_asset,
+        # HyperFrames) are part of the one explicit full start.
+        self.composition = catalog
+        self.asset_upload = True
         self.assets = frozenset(body["assets"])
         self.session = body["session"]
         self.text = True
@@ -190,12 +199,13 @@ class SessionAccess:
                 "text": self.text, "prepare": self.prepare, "seconds": None if self.until is None else int(self.until-now),
                 "project": self.project, "last_seen_at": self.last_seen_at,
                 **({"edit": True, "variant": self.variant, "variants": sorted(self.variants), "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {}),
+                **({"composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.project else {}),
                 **({"director": dict(self.director), "director_batches": self.director_batches,
                     "director_reads": dict(self.director_reads), "until_revoked": self.until is None,
                     "full_director": self.full_director} if self.director is not None else {})}
 
     def refresh_composition(self, lib):
-        if self.full_director and self.scope and not self.project:
+        if self.full_director and self.scope:
             self.composition = frozenset(row["sha256"] for row in composition_assets.catalog(lib, self.session))
 
     def director_capacity(self, kind, count=1):
@@ -248,10 +258,19 @@ class SessionAccess:
                     self.refresh_composition(lib)
                 info = self.summary()
             return {"sessions": [{**info, "scope": self.scope}]}
+        from . import director_project_tools as project_tools
+        if op == "pausio_read_shared_sample" and not project_tools.is_project_scope(self, args):
+            # Samples shared through the separate Studio pack consent: same
+            # check and limits as before, independent of any session grant.
+            return studio.sharing.observe(studio.pack, args)
         if not self.scope or not isinstance(args, dict) or args.get("scope") != self.scope:
             raise LibraryError("Autorizza i take in Studio.")
         self.touch()
         self.limit(self.reads, 60)
+        if op in project_tools.OPERATIONS and (self.project or op in project_tools.PROJECT_ONLY):
+            # Legacy tools that stay in the v3 catalog, project branch (no
+            # variant/revision). Legacy grants keep the handlers below unchanged.
+            return project_tools.handle(studio, self, op, args)
         if op in montage_variants.VARIANT_OPERATIONS:
             if self.project and op != "pausio_list_variants":
                 # The project grant authors v3 proposals, never legacy montages.
@@ -275,20 +294,33 @@ class SessionAccess:
                 job = {k: studio.job[k] for k in ("kind", "status", "done", "total", "failed")}
             return {"takes": takes, "job": job}
         if op == "pausio_get_take_evidence":
-            studio._keys(args, ("scope", "asset_id", "include_transcript"))
-            self.check(args["asset_id"])
+            # One take (asset_id, legacy shape) or up to MAX_EVIDENCE_TAKES
+            # (asset_ids -> takes[] in request order); same text consent.
+            multi = "asset_ids" in args
+            studio._keys(args, ("scope", "asset_ids" if multi else "asset_id", "include_transcript"))
+            assets = args["asset_ids"] if multi else [args["asset_id"]]
+            if (not isinstance(assets, list) or not 1 <= len(assets) <= MAX_EVIDENCE_TAKES
+                    or len({a for a in assets if isinstance(a, str)}) != len(assets)):
+                raise LibraryError(f"Indica da 1 a {MAX_EVIDENCE_TAKES} take distinti.")
+            for asset in assets:
+                self.check(asset)
             text = args["include_transcript"]
             if type(text) is not bool or (text and not self.text):
                 raise LibraryError("Testo non autorizzato.")
-            take = studio.evidence({"session": self.session, "assets": [args["asset_id"]],
-                                    "include_transcripts": text})["takes"][0]
-            return {k: take[k] for k in ("asset_id", "duration_ms", "has_audio", "audio_qc", "transcript")}
+            takes = {take["asset_id"]: take for take in studio.evidence(
+                {"session": self.session, "assets": assets, "include_transcripts": text})["takes"]}
+            rows = [{k: takes[a][k] for k in ("asset_id", "duration_ms", "has_audio", "audio_qc", "transcript")}
+                    for a in assets]
+            return {"takes": rows} if multi else rows[0]
         if not self.prepare:
             raise LibraryError("Preparazione non autorizzata.")
         if op in ("pausio_prepare_takes","pausio_prepare_take_proxies","pausio_prepare_take_transcripts"):
             if op == "pausio_prepare_takes":
-                studio._keys(args, ("scope", "assets", "kind"))
-                kind = args["kind"]
+                # The options of prepare_take_proxies/_transcripts, each only
+                # with its kind (defaults unchanged: 360p, cached default model, it).
+                kind = args.get("kind") if isinstance(args, dict) else None
+                options = {"proxy": ("profile",), "transcript": ("model", "language")}.get(kind, ())
+                studio._keys(args, ("scope", "assets", "kind", *(k for k in options if k in args)))
             elif op == "pausio_prepare_take_proxies":
                 studio._keys(args, ("scope", "assets", "profile"))
                 kind = "proxy"
@@ -310,7 +342,10 @@ class SessionAccess:
                 request.update(model=args.get("model",DEFAULT_ASR_MODEL), language=args.get("language","it"))
         elif op == "pausio_prepare_samples":
             studio._keys(args, ("scope", "windows", "frames", "audio"))
-            if studio.pack or not isinstance(args["windows"], list):
+            # Batch sampling under the project grant replaces the project's
+            # previous batch; any other existing package still blocks.
+            replaceable = self.project and studio.pack is not None and studio.pack.session == self.session
+            if (studio.pack and not replaceable) or not isinstance(args["windows"], list):
                 raise LibraryError("Verifica intervalli e pacchetto esistente in Studio.")
             for window in args["windows"]:
                 studio._keys(window, ("asset_id", "start_ms", "end_ms"))
