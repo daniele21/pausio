@@ -169,12 +169,9 @@ class ProjectGrantLiveTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertEqual(self.sessions()[0]["scope"], session["scope"])
 
-    def test_v3_calls_reach_the_service_with_the_session_and_stubs_report_not_implemented(self):
+    def test_v3_calls_reach_the_service_with_the_session(self):
         self.grant()
         scope = self.sessions()[0]["scope"]
-        with self.assertRaises(ProductionToolError) as ctx:
-            self.v3("pausio_get_overview", scope=scope)
-        self.assertEqual(ctx.exception.payload["code"], "not_implemented")
         seen = []
 
         def get_tree(studio, args, access=None):

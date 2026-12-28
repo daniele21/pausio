@@ -75,11 +75,22 @@ class V3RoutesHttp(unittest.TestCase):
             self.assertIsInstance(payload.get("error"), str)
         return status, payload
 
-    def test_unimplemented_service_returns_structured_501(self):
+    def test_pending_service_returns_structured_501(self):
+        from unittest.mock import patch
+        from pausio import production_tree_ops
+        from pausio.production_contract import not_implemented
+
+        def pending(studio, args, access=None):
+            raise not_implemented("get_tree")
+        with patch.object(production_tree_ops, "get_tree", pending):
+            status, body = self._json("GET", "/api/v3/tree?session=demo", headers={"X-Pausio-Client": "studio"})
+        self.assertEqual((status, body["code"]), (501, "not_implemented"))
+
+    def test_unknown_project_is_a_structured_client_error(self):
         status, body = self._json("GET", "/api/v3/tree?session=demo", headers={"X-Pausio-Client": "studio"})
-        self.assertEqual((status, body["code"]), (501, "not_implemented"))
+        self.assertIn(status, (400, 404))
         status, body = self._json("POST", "/api/v3/propose", {"session": "demo"}, {"Origin": self.origin})
-        self.assertEqual((status, body["code"]), (501, "not_implemented"))
+        self.assertIn(status, (400, 404))
 
     def test_get_requires_studio_client_and_same_origin(self):
         status, body = self._json("GET", "/api/v3/tree?session=demo")
