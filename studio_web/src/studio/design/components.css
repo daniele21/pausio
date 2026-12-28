@@ -770,6 +770,19 @@
   align-items: center;
   gap: 8px;
 }
+@media (max-width: 720px) {
+  .ps-drawer__heading {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .ps-drawer__header > .ps-iconbtn {
+    order: 2;
+  }
+  .ps-drawer__toolbar {
+    order: 3;
+    flex-basis: 100%;
+  }
+}
 .ps-drawer__body {
   flex: 1;
   overflow: auto;

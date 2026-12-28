@@ -375,6 +375,8 @@ export class DemoProductionApi implements ProductionApi {
 
   private refreshDerived(project: DemoProject) {
     const tree = project.tree;
+    // Like track B: every kept complete path is a final video.
+    for (const leaf of tree.nodes) if (leaf.stage === 'sound' && this.pathKept(project, leaf)) this.ensureFinal(project, leaf);
     tree.director.open_requests = tree.requests.filter((r) => r.status === 'open').length;
     tree.director.active = project.connected;
     tree.queue = {

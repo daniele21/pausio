@@ -186,9 +186,47 @@
   color: var(--muted);
   font-size: 12px;
 }
+/* Narrow screens: an indented outline instead of a wide diagram. */
 @media (max-width: 720px) {
   .ps-map {
-    --col: 150px;
-    --gap: 22px;
+    --col: 100%;
+    --gap: 16px;
+    width: 100%;
+  }
+  .ps-map__columns {
+    display: none;
+  }
+  .ps-map__branch {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ps-map__level:not(.ps-map__level--root) {
+    width: 100%;
+    padding-left: var(--gap);
+  }
+  .ps-map__level:not(.ps-map__level--root)::before {
+    left: 6px;
+    top: 0;
+    bottom: 20px;
+  }
+  .ps-map__level:not(.ps-map__level--root) > .ps-map__branch::before {
+    left: calc(var(--gap) * -1 + 6px);
+    width: calc(var(--gap) - 6px);
+  }
+  .ps-map__level:not(.ps-map__level--root):has(> .ps-map__branch:only-child)::before {
+    display: block;
+  }
+  .ps-map__cell {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    width: 100%;
+  }
+  .ps-map__node {
+    width: auto;
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+  .ps-map__final {
+    width: auto;
   }
 }

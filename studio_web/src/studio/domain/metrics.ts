@@ -18,7 +18,10 @@ export function cardMetrics(node: NodeLight): string[] {
       return [m.style_label ?? 'Stile di base', `${count} ${count === 1 ? 'elemento grafico' : 'elementi grafici'}`];
     }
     case 'sound':
-      return [m.intensity ? `Intensità ${INTENSITY_LABEL[m.intensity].toLowerCase()}` : 'Intensità da definire', m.has_music ? 'Con sottofondo' : 'Senza sottofondo'];
+      return [
+        !m.intensity ? 'Intensità da definire' : m.intensity === 'off' ? 'Nessun effetto' : `Intensità ${INTENSITY_LABEL[m.intensity].toLowerCase()}`,
+        m.has_music ? 'Con sottofondo' : 'Senza sottofondo',
+      ];
   }
 }
 

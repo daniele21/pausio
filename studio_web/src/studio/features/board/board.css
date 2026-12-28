@@ -319,9 +319,9 @@
   font-size: 13px;
   font-weight: 600;
 }
-.ps-pcard__metrics > span + span::before {
+.ps-pcard__metrics > span:not(:last-child)::after {
   content: '·';
-  margin-right: 12px;
+  margin-left: 12px;
   color: var(--faint);
 }
 .ps-pcard__warning {
