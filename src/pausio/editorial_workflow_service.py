@@ -1068,13 +1068,25 @@ def _materialize_alt(
             for clip_id in managed_clips(proposed.view):
                 _apply_cmd("audio.remove", {"clip_id": clip_id})
                 removals.append({"type": "audio.remove", "payload": {"clip_id": clip_id}})
-        applied_cmds = inherited_audio_cmds + _video_commands(alt)
+        video_cmds = _video_commands(alt)
+        # Clear previously applied scenes/graphics when a Video proposal supplies
+        # replacements, so re-applying or previewing never collides with old ones.
+        if any(c["type"] == "scene.template.add" for c in video_cmds):
+            for existing in list(proposed.view.scene_templates):
+                _apply_cmd("scene.template.remove", {"scene_id": existing["id"]})
+                removals.append({"type": "scene.template.remove", "payload": {"scene_id": existing["id"]}})
+        if any(c["type"] == "graphic.overlay.add" for c in video_cmds):
+            for existing in list(proposed.view.graphic_overlays):
+                _apply_cmd("graphic.overlay.remove", {"graphic_id": existing["id"]})
+                removals.append({"type": "graphic.overlay.remove", "payload": {"graphic_id": existing["id"]}})
+        applied_cmds = inherited_audio_cmds + video_cmds
         _apply_cmd("clip.replace", {"clips": applied_clips})
         _apply_clip_speeds(_apply_cmd, proposed, effective_clips)
         for cmd in applied_cmds:
             _apply_cmd(cmd["type"], cmd["payload"])
-        if automatic:
+        if removals:
             applied_cmds = removals + applied_cmds
+        if automatic:
             plan = for_variant(lib, proposed, sound, sound["profile_id"])
             if plan["missing"]:
                 raise LibraryError("Sincronizza i suoni o disattiva la regia automatica: " +

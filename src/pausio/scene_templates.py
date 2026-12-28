@@ -305,8 +305,12 @@ def validate_scenes(rows: Any, total_ms: int, *, profile_accent: bool = False) -
     for scene in sorted(rows, key=lambda x: x["start_ms"] if isinstance(x, dict)
                         and type(x.get("start_ms")) is int else -1):
         item = validate_scene(scene, total_ms, profile_accent=profile_accent)
-        if item["id"] in seen or item["start_ms"] < previous_end:
-            raise ValueError("Scena: ID duplicato o intervalli visivi sovrapposti.")
+        if item["id"] in seen:
+            raise ValueError(f"Scena: ID duplicato ({item['id']}).")
+        if item["start_ms"] < previous_end:
+            raise ValueError(
+                f"Scena: intervalli visivi sovrapposti ({item['start_ms']} ms < {previous_end} ms)."
+            )
         seen.add(item["id"])
         previous_end = item["start_ms"] + item["duration_ms"]
 
