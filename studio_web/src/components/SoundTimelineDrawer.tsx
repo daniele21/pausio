@@ -773,6 +773,15 @@ export function SoundTimelineDrawer({
         />
 
         <div className="wf-drawer-body std-body">
+          <div className="std-monitor" ref={(node) => {
+            if (node) node.dispatchEvent(new CustomEvent('pausio-monitor', {
+              bubbles: true,
+              detail: {
+                session: workflow.session, variant: workflow.variant, project, cursorMs,
+                editingId, editDraft, setCursorMs, busy,
+              },
+            }));
+          }} />
           {error && (
             <div className="wf-banner wf-banner-warn wf-banner-compact" role="alert">
               <span className="wf-banner-text">{error}</span>

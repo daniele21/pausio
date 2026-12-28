@@ -320,6 +320,7 @@ export function ReviewWorkspace({
                     disabled={busy}
                     onClick={() => {
                       if (videoRef.current) {
+                        videoRef.current.pause();
                         setPlayerTimeMs(Math.round(videoRef.current.currentTime * 1000));
                       }
                       setSoundDrawerOpen(true);

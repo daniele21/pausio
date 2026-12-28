@@ -65,6 +65,7 @@ ASSETS = {
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
     "/library": ("library.html", "text/html; charset=utf-8"),
     "/library.css": ("library.css", "text/css; charset=utf-8"),
+    "/library_monitor.js": ("library_monitor.js", "text/javascript; charset=utf-8"),
     "/library.js": ("library.js", "text/javascript; charset=utf-8"),
     "/library_scene_ui.js": ("library_scene_ui.js", "text/javascript; charset=utf-8"),
     "/library_edit_ui.js": ("library_edit_ui.js", "text/javascript; charset=utf-8"),
@@ -1428,6 +1429,13 @@ class StudioHandler(BaseHTTPRequestHandler):
                 if isinstance(result, bytes):
                     self._send_bytes(200, result, "audio/wav")
                     return
+            elif action == "sound-monitor":
+                from .sound_monitor import monitor
+                if self.headers.get("X-Pausio-Client") != "studio":
+                    raise LibraryError("Client Studio richiesto.")
+                data, mime = monitor(service, self._read_json())
+                self._send_bytes(200, data, mime)
+                return
             elif action == "workflow-brand":
                 from pausio import editorial_workflow_service as wf_service
                 result = wf_service.apply_brand(service, self._read_json())

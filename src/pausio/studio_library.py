@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import OrderedDict, deque
 from contextlib import contextmanager, nullcontext
 import hashlib
+from dataclasses import asdict
 import json
 import math
 import os
@@ -193,7 +194,11 @@ class SessionStudio:
                 if variant:
                     tape = self._tape(lib, session, variant)
                     clips = multi_output_clips(tape)
-                    result["project"] = {"revision": tape.revision, "clips": clips, "approved": tape.view.approved,
+                    monitor_view = asdict(tape.view)
+                    for key in ("audio_clips", "approved"):
+                        monitor_view.pop(key, None)
+                    monitor_key = hashlib.sha256(json.dumps(monitor_view, sort_keys=True).encode()).hexdigest()
+                    result["project"] = {"monitor_key": monitor_key, "revision": tape.revision, "clips": clips, "approved": tape.view.approved,
                                          "can_undo": tape.can_undo, "can_redo": tape.can_redo,
                                          "duration_ms": clips[-1]["output_end_ms"] if clips else 0,
                                          "audio_master": tape.view.multi_audio, "audio_mix": tape.view.audio_mix,
