@@ -123,7 +123,12 @@ class SoundStudioTest(unittest.TestCase):
             expect(panel.get_by_label("Picco senza mastering (dBTP)")).to_have_value("-1.5")
             panel.get_by_role("tab", name="Regia e preferenze").click()
             panel.get_by_role("button", name="Calcola sulla bozza").click()
-            expect(panel.get_by_text("2100 ms · U07-M")).to_be_visible()
+            comparison = panel.locator("details").filter(has_text="Confronta le tre intensità")
+            comparison.locator("summary").click()
+            for level in ("minimal", "balanced", "expressive"):
+                expect(comparison.get_by_text(level, exact=False).first).to_be_visible()
+            comparison.locator("summary").click()
+            expect(panel.locator(".sp-cue-row").get_by_text("2100 ms · U07-M")).to_be_visible()
             panel.get_by_role("button", name="Applica alla bozza", exact=False).click()
             expect(panel.get_by_text("Regia applicata", exact=False)).to_be_visible()
             with studio.library() as lib:
@@ -150,9 +155,40 @@ class SoundStudioTest(unittest.TestCase):
                     panel.get_by_role("tab", name=tab_name).click()
                     self.assertTrue(panel.evaluate("p=>p.scrollWidth<=p.clientWidth"))
             panel.get_by_role("tab", name="Controllo qualità").click()
+            qa.get_by_text("Confronta le ultime misure (1/3)").click()
             qa.get_by_text("Svuota confronto").click()
             expect(qa).not_to_contain_text("Confronta le ultime misure")
+            panel.get_by_role("button", name="Soglie di controllo audio").click()
             panel.get_by_label("Tolleranza sincronizzazione (ms)").fill("60")
             expect(verify).to_be_disabled()
             expect(qa).not_to_contain_text("Anteprima misurata")
+            # Exercise the actual review drawer against the saved Studio project.
+            page.goto(f"http://127.0.0.1:{server.server_port}/workflow/?session=shoot&variant=demo")
+            page.get_by_role("tablist", name="Sequenza fasi").get_by_role("tab").nth(3).click()
+            page.get_by_role("button", name="Suoni (1)").click()
+            clip = page.locator(".std-mt-clip").first
+            expect(clip).to_be_visible()
+            updates = []
+            page.on("request", lambda r: updates.append(r.post_data_json)
+                    if r.url.endswith("/api/library/command") and r.method == "POST" else None)
+
+            def drag(end):
+                clip.dispatch_event("pointerdown", {"pointerId": 7, "button": 0, "clientX": 100})
+                page.evaluate("""end => {
+                    for (const [type, pointerId] of [['pointermove',7],['pointerup',8],[end,7]]) {
+                        window.dispatchEvent(new PointerEvent(type,{pointerId,clientX:160,altKey:true}));
+                    }
+                }""", end)
+
+            drag("pointercancel")
+            expect(page.locator(".std-mt-clip.is-dragging")).to_have_count(0)
+            with page.expect_response(lambda r: r.url.endswith("/api/library/command")) as response:
+                drag("pointerup")
+            self.assertTrue(response.value.ok)
+            self.assertEqual([u["type"] for u in updates], ["audio.update"])
+            with studio.library() as lib:
+                moved = studio._tape(lib, "shoot", "demo")
+                self.assertEqual(moved.revision, tape.revision + 1)
+                self.assertGreater(moved.view.audio_clips[0]["start_ms"], 2100)
+                self.assertEqual(moved.view.clips, tape.view.clips)
             browser.close()

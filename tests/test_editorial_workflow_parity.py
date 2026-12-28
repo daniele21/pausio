@@ -261,6 +261,7 @@ class EditorialWorkflowParityTests(unittest.TestCase):
             self.assertEqual(status,200)
             self.assertEqual(plan,json.loads(raw))
             self.assertEqual([x["type"] for x in plan["commands"]],["audio.mixer.configure","audio.add"])
+            self.assertEqual([x["level"] for x in plan["comparison"]], ["minimal", "balanced", "expressive"])
             self.assertEqual(plan["smart_mix"]["music_duck_db"],11)
             for bad in ({"scope":"0"*32},{"version":0},{"revision":0}):
                 with self.assertRaises(MCPToolError):

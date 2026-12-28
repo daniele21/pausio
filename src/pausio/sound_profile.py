@@ -272,7 +272,7 @@ def handle(studio, op, args, access=None):
                 "SELECT profile_id FROM editorial_brand_v2 WHERE session=? AND variant=?",
                 (session, variant),
             ).fetchone()
-            return for_variant(lib, tape, profile, brand[0] if brand else BRAND)
+            return for_variant(lib, tape, profile, brand[0] if brand else BRAND, compare=True)
         return _response(studio, lib, tape.revision, profile)
 
 

@@ -74,6 +74,23 @@ class SoundDirectionTests(unittest.TestCase):
         self.assertTrue(clean.view.audio_clips[0]["muted"])
         self.assertEqual(ProjectTape(MULTI_SOURCE_MEDIA, clean.commands).view, clean.view)
 
+    def test_comparison_preserves_revision_settings_and_commands(self):
+        from copy import deepcopy
+
+        tape = draft()
+        self.cfg["markers"] = [{"slot": "U07", "at_ms": 6000}]
+        original = deepcopy(self.profile)
+        before = tape.as_dict()
+        expected = director.plan(tape, self.profile, ALL)
+        compared = director.compare_intensities(tape, self.profile, ALL)
+        minimal, balanced, expressive = compared.pop("comparison")
+        self.assertNotIn("U07-", minimal["summary"])
+        self.assertIn("U07-M", balanced["summary"])
+        self.assertIn("U07-E", expressive["summary"])
+        self.assertEqual(compared, expected)
+        self.assertEqual(tape.as_dict(), before)
+        self.assertEqual(self.profile, original)
+
     def test_rise_and_visual_clock(self):
         self.settings["slots"]["riser"]["sound"] = "R12-I"
         tape = draft().append("clip.speed.set", {"clip_id": CID, "speed_pct": 200})

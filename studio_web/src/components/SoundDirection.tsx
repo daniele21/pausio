@@ -16,6 +16,7 @@ type Plan = {
   hook_ms: number;
   missing: string[];
   manual_count: number;
+  comparison?: { level: string; selected: boolean; summary: string }[];
   smart_mix: { music_duck_db: number; ceiling_db: number } | null;
   blocked: boolean;
   cues: {
@@ -142,6 +143,18 @@ export function SoundDirection({
               {plan.manual_count} tracce manuali preservate
             </span>
           </div>
+          {plan.comparison?.length ? (
+            <details>
+              <summary>Confronta le tre intensità sulla stessa bozza</summary>
+              <p>Simulazione degli eventi audio. Per cambiare piano scegli Intensità, salva e ricalcola.</p>
+              {plan.comparison.map((row) => (
+                <p key={row.level}>
+                  <strong>{row.level}{row.selected ? ' · attuale' : ''}</strong>
+                  <br />{row.summary}
+                </p>
+              ))}
+            </details>
+          ) : null}
           {plan.cues.length > 0 && (
             <div className="sp-cue-list">
               {plan.cues.map((c, i) => (

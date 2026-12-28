@@ -240,7 +240,29 @@ def plan(tape, profile, available):
     }
 
 
-def for_variant(lib, tape, profile, brand):
+def compare_intensities(tape, profile, available):
+    """Plan against one immutable draft and one snapshot of locally available assets."""
+    current = plan(tape, profile, available)
+    rows = []
+    for level in ("minimal", "balanced", "expressive"):
+        selected = level == profile["settings"]["intensity"]
+        settings = {**profile["settings"], "intensity": level}
+        try:
+            result = current if selected else plan(tape, {**profile, "settings": settings}, available)
+        except LibraryError:
+            # One invalid alternative must not prevent use of the saved settings.
+            rows.append({"level": level, "selected": False, "summary": "Piano non disponibile"})
+            continue
+        cues = [f'{c["start_ms"]} ms · {c["sound"]} ({c["gain_db"]} dB)' for c in result["cues"]]
+        summary = " / ".join(cues) or "Nessun evento automatico"
+        if result["missing"]:
+            summary += " · Da sincronizzare " + ", ".join(result["missing"])
+        rows.append({"level": level, "selected": selected, "summary": summary})
+    return {**current, "comparison": rows}
+
+
+def for_variant(lib, tape, profile, brand, *, compare=False):
     if brand != BRAND:
         raise LibraryError("Seleziona Moltisanti Signature per la regia sonora.")
-    return plan(tape, profile, library.shared_catalog(lib))
+    planner = compare_intensities if compare else plan
+    return planner(tape, profile, library.shared_catalog(lib))
