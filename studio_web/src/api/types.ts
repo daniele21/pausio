@@ -489,7 +489,22 @@ export interface AudioClipPlacement {
   fade_out_ms?: number;
 }
 
+export interface TitleGraphic {
+  id: string;
+  segment_id: string;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  x_pct: number;
+  y_pct: number;
+  kind: string;
+  animation: string;
+  color: string;
+  font_size: number;
+}
+
 export interface ProjectSummary {
+  graphic_overlays?: TitleGraphic[];
   revision: number;
   clips: Array<{
     clip_id?: string;

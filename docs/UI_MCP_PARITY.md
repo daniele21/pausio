@@ -1153,3 +1153,16 @@ Lo Studio apre la vista guidata e ricorda la preferenza di layout su questo brow
 | Modifica una copia | Servizio di pausio_duplicate_variant con cronologia attiva. La copia è modificabile e non eredita conferma, anteprime o proposte editoriali v2. |
 
 La preferenza del workflow e la chiusura effettiva nella timeline possono differire. Prima di confermare, controlla il montaggio salvato. Una modifica esterna può richiedere di aggiornare la vista. Le richieste di ascolto verificano la revisione e le preferenze anche a fine render.
+
+### Independent upper titles
+
+Studio → Rifinitura → Titoli superiori lists tip graphics at 8–35% height.
+Edit title, clip, output times, size, position and entrance or remove with confirmation.
+Both clients use the same graphic.overlay.add/update/remove commands and revision guards.
+Studio maps output milliseconds back to the selected source clip at its playback speed.
+MCP get_montage returns graphic_overlays and clips. Use the clip_id as segment_id,
+source milliseconds and a unique 32-character lowercase hex id. Use validate_montage_edits,
+then stage or apply the commands and prepare a preview. Final approval stays human-only.
+Historical emphasis-only Avorio captions retain their ink but no longer synthesize
+upper titles on regeneration. Add explicit cards to retain desired headings.
+Existing narrative refund illustrations remain independent of emphasis.
