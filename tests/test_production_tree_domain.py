@@ -139,7 +139,7 @@ class Requests(unittest.TestCase):
         self.assertNotIn("\n", message)
         variant = tree.chat_message(project_title="P", stage="cut", kind="variant",
                                     target_label="Storia A › Serrato", note="", request_id="rq-2")
-        self.assertIn("proponi una variante di «Storia A › Serrato»", variant)
+        self.assertIn("proponi una nuova versione di «Storia A › Serrato»", variant)
         self.assertNotIn("Indicazioni", variant)
         stories = tree.chat_message(project_title="P", stage="story", kind="proposals", target_label=None,
                                     note="x" * 1000, request_id="rq-3")
@@ -263,6 +263,48 @@ class UndoPlanning(unittest.TestCase):
         self.assertIsNone(tree.plan_undo(events))
         self.assertIsNone(tree.plan_undo([self.event(1, 1, "status", actor="mcp", node_id="x",
                                                      before="proposed", after="kept")]))
+
+    def test_author_proposals_are_undoable_and_reopen_the_request_they_answered(self):
+        events = [
+            self.event(1, 3, "propose", node_id="n1", stage="sound", parent_id="lk"),
+            self.event(2, 3, "request_answer", request_id="rq", nodes=["n1"]),
+            self.event(3, 4, "propose", actor="mcp", node_id="n2", stage="sound", parent_id="lk"),
+            self.event(4, 4, "request_answer", actor="mcp", request_id="rq2", nodes=["n2"]),
+        ]
+        plan = tree.plan_undo(events)
+        self.assertEqual((plan["seq"], plan["kind"], plan["discard"], plan["revert"]), (3, "propose", ["n1"], []))
+        self.assertEqual(plan["reopen_requests"], [{"request_id": "rq", "nodes": ["n1"]}])
+        # Director proposals are never the author's undo target.
+        self.assertIsNone(tree.plan_undo(events[2:]))
+
+    def test_undo_labels_are_short_italian_and_quote_titles(self):
+        nodes = {"st": {"node_id": "st", "stage": "story", "title": "Una storia molto lunga", "parent_id": None},
+                 "cu": {"node_id": "cu", "stage": "cut", "title": "Naturale", "parent_id": "st"},
+                 "cu2": {"node_id": "cu2", "stage": "cut", "title": "Naturale · senza pausa", "parent_id": "st",
+                         "derived_from": "cu"},
+                 "so": {"node_id": "so", "stage": "sound", "title": "Senza suoni aggiunti", "parent_id": "lk"}}
+        letters = {"st": "A"}
+
+        def status(*rows):
+            return {"kind": "status", "discard": [], "revert": [
+                {"node_id": n, "before": b, "after": a} for n, b, a in rows]}
+        cases = [
+            (status(("cu", "proposed", "kept")), "Porta avanti “Naturale”"),
+            (status(("st", "proposed", "kept")), "Porta avanti “Storia A”"),
+            (status(("cu", "proposed", "discarded")), "Scarta “Naturale”"),
+            (status(("cu", "discarded", "proposed")), "Ripristina “Naturale”"),
+            (status(("cu", "kept", "proposed")), "Non portare avanti “Naturale”"),
+            (status(("cu", "proposed", "kept"), ("st", "proposed", "kept")), "Porta avanti 2 proposte"),
+            (status(("cu", "proposed", "kept"), ("st", "kept", "discarded")), "Cambia lo stato di 2 proposte"),
+            ({"kind": "derive", "discard": ["cu2"], "revert": []}, "Modifica “Naturale”"),
+            ({"kind": "derive", "discard": ["cu2", "x"], "revert": []}, "Modifica 2 proposte"),
+            ({"kind": "propose", "discard": ["so"], "revert": []}, "Aggiungi “Senza suoni aggiunti”"),
+            ({"kind": "propose", "discard": ["gone"], "revert": []}, "Aggiungi una proposta"),
+        ]
+        for plan, label in cases:
+            self.assertEqual(tree.undo_label(plan, nodes, letters), label)
+        long = {"cu": dict(nodes["cu"], title="x" * 120)}
+        self.assertLessEqual(len(tree.undo_label(status(("cu", "proposed", "kept")), long, {})), 240)
 
 
 class Payloads(unittest.TestCase):

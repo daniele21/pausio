@@ -44,6 +44,17 @@ NODE_SECTIONS = (
     "timeline", "metrics", "evidence", "preview",
 )
 EVIDENCE_KINDS = ("cut", "look", "sound")
+# Take preparations run by prepare_takes, in this order (library job kinds
+# ``proxy``/``transcript``/``audio-qc``; the contract uses ``audio_qc`` like
+# ``Take.prepared``).
+PREPARE_KINDS = ("proxy", "transcript", "audio_qc")
+
+# Project settings (TreeProjection.settings) and their defaults.
+DEFAULT_SETTINGS = {"auto_requests": True}
+
+# TreeProjection fields that change without bumping tree_version; the
+# get_tree(since_version) "unchanged" body carries them (UnchangedTree).
+VOLATILE_FIELDS = ("takes", "queue", "director", "finals", "preparation")
 
 ERROR_CODES = (
     "invalid_argument",   # 400 malformed request or unknown field
@@ -93,6 +104,7 @@ LIMITS = {
     "status_changes_per_call": 64,
     "derive_nodes_per_call": 16,
     "finals_per_call": 32,
+    "prepare_takes_per_call": 32,
     "excerpt_min_ms": 500,
     "excerpt_max_ms": 8000,
 }

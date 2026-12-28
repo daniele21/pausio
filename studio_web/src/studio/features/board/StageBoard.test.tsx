@@ -75,8 +75,10 @@ describe('StageBoard', () => {
     expect(tree.nodes.find((n) => n.node_id === 'cu-a-bal')?.status).toBe('kept');
   });
 
-  it('«Annulla» in the toast restores the previous status on the server', async () => {
+  it('«Annulla» in the toast asks the server to undo exactly that action', async () => {
     const api = testDemoApi();
+    const undo = vi.spyOn(api, 'undo');
+    const setStatus = vi.spyOn(api, 'setStatus');
     const { user } = renderStudio(URL_CUT, api);
     await screen.findByRole('region', { name: 'Storia A' });
     await user.click(within(card('cu-a-bal')).getByRole('button', { name: 'Scarta' }));
@@ -85,6 +87,50 @@ describe('StageBoard', () => {
       const tree = await api.getTree('password-manager');
       expect(tree.nodes.find((n) => n.node_id === 'cu-a-bal')?.status).toBe('proposed');
     });
+    const seq = (await setStatus.mock.results[0].value).tree_version;
+    expect(undo).toHaveBeenCalledWith('password-manager', seq);
+    expect(setStatus).toHaveBeenCalledTimes(1); // no compensating status change
+    expect(await screen.findByText('Annullato: Scarta “Bilanciato”')).toBeTruthy();
+  });
+
+  it('«Annulla» explains when something changed in the meantime', async () => {
+    const api = testDemoApi();
+    const { user } = renderStudio(URL_CUT, api);
+    await screen.findByRole('region', { name: 'Storia A' });
+    await user.click(within(card('cu-a-bal')).getByRole('button', { name: 'Scarta' }));
+    const annulla = await screen.findByRole('button', { name: 'Annulla' });
+    // Another action lands before the click (e.g. from another tab).
+    await api.setStatus('password-manager', [{ node_id: 'cu-b-nat', status: 'kept', expected_status_version: 0 }]);
+    await user.click(annulla);
+    expect(await screen.findByText('Qualcosa è cambiato: non posso annullare.')).toBeTruthy();
+    const tree = await api.getTree('password-manager');
+    expect(tree.nodes.find((n) => n.node_id === 'cu-a-bal')?.status).toBe('discarded');
+  });
+
+  it('Suono: «Esporta senza suoni aggiunti» proposes and keeps an author node, one «Annulla» undoes both', async () => {
+    const api = testDemoApi();
+    await api.setStatus('password-manager', [{ node_id: 'lk-b-min', status: 'kept', expected_status_version: 0 }]);
+    const propose = vi.spyOn(api, 'propose');
+    const undo = vi.spyOn(api, 'undo');
+    const { user } = renderStudio('/studio?demo=1&project=password-manager&step=sound', api);
+    const waiting = await screen.findByRole('region', { name: /Storia B › Bilanciato › Minimale/ });
+    // Groups with a kept sound do not offer the shortcut.
+    const kept = screen.getByRole('region', { name: /Storia A › Naturale › Minimale/ });
+    expect(within(kept).queryByRole('button', { name: 'Esporta senza suoni aggiunti' })).toBeNull();
+    await user.click(within(waiting).getByRole('button', { name: 'Esporta senza suoni aggiunti' }));
+    expect(propose).toHaveBeenCalledWith('password-manager', 'sound', 'lk-b-min', [
+      expect.objectContaining({ title: 'Senza suoni aggiunti', summary: 'Solo la voce originale.', settings: { music: null, intensity: 'off' }, commands: [] }),
+    ]);
+    expect(await screen.findByText('Senza suoni aggiunti: il video è pronto in Esporta.')).toBeTruthy();
+    let tree = await api.getTree('password-manager');
+    const created = tree.nodes.find((n) => n.parent_id === 'lk-b-min' && n.stage === 'sound');
+    expect(created).toMatchObject({ origin: 'author', actor: 'studio', status: 'kept', title: 'Senza suoni aggiunti' });
+    expect(tree.finals.some((f) => f.leaf_node_id === created?.node_id)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Annulla' }));
+    await waitFor(() => expect(undo).toHaveBeenCalledTimes(2));
+    tree = await api.getTree('password-manager');
+    expect(tree.nodes.find((n) => n.node_id === created?.node_id)?.status).toBe('discarded');
+    expect(tree.requests.find((r) => r.target_node_id === 'lk-b-min')?.status).toBe('open');
   });
 
   it('shows the waiting state with the request and copies the chat message', async () => {

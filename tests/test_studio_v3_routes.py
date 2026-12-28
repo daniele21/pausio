@@ -125,6 +125,33 @@ class V3RoutesHttp(unittest.TestCase):
         status, _ = self._http("POST", "/api/v3/propose", {"session": "x"},
                                {"X-Pausio-Client": "other", "Origin": self.origin})
         self.assertEqual(status, 400)
+        for path in ("/api/v3/settings", "/api/v3/takes/prepare"):
+            status, _ = self._http("POST", path, {"session": "x"}, {"X-Pausio-Client": "other", "Origin": self.origin})
+            self.assertEqual(status, 400, path)
+
+    def test_settings_need_the_exact_studio_origin(self):
+        body = {"session": "demo", "expected_tree_version": 0, "settings": {"auto_requests": False}}
+        # A foreign Origin is refused by the Studio CSRF layer before dispatch.
+        for headers in ({"Origin": "http://evil.example"}, {"Origin": "null"}):
+            status, _ = self._http("POST", "/api/v3/settings", body, headers)
+            self.assertIn(status, (400, 403), headers)
+        # No Origin at all: the v3 gate refuses this human-only write.
+        status, payload = self._json("POST", "/api/v3/settings", body)
+        self.assertEqual((status, payload["code"]), (403, "forbidden"))
+        status, payload = self._json("POST", "/api/v3/settings", body, {"Origin": self.origin})
+        self.assertEqual((status, payload["code"]), (404, "not_found"))   # past the gate: unknown project
+
+    def test_take_preparation_route_and_ownership(self):
+        self.assertEqual(routes.ROUTES[("POST", "takes/prepare")], "prepare_takes")
+        self.assertEqual(routes.ROUTES[("POST", "settings")], "save_settings")
+        self.assertNotIn("prepare_takes", service.HUMAN_ONLY)
+        self.assertIn("save_settings", service.HUMAN_ONLY)
+        self.assertEqual(service.OWNERS["prepare_takes"], "production_tree_ops")
+        status, payload = self._json("POST", "/api/v3/takes/prepare", {"session": "demo"}, {"Origin": self.origin})
+        self.assertEqual((status, payload["code"]), (404, "not_found"))
+        status, payload = self._json("POST", "/api/v3/takes/prepare", {"session": "demo", "kinds": ["x"]},
+                                     {"Origin": self.origin})
+        self.assertEqual((status, payload["code"]), (400, "invalid_argument"))
 
     def test_studio_page_is_served_only_when_built(self):
         status, raw = self._http("GET", "/studio")

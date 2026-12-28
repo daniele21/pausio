@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/daniele21/pausio/blob/main/schemas/pausio-production-tree-v3.schema.json",
   "title": "Pausio production tree v3 (TreeProjection)",
-  "description": "Frozen M0 contract. Mirrors src/pausio/production_contract.py and studio_web/src/studio/api/v3.ts. See docs/PRODUCTION_TREE_API.md.",
+  "description": "Contract v3.1 (frozen at M0, extended by track K). Root = TreeProjection; $defs/UnchangedTree is the get_tree(since_version) body when nothing changed. Mirrors src/pausio/production_contract.py and studio_web/src/studio/api/v3.ts. See docs/PRODUCTION_TREE_API.md.",
   "limits": {
     "proposals_per_call": 16,
     "nodes_per_project": 2000,
@@ -20,7 +20,8 @@
     "derive_nodes_per_call": 16,
     "finals_per_call": 32,
     "excerpt_min_ms": 500,
-    "excerpt_max_ms": 8000
+    "excerpt_max_ms": 8000,
+    "prepare_takes_per_call": 32
   },
   "type": "object",
   "additionalProperties": false,
@@ -38,7 +39,10 @@
     "finals",
     "director",
     "queue",
-    "next_actions"
+    "next_actions",
+    "undo",
+    "settings",
+    "preparation"
   ],
   "properties": {
     "schema_version": {
@@ -120,35 +124,6 @@
         "$ref": "#/$defs/FinalVideo"
       }
     },
-    "director": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "active",
-        "last_seen_at",
-        "open_requests"
-      ],
-      "properties": {
-        "active": {
-          "type": "boolean"
-        },
-        "last_seen_at": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "open_requests": {
-          "type": "integer",
-          "minimum": 0
-        }
-      }
-    },
     "queue": {
       "$ref": "#/$defs/Queue"
     },
@@ -192,8 +167,24 @@
         }
       }
     },
-    "unchanged": {
-      "const": true
+    "director": {
+      "$ref": "#/$defs/DirectorState"
+    },
+    "undo": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UndoTarget"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "settings": {
+      "$ref": "#/$defs/Settings"
+    },
+    "preparation": {
+      "$ref": "#/$defs/Preparation"
     }
   },
   "$defs": {
@@ -1044,6 +1035,231 @@
         "preview",
         "export"
       ]
+    },
+    "DirectorState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active",
+        "last_seen_at",
+        "open_requests",
+        "covers_all_takes"
+      ],
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "last_seen_at": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "open_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "covers_all_takes": {
+          "type": "boolean"
+        }
+      }
+    },
+    "PrepareKind": {
+      "type": "string",
+      "enum": [
+        "proxy",
+        "transcript",
+        "audio_qc"
+      ]
+    },
+    "UndoTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "event_seq",
+        "label"
+      ],
+      "properties": {
+        "event_seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        }
+      }
+    },
+    "Settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auto_requests"
+      ],
+      "properties": {
+        "auto_requests": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Preparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "running",
+        "kind",
+        "done",
+        "total",
+        "next",
+        "error"
+      ],
+      "properties": {
+        "running": {
+          "type": "boolean"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepareKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "next": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/PrepareKind"
+          }
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 240
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "UnchangedTree": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "session",
+        "tree_version",
+        "unchanged",
+        "takes",
+        "queue",
+        "director",
+        "finals",
+        "preparation"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 3
+        },
+        "session": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "tree_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unchanged": {
+          "const": true
+        },
+        "takes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Take"
+          }
+        },
+        "queue": {
+          "$ref": "#/$defs/Queue"
+        },
+        "director": {
+          "$ref": "#/$defs/DirectorState"
+        },
+        "finals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FinalVideo"
+          }
+        },
+        "preparation": {
+          "$ref": "#/$defs/Preparation"
+        }
+      }
+    },
+    "PrepareResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "started",
+        "steps",
+        "takes",
+        "preparation"
+      ],
+      "properties": {
+        "started": {
+          "type": "boolean"
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "asset_ids"
+            ],
+            "properties": {
+              "kind": {
+                "$ref": "#/$defs/PrepareKind"
+              },
+              "asset_ids": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              }
+            }
+          }
+        },
+        "takes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Take"
+          }
+        },
+        "preparation": {
+          "$ref": "#/$defs/Preparation"
+        }
+      }
     }
   }
 }

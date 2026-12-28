@@ -5,11 +5,20 @@
 // *simulated* AI Director that answers open requests after a short delay.
 // Loaded only with ?demo=1 through a dynamic import (separate chunk).
 import fixture from '../mock/demoProject.json';
-import { ApiError, type ProductionApi, type StatusChange } from './client';
-import type { DemoControls, DirectorAccessApi, PrepareKind, StudioApi, TakesApi } from './extras';
+import { ApiError, type ProductionApi, type ProposeOptions, type StatusChange } from './client';
+import type { DemoControls, DirectorAccessApi, StudioApi, TakesApi } from './extras';
 import {
   CHILD_STAGE,
+  DEFAULT_SETTINGS,
   PARENT_STAGE,
+  PREPARE_KINDS,
+  type Origin,
+  type PrepareKind,
+  type PrepareResult,
+  type Preparation,
+  type ProposalDraft,
+  type Settings,
+  type UnchangedTree,
   type BeatRef,
   type Brief,
   type ClipRef,
@@ -85,6 +94,8 @@ function seeded(id: string): () => number {
   };
 }
 
+const IDLE_PREPARATION: Preparation = { running: false, kind: null, done: 0, total: 0, next: [], error: null };
+
 const emptyTree = (session: string, title: string): TreeProjection => ({
   schema_version: 3,
   session,
@@ -97,18 +108,35 @@ const emptyTree = (session: string, title: string): TreeProjection => ({
   nodes: [],
   requests: [],
   finals: [],
-  director: { active: true, last_seen_at: null, open_requests: 0 },
+  director: { active: true, last_seen_at: null, open_requests: 0, covers_all_takes: true },
   queue: { active: null, queued: [], recent: [] },
   next_actions: [],
+  undo: null,
+  settings: { ...DEFAULT_SETTINGS },
+  preparation: { ...IDLE_PREPARATION },
 });
 
 type DetailContent = Pick<NodeDetail, 'payload' | 'rationale' | 'tradeoffs' | 'limitations'> & { sections: NodeDetail['sections'] };
 
+/** One undoable author action (the server's event batch). `seq` = the tree_version it produced. */
 interface StatusEvent {
   seq: number;
   changes: { node_id: string; from: NodeLight['status']; to: NodeLight['status'] }[];
   createdRequests: string[];
   cancelledRequests: string[];
+  /** Nodes created by the action (author propose): discarded on undo. */
+  created?: string[];
+  /** Requests the action answered: reopened on undo. */
+  answered?: string[];
+  kind?: 'status' | 'propose';
+}
+
+/** Sequential take preparation (mirrors production_prepare on the server). */
+interface DemoPreparation {
+  steps: { kind: PrepareKind; assetIds: string[] }[];
+  index: number;
+  done: number;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 interface DemoProject {
@@ -117,6 +145,9 @@ interface DemoProject {
   autoRequests: Set<string>;
   events: StatusEvent[];
   connected: boolean;
+  /** Takes the simulated grant covers (adding a take needs a new grant). */
+  grantedTakes: Set<string>;
+  preparation: DemoPreparation | null;
   directorTimer: ReturnType<typeof setTimeout> | null;
   queueTimer: ReturnType<typeof setTimeout> | null;
   exportTimers: Map<string, ReturnType<typeof setTimeout>>;
@@ -296,6 +327,8 @@ export class DemoProductionApi implements ProductionApi {
       autoRequests: new Set(),
       events: [],
       connected: true,
+      grantedTakes: new Set(tree.takes.map((t) => t.asset_id)),
+      preparation: null,
       directorTimer: null,
       queueTimer: null,
       exportTimers: new Map(),
@@ -310,6 +343,7 @@ export class DemoProductionApi implements ProductionApi {
   private clearTimers(project: DemoProject) {
     if (project.directorTimer) clearTimeout(project.directorTimer);
     if (project.queueTimer) clearTimeout(project.queueTimer);
+    if (project.preparation?.timer) clearTimeout(project.preparation.timer);
     for (const timer of project.exportTimers.values()) clearTimeout(timer);
     project.directorTimer = null;
     project.queueTimer = null;
@@ -380,6 +414,10 @@ export class DemoProductionApi implements ProductionApi {
     for (const leaf of tree.nodes) if (leaf.stage === 'sound' && this.pathKept(project, leaf)) this.ensureFinal(project, leaf);
     tree.director.open_requests = tree.requests.filter((r) => r.status === 'open').length;
     tree.director.active = project.connected;
+    tree.director.covers_all_takes = project.connected && tree.takes.every((t) => project.grantedTakes.has(t.asset_id));
+    const last = project.events[project.events.length - 1];
+    tree.undo = last ? { event_seq: last.seq, label: this.undoLabel(project, last) } : null;
+    this.refreshPreparation(project);
     tree.queue = {
       active: tree.queue.active,
       queued: tree.queue.queued.map((item, i) => ({ ...item, position: i + 1 })),
@@ -439,6 +477,8 @@ export class DemoProductionApi implements ProductionApi {
         autoRequests: new Set(),
         events: [],
         connected: true,
+        grantedTakes: new Set(),
+        preparation: null,
         directorTimer: null,
         queueTimer: null,
         exportTimers: new Map(),
@@ -451,13 +491,29 @@ export class DemoProductionApi implements ProductionApi {
   }
 
   // ── reads ────────────────────────────────────────────────
-  getTree(session: string, sinceVersion?: number): Promise<TreeProjection> {
+  getTree(session: string): Promise<TreeProjection>;
+  getTree(session: string, sinceVersion: number | undefined): Promise<TreeProjection | UnchangedTree>;
+  getTree(session: string, sinceVersion?: number): Promise<TreeProjection | UnchangedTree> {
     return this.wait(() => {
       const project = this.project(session);
-      if (sinceVersion !== undefined && sinceVersion === project.tree.tree_version) {
-        return { schema_version: 3, session, tree_version: project.tree.tree_version, unchanged: true } as TreeProjection;
+      this.refreshDerived(project);
+      const tree = project.tree;
+      if (sinceVersion !== undefined && sinceVersion === tree.tree_version) {
+        // Same shape as the server: the volatile fields only.
+        const unchanged: UnchangedTree = {
+          schema_version: 3,
+          session,
+          tree_version: tree.tree_version,
+          unchanged: true,
+          takes: clone(tree.takes),
+          queue: clone(tree.queue),
+          director: clone(tree.director),
+          finals: clone(tree.finals),
+          preparation: clone(tree.preparation),
+        };
+        return unchanged;
       }
-      return clone(project.tree);
+      return clone(tree);
     });
   }
 
@@ -623,16 +679,18 @@ export class DemoProductionApi implements ProductionApi {
         }
         return { node, change };
       });
-      const event: StatusEvent = { seq: ++this.seq, changes: [], createdRequests: [], cancelledRequests: [] };
+      // Like the server: the action's seq is the tree_version it produces (bump below).
+      const event: StatusEvent = { seq: project.tree.tree_version + 1, changes: [], createdRequests: [], cancelledRequests: [], kind: 'status' };
       for (const { node, change } of targets) {
         if (node.status === change.status) continue;
         event.changes.push({ node_id: node.node_id, from: node.status, to: change.status });
         node.status = change.status;
         node.status_version += 1;
       }
+      if (event.changes.length === 0) return clone(project.tree);
       for (const { node, change } of targets) {
         if (change.status === 'kept') {
-          const created = this.autoRequest(project, node);
+          const created = project.tree.settings.auto_requests ? this.autoRequest(project, node) : null;
           if (created) event.createdRequests.push(created);
         } else {
           for (const request of project.tree.requests) {
@@ -691,13 +749,34 @@ export class DemoProductionApi implements ProductionApi {
     return this.wait(() => {
       const project = this.project(session);
       const event = project.events[project.events.length - 1];
-      if (!event) fail('conflict', 'Niente da annullare.');
-      if (event.seq !== expectedEventSeq) fail('stale_version', "L'ultima azione è cambiata: ricarica e riprova.", { event_seq: event.seq });
+      if (!event) fail('not_found', 'Nessuna azione da annullare.');
+      if (event.seq !== expectedEventSeq) fail('stale_version', "L'ultima azione da annullare è cambiata: ricarica.", { event_seq: event.seq, tree_version: project.tree.tree_version });
+      // Same rule as the server: refuse when a proposal moved after the action.
+      const moved = event.changes.filter((c) => this.node(project, c.node_id).status !== c.to);
+      const keptLater = (event.created ?? []).filter((id) => this.node(project, id).status === 'kept');
+      if (moved.length > 0 || keptLater.length > 0) {
+        fail('conflict', 'Una proposta è cambiata dopo questa azione: annullamento non possibile.', { tree_version: project.tree.tree_version });
+      }
       project.events.pop();
       for (const change of [...event.changes].reverse()) {
         const node = this.node(project, change.node_id);
         node.status = change.from;
         node.status_version += 1;
+      }
+      for (const id of event.created ?? []) {
+        const node = this.node(project, id);
+        if (node.status !== 'discarded') {
+          node.status = 'discarded';
+          node.status_version += 1;
+        }
+      }
+      for (const id of event.answered ?? []) {
+        const request = project.tree.requests.find((r) => r.request_id === id);
+        if (request && request.status === 'answered') {
+          request.answered_by = request.answered_by.filter((n) => !(event.created ?? []).includes(n));
+          if (request.answered_by.length === 0) request.status = 'open';
+          request.updated_at = this.nowSec();
+        }
       }
       for (const id of event.createdRequests) {
         const request = project.tree.requests.find((r) => r.request_id === id);
@@ -710,6 +789,186 @@ export class DemoProductionApi implements ProductionApi {
       this.bump(project);
       return clone(project.tree);
     });
+  }
+
+  private undoLabel(project: DemoProject, event: StatusEvent): string {
+    const name = (id: string) => {
+      const node = project.tree.nodes.find((n) => n.node_id === id);
+      if (!node) return 'una proposta';
+      return `“${node.stage === 'story' ? `Storia ${this.storyLetter(project, node.node_id)}` : node.title}”`;
+    };
+    const count = (n: number) => (n === 1 ? '1 proposta' : `${n} proposte`);
+    if (event.created && event.created.length > 0) {
+      return event.created.length === 1 ? `Aggiungi ${name(event.created[0])}` : `Aggiungi ${count(event.created.length)}`;
+    }
+    const verb = (c: StatusEvent['changes'][number]) =>
+      c.to === 'kept' ? 'Porta avanti' : c.to === 'discarded' ? 'Scarta' : c.from === 'kept' ? 'Non portare avanti' : 'Ripristina';
+    const verbs = new Set(event.changes.map(verb));
+    if (event.changes.length === 1) return `${verb(event.changes[0])} ${name(event.changes[0].node_id)}`;
+    if (verbs.size === 1) return `${[...verbs][0]} ${count(event.changes.length)}`;
+    return `Cambia lo stato di ${count(event.changes.length)}`;
+  }
+
+  /** Author proposal from Studio (e.g. «Esporta senza suoni aggiunti»): origin author, actor studio. */
+  propose(session: string, stage: Stage, parentId: string | null, proposals: ProposalDraft[], opts: ProposeOptions = {}): Promise<ProposeResult> {
+    return this.wait(() => {
+      const project = this.project(session);
+      if (!Array.isArray(proposals) || proposals.length < 1 || proposals.length > 16) fail('invalid_argument', 'proposals: da 1 a 16 proposte per chiamata.');
+      const expected = PARENT_STAGE[stage];
+      const parent = parentId ? project.tree.nodes.find((n) => n.node_id === parentId) ?? null : null;
+      let order: string | null = null;
+      if (expected === null && parentId !== null) order = 'Le storie non hanno una proposta di partenza: parent_id deve essere null.';
+      else if (expected !== null && (!parent || parent.stage !== expected)) order = 'Proposta di partenza non trovata o dello step sbagliato.';
+      else if (parent && parent.status !== 'kept') order = 'Porta avanti prima la proposta di partenza.';
+      const errors: ProposeResult['errors'] = [];
+      if (order) errors.push({ index: null, field: 'parent_id', message: order });
+      proposals.forEach((raw, index) => {
+        const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+        if (!title || title.length > 120) errors.push({ index, field: 'title', message: 'title: da 1 a 120 caratteri.' });
+        if (typeof raw.summary !== 'string' || !raw.summary.trim() || raw.summary.length > 240) errors.push({ index, field: 'summary', message: 'summary: da 1 a 240 caratteri.' });
+        if (typeof raw.rationale !== 'string' || !raw.rationale.trim()) errors.push({ index, field: 'rationale', message: 'rationale: scrivi il motivo.' });
+        if (stage === 'sound') {
+          const settings = raw.settings as { music?: unknown; intensity?: unknown } | undefined;
+          if (!settings || !('music' in settings) || !['off', 'minimal', 'balanced', 'expressive'].includes(String(settings.intensity))) {
+            errors.push({ index, field: 'settings', message: 'settings richiede music e intensity.' });
+          }
+        }
+      });
+      if (opts.dryRun) return { dry_run: true, created: [], errors, tree_version: project.tree.tree_version };
+      if (errors.length > 0) fail(order ? 'stage_order' : 'validation', errors[0].message);
+      const event: StatusEvent = { seq: project.tree.tree_version + 1, changes: [], createdRequests: [], cancelledRequests: [], created: [], answered: [], kind: 'propose' };
+      // An open auto-request for this path closes by itself (undo reopens it).
+      const request =
+        (opts.answersRequestId && project.tree.requests.find((r) => r.request_id === opts.answersRequestId && r.status !== 'cancelled')) ||
+        project.tree.requests.find((r) => r.status === 'open' && r.kind === 'proposals' && r.stage === stage && r.target_node_id === parentId && project.autoRequests.has(r.request_id)) ||
+        null;
+      for (const raw of proposals) {
+        const settings = (raw.settings ?? {}) as { music?: string | null; intensity?: Intensity };
+        const baseDuration = parent?.metrics.duration_ms ?? 0;
+        const metrics: NodeMetrics =
+          stage === 'sound'
+            ? { duration_ms: baseDuration, intensity: settings.intensity ?? 'off', has_music: settings.music !== null && settings.music !== undefined }
+            : stage === 'look'
+              ? { duration_ms: baseDuration, element_count: Array.isArray(raw.commands) ? raw.commands.length : 0, style_label: String(raw.style_profile ?? '') }
+              : { duration_ms: baseDuration };
+        const id = this.addNode(project, {
+          stage,
+          parent_id: parentId,
+          derived_from: null,
+          title: String(raw.title).trim(),
+          summary: String(raw.summary).trim(),
+          rationale: String(raw.rationale),
+          tradeoffs: String(raw.tradeoffs ?? ''),
+          metrics,
+          requestId: request ? request.request_id : null,
+          recommended: raw.recommended === true,
+          origin: 'author',
+        });
+        event.created?.push(id);
+      }
+      if (request) {
+        request.status = 'answered';
+        request.answered_by = [...request.answered_by, ...(event.created ?? [])];
+        request.updated_at = this.nowSec();
+        event.answered?.push(request.request_id);
+      }
+      project.events.push(event);
+      this.bump(project);
+      return { dry_run: false, created: [...(event.created ?? [])], errors: [], tree_version: project.tree.tree_version };
+    });
+  }
+
+  saveSettings(session: string, expectedTreeVersion: number, settings: Partial<Settings>): Promise<TreeProjection> {
+    return this.wait(() => {
+      const project = this.project(session);
+      const keys = Object.keys(settings ?? {});
+      if (keys.length === 0 || keys.some((k) => !(k in DEFAULT_SETTINGS))) fail('invalid_argument', 'settings: campi ammessi auto_requests.');
+      if (keys.some((k) => typeof (settings as Record<string, unknown>)[k] !== 'boolean')) fail('invalid_argument', 'settings.auto_requests deve essere vero o falso.');
+      if (expectedTreeVersion !== project.tree.tree_version) {
+        fail('stale_version', 'Il progetto è cambiato: ricarica e riprova.', { tree_version: project.tree.tree_version });
+      }
+      project.tree.settings = { ...project.tree.settings, ...settings };
+      this.bump(project);
+      return clone(project.tree);
+    });
+  }
+
+  /** Sequential preparation like the server: one kind after the other, only what is missing. */
+  prepareTakes(session: string, assetIds?: string[], kinds?: PrepareKind[]): Promise<PrepareResult> {
+    return this.wait(() => {
+      const project = this.project(session);
+      const wanted = kinds ?? [...PREPARE_KINDS];
+      if (wanted.length === 0 || new Set(wanted).size !== wanted.length || wanted.some((k) => !(PREPARE_KINDS as readonly string[]).includes(k))) {
+        fail('invalid_argument', 'kinds: valori ammessi proxy, transcript, audio_qc.');
+      }
+      const ids = assetIds ?? project.tree.takes.map((t) => t.asset_id);
+      if (ids.length === 0 || ids.length > 32 || new Set(ids).size !== ids.length) fail('invalid_argument', 'asset_ids: da 1 a 32 video distinti.');
+      const takes = ids.map((id) => project.tree.takes.find((t) => t.asset_id === id) ?? fail('not_found', 'Video non trovato nel progetto.'));
+      if (project.preparation) fail('busy', 'Preparazione già in corso: aspetta che finisca.');
+      const steps = PREPARE_KINDS.filter((kind) => wanted.includes(kind))
+        .map((kind) => ({ kind, assetIds: takes.filter((t) => !t.prepared[kind] && (kind === 'proxy' || t.has_audio)).map((t) => t.asset_id) }))
+        .filter((step) => step.assetIds.length > 0);
+      if (steps.length > 0) {
+        for (const take of takes) if (steps.some((s) => s.assetIds.includes(take.asset_id))) take.error = null;
+        project.preparation = { steps, index: 0, done: 0, timer: null };
+        this.refreshPreparation(project);
+        this.schedulePreparation(project);
+      }
+      return {
+        started: steps.length > 0,
+        steps: steps.map((s) => ({ kind: s.kind, asset_ids: [...s.assetIds] })),
+        takes: clone(project.tree.takes),
+        preparation: clone(project.tree.preparation),
+      };
+    });
+  }
+
+  private schedulePreparation(project: DemoProject) {
+    const prep = project.preparation;
+    if (!prep || prep.timer || !Number.isFinite(this.renderStepMs)) return;
+    prep.timer = setTimeout(() => {
+      prep.timer = null;
+      this.advancePreparation(project.tree.session);
+    }, this.renderStepMs);
+  }
+
+  /** One take of the current kind is done (timer target and test hook). Never bumps tree_version. */
+  advancePreparation(session: string): void {
+    const project = this.project(session);
+    const prep = project.preparation;
+    if (!prep) return;
+    const step = prep.steps[prep.index];
+    const take = project.tree.takes.find((t) => t.asset_id === step.assetIds[prep.done]);
+    if (take) take.prepared[step.kind] = true;
+    prep.done += 1;
+    if (prep.done >= step.assetIds.length) {
+      prep.index += 1;
+      prep.done = 0;
+    }
+    if (prep.index >= prep.steps.length) project.preparation = null;
+    this.refreshPreparation(project);
+    this.schedulePreparation(project);
+  }
+
+  private refreshPreparation(project: DemoProject) {
+    const prep = project.preparation;
+    const tree = project.tree;
+    if (!prep) {
+      for (const take of tree.takes) take.preparing = false;
+      tree.preparation = { ...IDLE_PREPARATION };
+      return;
+    }
+    const step = prep.steps[prep.index];
+    const pending = new Set([...step.assetIds.slice(prep.done), ...prep.steps.slice(prep.index + 1).flatMap((s) => s.assetIds)]);
+    for (const take of tree.takes) take.preparing = pending.has(take.asset_id);
+    tree.preparation = {
+      running: true,
+      kind: step.kind,
+      done: prep.done,
+      total: step.assetIds.length,
+      next: prep.steps.slice(prep.index + 1).map((s) => s.kind),
+      error: null,
+    };
   }
 
   /** Last status event seq (test hook; the projection does not expose it). */
@@ -865,7 +1124,10 @@ export class DemoProductionApi implements ProductionApi {
       const node = project.tree.nodes.find((n) => n.node_id === next.node_id);
       if (node && next.kind !== 'export') node.preview = { status: 'running', kind: next.kind };
     }
-    this.bump(project);
+    // Like the server, the render queue never bumps tree_version: clients see
+    // it in the volatile fields and refetch the tree when the queue moved.
+    project.updatedAt = this.nowSec();
+    this.refreshDerived(project);
   }
 
   private ensureFinal(project: DemoProject, leaf: NodeLight) {
@@ -1054,8 +1316,10 @@ export class DemoProductionApi implements ProductionApi {
       rationale: string;
       tradeoffs: string;
       metrics: NodeMetrics;
-      requestId: string;
+      requestId: string | null;
       recommended: boolean;
+      /** Default «director» (the simulated Director); «author» for Studio proposals. */
+      origin?: Origin;
     },
   ): string {
     const siblings = project.tree.nodes.filter((n) => n.parent_id === spec.parent_id && n.stage === spec.stage);
@@ -1069,8 +1333,8 @@ export class DemoProductionApi implements ProductionApi {
       stage: spec.stage,
       parent_id: spec.parent_id,
       derived_from: spec.derived_from,
-      origin: 'director',
-      actor: 'mcp',
+      origin: spec.origin ?? 'director',
+      actor: (spec.origin ?? 'director') === 'author' ? 'studio' : 'mcp',
       title: spec.title.slice(0, 120),
       summary: spec.summary.slice(0, 240),
       rank: siblings.reduce((max, n) => Math.max(max, n.rank), 0) + 1,
@@ -1188,6 +1452,8 @@ export class DemoProductionApi implements ProductionApi {
   setConnected(session: string, connected: boolean): void {
     const project = this.project(session);
     project.connected = connected;
+    // A (re)grant covers every take of the project, like the server's project grant.
+    if (connected) project.grantedTakes = new Set(project.tree.takes.map((t) => t.asset_id));
     if (!connected && project.directorTimer) {
       clearTimeout(project.directorTimer);
       project.directorTimer = null;
@@ -1240,33 +1506,6 @@ export class DemoProductionApi implements ProductionApi {
     });
   }
 
-  prepareSim(session: string, assetIds: string[], kind: PrepareKind): Promise<void> {
-    return this.wait(() => {
-      const project = this.project(session);
-      if (project.tree.takes.some((t) => t.preparing)) fail('busy', 'È già in corso una preparazione: aspetta che finisca.');
-      const takes = assetIds.map((id) => {
-        const take = project.tree.takes.find((t) => t.asset_id === id);
-        if (!take) fail('not_found', 'Video non trovato.');
-        return take;
-      });
-      for (const take of takes) {
-        take.preparing = true;
-        take.error = null;
-      }
-      this.bump(project);
-      const finish = () => {
-        for (const take of takes) {
-          take.preparing = false;
-          if (kind === 'proxy') take.prepared.proxy = true;
-          if (kind === 'audio-qc') take.prepared.audio_qc = true;
-          if (kind === 'transcript') take.prepared.transcript = true;
-        }
-        this.bump(project);
-      };
-      if (Number.isFinite(this.renderStepMs)) setTimeout(finish, this.renderStepMs * 2);
-      else finish();
-    });
-  }
 }
 
 const STAGE_TEXT: Record<Stage, string> = {
@@ -1342,7 +1581,6 @@ export function createDemoApi(options?: DemoOptions): StudioApi & { demoImpl: De
   const impl = new DemoProductionApi(options);
   const takes: TakesApi = {
     uploadTake: (session, file, onProgress) => impl.uploadTakeSim(session, file, onProgress),
-    prepareTakes: (session, ids, kind) => impl.prepareSim(session, ids, kind),
   };
   const directorAccess: DirectorAccessApi = {
     revokeDirector: async (session) => impl.setConnected(session, false),

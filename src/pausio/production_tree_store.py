@@ -13,6 +13,8 @@ Tables (all ``ON DELETE CASCADE`` from ``sessions``):
   ``seq`` is the ``tree_version`` produced by the write, so every event of
   one write shares the same ``seq`` (one undoable batch).
 * ``director_requests_v3``  author requests to the Director.
+* ``production_settings_v3`` per-project settings (``auto_requests``); a
+  missing row means the defaults of ``production_contract.DEFAULT_SETTINGS``.
 
 Callers own the transaction (``with lib._write():``) and the Studio lock;
 functions here never commit. JSON columns are size-bounded.
@@ -24,7 +26,7 @@ import time
 from typing import Any
 
 from .editorial_workflow import canonical_digest
-from .production_contract import LIMITS, NODE_ORIGINS, NODE_STATUSES, ProductionError, STAGES
+from .production_contract import DEFAULT_SETTINGS, LIMITS, NODE_ORIGINS, NODE_STATUSES, ProductionError, STAGES
 
 MAX_BRIEF_BYTES = 16 * 1024
 MAX_COVERAGE_BYTES = 64 * 1024
@@ -127,6 +129,11 @@ def ensure_tables(db: Any) -> None:
             created_seq INTEGER NOT NULL
         )""",
         "CREATE INDEX IF NOT EXISTS idx_director_requests_v3_session ON director_requests_v3(session, status)",
+        """CREATE TABLE IF NOT EXISTS production_settings_v3 (
+            session TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+            settings_json TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        )""",
     )
     for statement in statements:
         db.execute(statement)
@@ -198,6 +205,28 @@ def bump(db: Any, session: str, *, brief: dict | None = None, brief_fp: str | No
                updated_at=excluded.updated_at""",
         (session, version, brief_json, brief_fp, brief_version, coverage_json, ts))
     return version
+
+
+# ----------------------------------------------------------------- settings
+
+def load_settings(db: Any, session: str) -> dict:
+    """Project settings merged over ``DEFAULT_SETTINGS`` (unknown stored keys are ignored)."""
+    row = db.execute("SELECT settings_json FROM production_settings_v3 WHERE session=?", (session,)).fetchone()
+    out = dict(DEFAULT_SETTINGS)
+    if row is not None:
+        stored = json.loads(row[0])
+        if isinstance(stored, dict):
+            out.update({k: v for k, v in stored.items() if k in DEFAULT_SETTINGS
+                        and type(v) is type(DEFAULT_SETTINGS[k])})
+    return out
+
+
+def save_settings(db: Any, session: str, settings: dict, *, now: int | None = None) -> None:
+    """Store the full settings object (already validated by the caller)."""
+    db.execute(
+        "INSERT INTO production_settings_v3(session, settings_json, updated_at) VALUES(?, ?, ?) "
+        "ON CONFLICT(session) DO UPDATE SET settings_json=excluded.settings_json, updated_at=excluded.updated_at",
+        (session, encode(settings, MAX_SMALL_JSON_BYTES, "Le impostazioni"), now_s() if now is None else now))
 
 
 # -------------------------------------------------------------------- nodes

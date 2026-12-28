@@ -1,13 +1,34 @@
 // Tree actions shared by cards, detail sheet and keyboard. Every change is
-// saved on the server immediately (no browser-only drafts) and offers «Annulla».
+// saved on the server immediately (no browser-only drafts) and offers «Annulla»,
+// which asks the server to undo exactly that action (TreeProjection.undo).
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { ApiError, type StatusChange } from '../api/client';
 import { useApi } from '../api/context';
 import { qk, setTreeData } from '../api/queries';
-import type { DirectorRequest, NodeLight, NodeStatus, RequestKind, Stage, TreeProjection } from '../api/v3';
+import type { DirectorRequest, NodeLight, NodeStatus, ProposalDraft, RequestKind, Stage, TreeProjection, UndoTarget } from '../api/v3';
 import { useToast } from '../design/toast';
-import { STAGE_NOUNS } from '../domain/copy';
+import { NO_SOUND_TITLE, STAGE_NOUNS, UNDO_CONFLICT } from '../domain/copy';
+
+/** «Esporta senza suoni aggiunti»: an empty sound proposal by the author (plan §4.2). */
+export const NO_SOUND_PROPOSAL: ProposalDraft = {
+  title: NO_SOUND_TITLE,
+  summary: 'Solo la voce originale.',
+  rationale: "Scelta dell'autore: esporta con la sola voce originale, senza sottofondo né effetti.",
+  tradeoffs: '',
+  settings: { music: null, intensity: 'off' },
+  commands: [],
+};
+
+/** The undo target created by the write that returned `tree` (null when nothing changed). */
+export function ownUndo(tree: TreeProjection): UndoTarget | null {
+  return tree.undo && tree.undo.event_seq === tree.tree_version ? tree.undo : null;
+}
+
+/** An author «Senza suoni aggiunti» proposal still usable in this group (avoids duplicates). */
+export function existingNoSound(siblings: NodeLight[]): NodeLight | undefined {
+  return siblings.find((n) => n.origin === 'author' && n.title === NO_SOUND_TITLE && n.status !== 'discarded');
+}
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -46,7 +67,7 @@ export function errorMessage(error: unknown): string {
 
 interface StatusVars {
   changes: StatusChange[];
-  /** Silent = no toast (used by «Annulla» itself). */
+  /** Silent = no toast. */
   silent?: boolean;
   label?: string;
 }
@@ -57,11 +78,48 @@ const STATUS_TOAST: Record<NodeStatus, string> = {
   proposed: 'Tolta da «portate avanti»',
 };
 
+/** Errors meaning «the action to undo is no longer the last one or no longer applies». */
+function undoRefused(error: unknown): boolean {
+  return error instanceof ApiError && (error.code === 'conflict' || error.code === 'stale_version' || error.code === 'not_found');
+}
+
 export function useTreeActions(session: string) {
   const api = useApi();
   const qc = useQueryClient();
   const toast = useToast();
   const key = qk.tree(session);
+
+  // «Annulla»: undo exactly the given server actions, newest first. A chain
+  // (e.g. keep + propose of «Senza suoni aggiunti») stops as soon as the next
+  // target is not the expected one: nothing else is ever undone.
+  const undoMutation = useMutation({
+    mutationFn: async (vars: { seqs: number[]; label?: string }) => {
+      let tree = await api.undo(session, vars.seqs[0]);
+      for (const seq of vars.seqs.slice(1)) {
+        if (tree.undo?.event_seq !== seq) break;
+        try {
+          tree = await api.undo(session, seq);
+        } catch {
+          break; // the first part is undone; the rest changed meanwhile
+        }
+      }
+      return tree;
+    },
+    onSuccess: (tree, vars) => {
+      setTreeData(qc, session, tree);
+      toast.show({ message: vars.label ? `Annullato: ${vars.label}` : 'Annullato.', tone: 'neutral' });
+    },
+    onError: (error) => {
+      toast.show({ message: undoRefused(error) ? UNDO_CONFLICT : `Annullamento non riuscito: ${errorMessage(error)}`, tone: 'danger' });
+      void qc.invalidateQueries({ queryKey: key });
+    },
+  });
+
+  const undo = useCallback(
+    (seqs: number[], label?: string) => undoMutation.mutate({ seqs, label }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [undoMutation.mutate],
+  );
 
   const statusMutation = useMutation({
     mutationFn: (vars: StatusVars) => api.setStatus(session, vars.changes),
@@ -90,14 +148,7 @@ export function useTreeActions(session: string) {
       setTreeData(qc, session, tree);
       if (vars.silent) return;
       const prevTree = context?.prev;
-      const undoChanges: StatusChange[] = [];
-      for (const change of vars.changes) {
-        const before = prevTree?.nodes.find((n) => n.node_id === change.node_id);
-        const after = tree.nodes.find((n) => n.node_id === change.node_id);
-        if (before && after && before.status !== after.status) {
-          undoChanges.push({ node_id: after.node_id, status: before.status, expected_status_version: after.status_version });
-        }
-      }
+      const target = ownUndo(tree);
       const first = vars.changes[0];
       const newRequest = findNewRequest(prevTree, tree);
       const base = `${STATUS_TOAST[first.status]}${vars.label ? `: ${vars.label}` : ''}`;
@@ -105,13 +156,46 @@ export function useTreeActions(session: string) {
       toast.show({
         message,
         tone: first.status === 'kept' ? 'keep' : 'neutral',
-        action: undoChanges.length
-          ? {
-              label: 'Annulla',
-              onAction: () => statusMutation.mutate({ changes: undoChanges, silent: true }),
-            }
-          : undefined,
+        action: target ? { label: 'Annulla', onAction: () => undo([target.event_seq], target.label) } : undefined,
       });
+    },
+  });
+
+  // «Esporta senza suoni aggiunti»: the author proposes an empty sound node
+  // under a kept look and keeps it; one toast «Annulla» undoes both writes.
+  const noSoundMutation = useMutation({
+    mutationFn: async (look: NodeLight) => {
+      const current = qc.getQueryData<TreeProjection>(key);
+      const siblings = (current?.nodes ?? []).filter((n) => n.parent_id === look.node_id && n.stage === 'sound');
+      const reuse = existingNoSound(siblings);
+      let proposeSeq: number | null = null;
+      let nodeId: string;
+      let version = 0;
+      if (reuse && reuse.status === 'kept') return { tree: current as TreeProjection, seqs: [] as number[] };
+      if (reuse) {
+        nodeId = reuse.node_id;
+        version = reuse.status_version;
+      } else {
+        const result = await api.propose(session, 'sound', look.node_id, [NO_SOUND_PROPOSAL]);
+        nodeId = result.created[0];
+        proposeSeq = result.tree_version;
+      }
+      const tree = await api.setStatus(session, [{ node_id: nodeId, status: 'kept', expected_status_version: version }]);
+      const keep = ownUndo(tree);
+      const seqs = keep ? [keep.event_seq, ...(proposeSeq !== null ? [proposeSeq] : [])] : [];
+      return { tree, seqs };
+    },
+    onSuccess: ({ tree, seqs }) => {
+      setTreeData(qc, session, tree);
+      toast.show({
+        message: `${NO_SOUND_TITLE}: il video è pronto in Esporta.`,
+        tone: 'keep',
+        action: seqs.length ? { label: 'Annulla', onAction: () => undo(seqs, NO_SOUND_TITLE) } : undefined,
+      });
+    },
+    onError: (error) => {
+      toast.show({ message: `Non salvato: ${errorMessage(error)}`, tone: 'danger' });
+      void qc.invalidateQueries({ queryKey: key });
     },
   });
 
@@ -152,7 +236,12 @@ export function useTreeActions(session: string) {
   return {
     setStatus,
     toggleKeep,
-    statusPending: statusMutation.isPending,
+    statusPending: statusMutation.isPending || undoMutation.isPending || noSoundMutation.isPending,
+    undo,
+    exportWithoutSound: noSoundMutation.mutate,
+    exportWithoutSoundPending: noSoundMutation.isPending,
+    /** Look node the pending «Esporta senza suoni aggiunti» runs for. */
+    exportWithoutSoundTarget: noSoundMutation.isPending ? noSoundMutation.variables?.node_id ?? null : null,
     render,
     cancelRender,
   };

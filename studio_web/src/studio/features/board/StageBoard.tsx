@@ -2,14 +2,15 @@
 // the step question, groups by kept parent path, cards (recommended first),
 // «Scartate (n)» collapsed, «Tocca a te / Tocca al Director», waiting states,
 // and one sticky CTA «Continua alla … (n) →».
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PARENT_STAGE, type NodeLight, type Stage } from '../../api/v3';
-import { useTreeActions } from '../../app/actions';
+import { existingNoSound, useTreeActions } from '../../app/actions';
+import { useDirectorGrant } from '../../app/directorGrant';
 import { useProject } from '../../app/project';
 import { Icon } from '../../design/icons';
 import { isAnyModalOpen } from '../../design/overlays';
 import { Badge, Button, EmptyState, StatusBanner, StickyActionBar } from '../../design/primitives';
-import { CONTINUE_TO, NONE_KEPT, STAGE_NOUNS, STEP_LABEL, STEP_QUESTION, keptPhrase, stageCount } from '../../domain/copy';
+import { CONTINUE_TO, DIRECTOR_ACTIVATE, NO_SOUND_ACTION, NONE_KEPT, STAGE_NOUNS, STEP_LABEL, STEP_QUESTION, keptPhrase, stageCount } from '../../domain/copy';
 import { formatCount, relativeTime } from '../../domain/format';
 import { groupTurn, groupsForStage, nextStep, pathLabel, stageSummary, type StageGroup } from '../../domain/tree';
 import { CopyChatButton, CopyInstructionsButton, presenceText } from '../director/DirectorStatus';
@@ -31,6 +32,7 @@ export function StageBoard({ stage }: { stage: Stage }) {
   const project = useProject();
   const { tree, index, session, fresh, highlight, clearHighlight, openNode, goToStep, askDirector } = project;
   const actions = useTreeActions(session);
+  const director = useDirectorGrant(tree);
   const groups = useMemo(() => groupsForStage(index, stage), [index, stage]);
   const summary = useMemo(() => stageSummary(index, stage), [index, stage]);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -155,10 +157,19 @@ export function StageBoard({ stage }: { stage: Stage }) {
         {directorOff && (stageRequests.length > 0 || noStories) && (
           <StatusBanner
             tone="warning"
-            title="L'AI Director non è collegato"
-            actions={<CopyInstructionsButton title={tree.project_title} size="sm" />}
+            title={director.available ? "L'AI Director non è attivo in questo progetto" : "L'AI Director non è collegato"}
+            actions={
+              <>
+                {director.available && (
+                  <Button variant="primary" size="sm" icon="check" onClick={director.grant} busy={director.granting} disabled={!director.canGrant}>
+                    {DIRECTOR_ACTIVATE}
+                  </Button>
+                )}
+                <CopyInstructionsButton title={tree.project_title} size="sm" />
+              </>
+            }
           >
-            Le richieste restano salvate qui: il Director le trova quando si collega dalla chat.
+            Le richieste restano salvate qui: il Director le trova quando lo attivi e si collega dalla chat.
           </StatusBanner>
         )}
 
@@ -269,6 +280,16 @@ export function StageBoard({ stage }: { stage: Stage }) {
                 onDiscard={(n) => actions.setStatus(n, 'discarded')}
                 onRestore={(n) => actions.setStatus(n, 'proposed')}
                 onAsk={() => askDirector({ stage, targetId: group.parent?.node_id ?? null, kind: 'proposals' })}
+                quickAction={
+                  stage === 'sound' && group.parent && group.kept.length === 0 ? (
+                    <NoSoundAction
+                      busy={actions.exportWithoutSoundPending && actions.exportWithoutSoundTarget === group.parent.node_id}
+                      disabled={actions.statusPending}
+                      reuse={Boolean(existingNoSound(group.active))}
+                      onClick={() => group.parent && actions.exportWithoutSound(group.parent)}
+                    />
+                  ) : null
+                }
               />
             ))}
           </div>
@@ -337,7 +358,9 @@ function ProposalGroup({
   onDiscard,
   onRestore,
   onAsk,
+  quickAction,
 }: {
+  quickAction?: ReactNode;
   group: StageGroup;
   stage: Stage;
   showHeader: boolean;
@@ -427,6 +450,7 @@ function ProposalGroup({
             )}
           </>
         )}
+        {quickAction && <div className="ps-group__quick">{quickAction}</div>}
         {group.discarded.length > 0 && (
           <div className="ps-group__discarded">
             <button
@@ -474,4 +498,18 @@ function TurnBadge({ turn, kept, toEvaluate, stage }: { turn: ReturnType<typeof 
       </Badge>
     );
   return <Badge>Nessuna proposta</Badge>;
+}
+
+/** Suono, per look group: the author's shortcut to a final video with the original voice only. */
+function NoSoundAction({ busy, disabled, reuse, onClick }: { busy: boolean; disabled: boolean; reuse: boolean; onClick: () => void }) {
+  return (
+    <>
+      <Button size="sm" variant="secondary" icon="download" busy={busy} disabled={disabled} onClick={onClick}>
+        {NO_SOUND_ACTION}
+      </Button>
+      <span className="ps-group__quick-hint">
+        {reuse ? 'Porta avanti la tua proposta «Senza suoni aggiunti».' : 'Solo la voce originale: niente sottofondo né effetti.'}
+      </span>
+    </>
+  );
 }

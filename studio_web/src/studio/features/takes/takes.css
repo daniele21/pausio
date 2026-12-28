@@ -107,6 +107,13 @@
 .ps-take__prep > li.is-done {
   color: var(--keep);
 }
+.ps-take__prep > li.is-na {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+.ps-take__missing {
+  font-weight: 500;
+}
 .ps-take__progress {
   display: grid;
   gap: 6px;

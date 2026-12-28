@@ -1,6 +1,6 @@
 // Italian UI copy shared by every step. One place for labels, questions and
 // nouns so the vocabulary stays consistent (see PRODUCTION_TREE_PLAN §2).
-import type { EdgeStatus, Intensity, JobStatus, Stage, Step } from '../api/v3';
+import type { EdgeStatus, Intensity, JobStatus, PrepareKind, Stage, Step } from '../api/v3';
 
 /** Words that must never appear in UI text (plan §2 «Parole vietate»). */
 export const FORBIDDEN_WORDS = ['variante', 'varianti', 'analisi', 'lock', 'selezione bloccata', 'materializza', 'by_source', 'revisione'] as const;
@@ -141,6 +141,29 @@ export const DIRECTOR_CANNOT = [
 ];
 
 export const QUICK_NOTES = ['Più corto', 'Più sobrio', 'Più dinamico'];
+
+/** Title of the author's empty sound proposal («Esporta senza suoni aggiunti»). */
+export const NO_SOUND_TITLE = 'Senza suoni aggiunti';
+export const NO_SOUND_ACTION = 'Esporta senza suoni aggiunti';
+
+export const UNDO_CONFLICT = 'Qualcosa è cambiato: non posso annullare.';
+
+export const AUTO_REQUESTS_LABEL = 'Chiedi in automatico al Director le proposte del passo successivo';
+
+export const DIRECTOR_ACTIVATE = "Attiva l'AI Director per questo progetto";
+
+/** Take preparation kinds (PrepareKind) as the author reads them. */
+export const PREP_LABEL: Record<PrepareKind, string> = {
+  proxy: 'Copia leggera',
+  transcript: 'Trascrizione',
+  audio_qc: 'Controllo audio',
+};
+
+export const PREP_NOUN: Record<PrepareKind, string> = {
+  proxy: 'copia leggera',
+  transcript: 'trascrizione',
+  audio_qc: 'controllo audio',
+};
 
 /** Mirrors production_contract.LIMITS (note_chars, render_nodes_per_call, finals_per_call). */
 export const NOTE_MAX = 1000;

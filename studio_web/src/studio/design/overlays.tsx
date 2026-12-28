@@ -269,6 +269,8 @@ export interface MenuItem {
   disabled?: boolean;
   current?: boolean;
   tone?: 'danger';
+  /** A switch item (role menuitemcheckbox): on/off state shown as text and a toggle. */
+  checked?: boolean;
 }
 
 /** Disclosure-style menu: a button that opens a popover list (Esc/outside closes). */
@@ -329,7 +331,9 @@ export function Menu({
 
   const onPanelKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
-    const items = Array.from(panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []);
+    const items = Array.from(
+      panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])') ?? [],
+    );
     if (items.length === 0) return;
     event.preventDefault();
     const index = items.indexOf(document.activeElement as HTMLElement);
@@ -363,7 +367,8 @@ export function Menu({
             <button
               key={item.key}
               type="button"
-              role="menuitem"
+              role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+              aria-checked={item.checked === undefined ? undefined : item.checked}
               className={['ps-menu__item', item.current ? 'is-current' : '', item.tone === 'danger' ? 'is-danger' : ''].join(' ')}
               aria-current={item.current ? 'true' : undefined}
               disabled={item.disabled}
@@ -377,6 +382,11 @@ export function Menu({
                 <span className="ps-menu__item-label">{item.label}</span>
                 {item.description && <span className="ps-menu__item-desc">{item.description}</span>}
               </span>
+              {item.checked !== undefined && (
+                <span className={['ps-menu__switch', item.checked ? 'is-on' : ''].join(' ')} aria-hidden="true">
+                  <span className="ps-menu__switch-knob" />
+                </span>
+              )}
             </button>
           ))}
         </div>

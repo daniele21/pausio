@@ -195,7 +195,7 @@
     "preview": {
      "status": "ready",
      "kind": "excerpt",
-     "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+     "url": "/api/v3/media?session=password-manager&node_id=cu-a-nat&kind=excerpt",
      "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
     },
     "answers_request_id": null
@@ -361,7 +361,7 @@
     "preview": {
      "status": "ready",
      "kind": "preview",
-     "url": "/api/v3/media?node_id=lk-a-min&kind=preview",
+     "url": "/api/v3/media?session=password-manager&node_id=lk-a-min&kind=preview",
      "digest": "cc77d5b44563bdc112350dbc12947d049eaff9d47fc3e24190ad3a4794654517"
     },
     "answers_request_id": null
@@ -393,7 +393,7 @@
     "preview": {
      "status": "ready",
      "kind": "preview",
-     "url": "/api/v3/media?node_id=lk-a-did&kind=preview",
+     "url": "/api/v3/media?session=password-manager&node_id=lk-a-did&kind=preview",
      "digest": "afc20004579df69a52cac649e5e8487528a342263b3ec1c0a627b6148dbf5679"
     },
     "answers_request_id": null
@@ -454,7 +454,7 @@
     "preview": {
      "status": "ready",
      "kind": "preview",
-     "url": "/api/v3/media?node_id=so-a-min-sob&kind=preview",
+     "url": "/api/v3/media?session=password-manager&node_id=so-a-min-sob&kind=preview",
      "digest": "e67baea4513784657cb48876ca069c810a822c1f9b4249fa4173d0102581ad50"
     },
     "answers_request_id": null
@@ -522,7 +522,7 @@
     "preview": {
      "status": "ready",
      "kind": "preview",
-     "url": "/api/v3/media?node_id=so-a-did-dyn&kind=preview",
+     "url": "/api/v3/media?session=password-manager&node_id=so-a-did-dyn&kind=preview",
      "digest": "d284839c6541ef37734af367cfd0396a16767fb7c9a4f19f1cb5e1b5a1284f96"
     },
     "answers_request_id": "rq-0"
@@ -573,7 +573,7 @@
     "export": {
      "status": "ready",
      "started_by": "director",
-     "url": "/api/v3/media?leaf_node_id=so-a-min-sob&kind=export"
+     "url": "/api/v3/media?session=password-manager&leaf_node_id=so-a-min-sob&kind=export"
     },
     "readiness": {
      "errors": 0,
@@ -606,7 +606,8 @@
   "director": {
    "active": true,
    "last_seen_at": 1798416055,
-   "open_requests": 1
+   "open_requests": 1,
+   "covers_all_takes": true
   },
   "queue": {
    "active": {
@@ -651,7 +652,19 @@
     "parent_id": null,
     "message": "Conferma «A · Naturale · Didattico · Dinamico» per esportarlo."
    }
-  ]
+  ],
+  "undo": null,
+  "settings": {
+   "auto_requests": true
+  },
+  "preparation": {
+   "running": false,
+   "kind": null,
+   "done": 0,
+   "total": 0,
+   "next": [],
+   "error": null
+  }
  },
  "details": {
   "st-a": {
@@ -770,7 +783,7 @@
     "preview": {
      "status": "ready",
      "kind": "excerpt",
-     "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+     "url": "/api/v3/media?session=password-manager&node_id=cu-a-nat&kind=excerpt",
      "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
     },
     "answers_request_id": null
@@ -891,7 +904,7 @@
     "preview": {
      "status": "ready",
      "kind": "excerpt",
-     "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+     "url": "/api/v3/media?session=password-manager&node_id=cu-a-nat&kind=excerpt",
      "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
     }
    }
@@ -924,7 +937,7 @@
     "preview": {
      "status": "ready",
      "kind": "preview",
-     "url": "/api/v3/media?node_id=lk-a-did&kind=preview",
+     "url": "/api/v3/media?session=password-manager&node_id=lk-a-did&kind=preview",
      "digest": "afc20004579df69a52cac649e5e8487528a342263b3ec1c0a627b6148dbf5679"
     },
     "answers_request_id": null
@@ -986,7 +999,7 @@
      "preview": {
       "status": "ready",
       "kind": "excerpt",
-      "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+      "url": "/api/v3/media?session=password-manager&node_id=cu-a-nat&kind=excerpt",
       "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
      },
      "answers_request_id": null
@@ -1035,7 +1048,7 @@
     "preview": {
      "status": "ready",
      "kind": "preview",
-     "url": "/api/v3/media?node_id=lk-a-did&kind=preview",
+     "url": "/api/v3/media?session=password-manager&node_id=lk-a-did&kind=preview",
      "digest": "afc20004579df69a52cac649e5e8487528a342263b3ec1c0a627b6148dbf5679"
     }
    }
@@ -1075,7 +1088,7 @@
     "preview": {
      "status": "ready",
      "kind": "preview",
-     "url": "/api/v3/media?node_id=so-a-did-dyn&kind=preview",
+     "url": "/api/v3/media?session=password-manager&node_id=so-a-did-dyn&kind=preview",
      "digest": "d284839c6541ef37734af367cfd0396a16767fb7c9a4f19f1cb5e1b5a1284f96"
     },
     "answers_request_id": "rq-0"
@@ -1137,7 +1150,7 @@
      "preview": {
       "status": "ready",
       "kind": "excerpt",
-      "url": "/api/v3/media?node_id=cu-a-nat&kind=excerpt",
+      "url": "/api/v3/media?session=password-manager&node_id=cu-a-nat&kind=excerpt",
       "digest": "9ed3ce73a8f0759717893221cd8e07b57797767d6a7dfb0b801e1e5840b6b6fe"
      },
      "answers_request_id": null
@@ -1169,7 +1182,7 @@
      "preview": {
       "status": "ready",
       "kind": "preview",
-      "url": "/api/v3/media?node_id=lk-a-did&kind=preview",
+      "url": "/api/v3/media?session=password-manager&node_id=lk-a-did&kind=preview",
       "digest": "afc20004579df69a52cac649e5e8487528a342263b3ec1c0a627b6148dbf5679"
      },
      "answers_request_id": null
@@ -1217,7 +1230,7 @@
     "preview": {
      "status": "ready",
      "kind": "preview",
-     "url": "/api/v3/media?node_id=so-a-did-dyn&kind=preview",
+     "url": "/api/v3/media?session=password-manager&node_id=so-a-did-dyn&kind=preview",
      "digest": "d284839c6541ef37734af367cfd0396a16767fb7c9a4f19f1cb5e1b5a1284f96"
     }
    }

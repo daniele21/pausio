@@ -1,41 +1,25 @@
 // Girato: «Il materiale è pronto?» — takes with their real preparation state
 // and errors, coverage from the last stories, the brief, and the CTA.
-// Upload/preparation controls appear only when the adapter can perform them.
-import { useQueryClient } from '@tanstack/react-query';
+// «Prepara tutto» and per-take «Prepara» call prepareTakes once: the server
+// runs the missing proxy → transcript → audio-check batches one after the
+// other. Upload controls appear only when the adapter can perform them.
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
-import type { PrepareKind } from '../../api/extras';
-import { qk } from '../../api/queries';
-import type { CoverageStatus, Take } from '../../api/v3';
+import { qk, setPreparationData } from '../../api/queries';
+import { PREPARE_KINDS, type CoverageStatus, type Preparation, type Take } from '../../api/v3';
 import { errorMessage } from '../../app/actions';
 import { useProject } from '../../app/project';
+import { acceptTakes, useTakesAccepted } from '../../app/sessionMemory';
 import { Icon } from '../../design/icons';
 import { Button, Chip, EmptyState, ProgressBar, StatusBanner, StickyActionBar } from '../../design/primitives';
 import { useToast } from '../../design/toast';
-import { STEP_QUESTION } from '../../domain/copy';
+import { PREP_LABEL, PREP_NOUN, STEP_QUESTION } from '../../domain/copy';
 import { formatCount, formatDuration } from '../../domain/format';
+import { isTakeReady, missingKinds, notApplicable, takesKey, takesSummary } from '../../domain/takes';
 import { BriefCard } from './BriefCard';
 import './takes.css';
-
-const PREP_ORDER: { kind: PrepareKind; key: keyof Take['prepared']; label: string }[] = [
-  { kind: 'proxy', key: 'proxy', label: 'Copia leggera' },
-  { kind: 'transcript', key: 'transcript', label: 'Trascrizione' },
-  { kind: 'audio-qc', key: 'audio_qc', label: 'Controllo audio' },
-];
-
-const PREP_NOUN: Record<PrepareKind, string> = {
-  proxy: 'copia leggera',
-  transcript: 'trascrizione',
-  'audio-qc': 'controllo audio',
-};
-
-function firstMissing(take: Take): PrepareKind | null {
-  return PREP_ORDER.find((p) => !take.prepared[p.key])?.kind ?? null;
-}
-
-function isReady(take: Take): boolean {
-  return take.prepared.proxy && take.prepared.transcript && take.prepared.audio_qc && !take.error;
-}
 
 const COVERAGE: Record<CoverageStatus, { label: string; tone: 'keep' | 'neutral' | 'warning' | 'danger' }> = {
   included: { label: 'Usato nelle storie', tone: 'keep' },
@@ -44,6 +28,14 @@ const COVERAGE: Record<CoverageStatus, { label: string; tone: 'keep' | 'neutral'
   unusable: { label: 'Non utilizzabile', tone: 'danger' },
 };
 
+/** «Trascrizione 1 di 2 · poi controllo audio». */
+export function preparationText(prep: Preparation): string {
+  if (!prep.kind) return 'Preparazione in corso…';
+  const current = `${PREP_LABEL[prep.kind]} ${Math.min(prep.done + 1, Math.max(prep.total, 1))} di ${prep.total}`;
+  const next = prep.next.map((k) => PREP_NOUN[k]).join(', ');
+  return next ? `${current} · poi ${next}` : current;
+}
+
 export function TakesStep() {
   const { tree, session, goToStep } = useProject();
   const api = useApi();
@@ -51,41 +43,41 @@ export function TakesStep() {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [upload, setUpload] = useState<{ name: string; percent: number } | null>(null);
-  const [busyKind, setBusyKind] = useState<string | null>(null);
   const takes = tree.takes;
+  const key = takesKey(takes);
+  const accepted = useTakesAccepted(session, key);
+  const summary = takesSummary(tree, accepted);
   const totalMs = takes.reduce((sum, t) => sum + t.duration_ms, 0);
-  const transcribed = takes.filter((t) => t.prepared.transcript).length;
-  const ready = takes.filter(isReady).length;
-  const preparing = takes.some((t) => t.preparing);
-  const missingKinds = PREP_ORDER.filter((p) => takes.some((t) => !t.prepared[p.key] && !t.preparing));
+  const transcribable = takes.filter((t) => t.has_audio);
+  const transcribed = transcribable.filter((t) => t.prepared.transcript).length;
+  const preparing = summary.state === 'preparing';
+  const needsWork = takes.some((t) => !t.preparing && missingKinds(t).length > 0);
   const coverage = new Map(tree.coverage.map((c) => [c.asset_id, c]));
   const takesApi = api.takes;
 
-  const refresh = () => qc.invalidateQueries({ queryKey: qk.tree(session) });
-
-  const prepare = async (kind: PrepareKind, assetIds: string[], key: string) => {
-    if (!takesApi || assetIds.length === 0) return;
-    setBusyKind(key);
-    try {
-      await takesApi.prepareTakes(session, assetIds, kind);
-      toast.show({ message: `Preparazione avviata: ${PREP_NOUN[kind]} di ${formatCount(assetIds.length, 'video', 'video')}.`, tone: 'keep' });
-      await refresh();
-    } catch (error) {
-      toast.show({ message: `Preparazione non avviata: ${errorMessage(error)}`, tone: 'danger' });
-    } finally {
-      setBusyKind(null);
-    }
-  };
-
-  const prepareAll = () => {
-    const next = missingKinds[0];
-    if (!next) return;
-    void prepare(
-      next.kind,
-      takes.filter((t) => !t.prepared[next.key] && !t.preparing).map((t) => t.asset_id),
-      'all',
-    );
-  };
+  const prepare = useMutation({
+    mutationFn: (vars: { assetIds?: string[]; key: string }) => api.prepareTakes(session, vars.assetIds),
+    onSuccess: (result, vars) => {
+      setPreparationData(qc, session, result);
+      if (!result.started) {
+        toast.show({ message: 'Niente da preparare: è già tutto pronto.', tone: 'keep' });
+        return;
+      }
+      const count = new Set(result.steps.flatMap((s) => s.asset_ids)).size;
+      const what = result.steps.map((s) => PREP_NOUN[s.kind]).join(', ');
+      toast.show({
+        message: `Preparazione avviata${vars.assetIds ? '' : ` per ${formatCount(count, 'video', 'video')}`}: ${what}.`,
+        tone: 'keep',
+      });
+      void qc.invalidateQueries({ queryKey: qk.tree(session) });
+    },
+    onError: (error) => {
+      const busy = error instanceof ApiError && error.code === 'busy';
+      toast.show({ message: busy ? `Un'altra elaborazione è in corso: riprova quando finisce.` : `Preparazione non avviata: ${errorMessage(error)}`, tone: 'danger' });
+      void qc.invalidateQueries({ queryKey: qk.tree(session) });
+    },
+  });
+  const busyKey = prepare.isPending ? prepare.variables?.key : null;
 
   const onFiles = async (files: FileList | null) => {
     if (!takesApi || !files || files.length === 0) return;
@@ -100,7 +92,7 @@ export function TakesStep() {
     }
     setUpload(null);
     if (fileRef.current) fileRef.current.value = '';
-    await refresh();
+    await qc.invalidateQueries({ queryKey: qk.tree(session) });
   };
 
   const addButton = takesApi ? (
@@ -124,9 +116,17 @@ export function TakesStep() {
   const barSummary =
     takes.length === 0
       ? 'Aggiungi almeno un video per iniziare.'
-      : ready === takes.length
+      : summary.ready === takes.length
         ? 'Tutto pronto per le storie.'
-        : `${ready} di ${formatCount(takes.length, 'video pronto', 'video pronti')}: puoi continuare, il Director userà ciò che è pronto.`;
+        : preparing
+          ? `Preparazione in corso: ${summary.ready} di ${formatCount(takes.length, 'video pronto', 'video pronti')}.`
+          : `${summary.ready} di ${formatCount(takes.length, 'video pronto', 'video pronti')}: puoi continuare così, il Director userà ciò che è pronto.`;
+
+  const onContinue = () => {
+    // Continuing with takes not fully prepared is an explicit «va bene così».
+    if (summary.ready < takes.length) acceptTakes(session, key);
+    goToStep('story');
+  };
 
   return (
     <div className="ps-board">
@@ -137,24 +137,55 @@ export function TakesStep() {
             <h1 className="ps-stagehead__title">{STEP_QUESTION.takes}</h1>
             {takes.length > 0 && (
               <p className="ps-takes__summary ps-num">
-                {formatCount(takes.length, 'video', 'video')} · {formatDuration(totalMs)} · trascritti {transcribed}/{takes.length}
+                {formatCount(takes.length, 'video', 'video')} · {formatDuration(totalMs)} · trascritti {transcribed}/{transcribable.length}
                 <span className="ps-takes__meter" aria-hidden="true">
                   {takes.map((t) => (
-                    <span key={t.asset_id} className={t.prepared.transcript ? 'is-on' : t.error ? 'is-error' : ''} />
+                    <span key={t.asset_id} className={isTakeReady(t) ? 'is-on' : t.error ? 'is-error' : ''} />
                   ))}
                 </span>
               </p>
             )}
+            {takes.length > 0 && <TakesTurn state={summary.state} toPrepare={summary.toPrepare} acceptedAsIs={summary.acceptedAsIs} />}
           </div>
           <div className="ps-takes__actions">
-            {takesApi && missingKinds.length > 0 && takes.length > 0 && (
-              <Button variant="secondary" icon="refresh" onClick={prepareAll} busy={busyKind === 'all'} disabled={preparing}>
+            {needsWork && takes.length > 0 && (
+              <Button
+                variant={summary.state === 'todo' ? 'primary' : 'secondary'}
+                icon="refresh"
+                onClick={() => prepare.mutate({ key: 'all' })}
+                busy={busyKey === 'all'}
+                disabled={preparing || prepare.isPending}
+              >
                 {preparing ? 'Preparazione in corso…' : 'Prepara tutto'}
               </Button>
             )}
             {takes.length > 0 && addButton}
           </div>
         </header>
+
+        {tree.preparation.running && (
+          <div className="ps-takes__upload" role="status">
+            <span className="ps-truncate">{preparationText(tree.preparation)}</span>
+            <span className="ps-num">
+              {tree.preparation.done}/{tree.preparation.total}
+            </span>
+            <ProgressBar value={tree.preparation.total ? tree.preparation.done : null} max={Math.max(1, tree.preparation.total)} label={preparationText(tree.preparation)} />
+          </div>
+        )}
+
+        {!tree.preparation.running && tree.preparation.error && (
+          <StatusBanner
+            tone="danger"
+            title={tree.preparation.error}
+            actions={
+              <Button size="sm" variant="secondary" icon="refresh" busy={busyKey === 'all'} onClick={() => prepare.mutate({ key: 'all' })}>
+                Riprova
+              </Button>
+            }
+          >
+            Le preparazioni già concluse restano salvate; riprova per completare le altre.
+          </StatusBanner>
+        )}
 
         {upload && (
           <div className="ps-takes__upload" role="status">
@@ -172,86 +203,134 @@ export function TakesStep() {
           </EmptyState>
         ) : (
           <ul className="ps-takes">
-            {takes.map((take) => {
-              const missing = firstMissing(take);
-              const cov = coverage.get(take.asset_id);
-              return (
-                <li key={take.asset_id} className={['ps-take', take.error ? 'has-error' : '', isReady(take) ? 'is-ready' : ''].join(' ')}>
-                  <div className="ps-take__head">
-                    <span className="ps-take__thumb" aria-hidden="true">
-                      <Icon name="film" size={18} />
-                    </span>
-                    <div className="ps-take__title">
-                      <strong>{take.label}</strong>
-                      <span className="ps-muted ps-num">
-                        {formatDuration(take.duration_ms)}
-                        {take.has_audio ? '' : ' · senza audio'}
-                      </span>
-                    </div>
-                  </div>
-                  <ul className="ps-take__prep" aria-label="Preparazione">
-                    {PREP_ORDER.map((p) => (
-                      <li key={p.key} className={take.prepared[p.key] ? 'is-done' : ''}>
-                        <Icon name={take.prepared[p.key] ? 'check' : 'chevron-right'} size={14} />
-                        {p.label}
-                        <span className="ps-visually-hidden">{take.prepared[p.key] ? ': fatto' : ': da fare'}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  {take.preparing && (
-                    <div className="ps-take__progress" role="status">
-                      <span>In preparazione…</span>
-                      <ProgressBar label={`Preparazione di ${take.label}`} />
-                    </div>
-                  )}
-                  {take.error && !take.preparing && (
-                    <StatusBanner
-                      tone="danger"
-                      title={take.error}
-                      actions={
-                        takesApi && missing ? (
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            icon="refresh"
-                            busy={busyKind === take.asset_id}
-                            disabled={preparing}
-                            onClick={() => void prepare(missing, [take.asset_id], take.asset_id)}
-                          >
-                            Riprova
-                          </Button>
-                        ) : undefined
-                      }
-                    >
-                      {missing === 'transcript'
-                        ? 'Il Director può usarlo solo a campione finché non è trascritto.'
-                        : 'Riprova; se succede ancora controlla il terminale di Pausio.'}
-                    </StatusBanner>
-                  )}
-                  {!take.error && !take.preparing && missing && takesApi && (
-                    <Button size="sm" variant="ghost" icon="refresh" busy={busyKind === take.asset_id} disabled={preparing} onClick={() => void prepare(missing, [take.asset_id], take.asset_id)}>
-                      Prepara: {PREP_NOUN[missing]}
-                    </Button>
-                  )}
-                  {cov && (
-                    <div className="ps-take__coverage">
-                      <Chip tone={COVERAGE[cov.status].tone}>{COVERAGE[cov.status].label}</Chip>
-                      {cov.reason && !take.error && <span className="ps-take__reason">{cov.reason}</span>}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
+            {takes.map((take) => (
+              <TakeCard
+                key={take.asset_id}
+                take={take}
+                coverage={coverage.get(take.asset_id)}
+                busy={busyKey === take.asset_id}
+                disabled={preparing || prepare.isPending}
+                onPrepare={() => prepare.mutate({ assetIds: [take.asset_id], key: take.asset_id })}
+              />
+            ))}
           </ul>
         )}
 
         <BriefCard />
       </div>
       <StickyActionBar label="Prossimo passo" summary={barSummary}>
-        <Button variant="primary" size="lg" iconAfter="arrow-right" disabled={takes.length === 0} onClick={() => goToStep('story')}>
+        <Button variant="primary" size="lg" iconAfter="arrow-right" disabled={takes.length === 0} onClick={onContinue}>
           Continua alle Storie
         </Button>
       </StickyActionBar>
     </div>
+  );
+}
+
+function TakesTurn({ state, toPrepare, acceptedAsIs }: { state: ReturnType<typeof takesSummary>['state']; toPrepare: number; acceptedAsIs: boolean }) {
+  if (state === 'preparing') {
+    return (
+      <p className="ps-turn ps-turn--director">
+        <Icon name="hourglass" size={15} />
+        Preparazione in corso: puoi intanto scrivere il brief
+      </p>
+    );
+  }
+  if (state === 'todo') {
+    return (
+      <p className="ps-turn ps-turn--author">
+        <span className="ps-turn__dot" aria-hidden="true" />
+        Tocca a te: {formatCount(toPrepare, 'video da preparare', 'video da preparare')}
+      </p>
+    );
+  }
+  if (state === 'done') {
+    return (
+      <p className="ps-turn ps-turn--done">
+        <Icon name="check" size={15} />
+        {acceptedAsIs ? 'Continui con i video pronti' : 'Tutto pronto'}
+      </p>
+    );
+  }
+  return null;
+}
+
+function TakeCard({
+  take,
+  coverage,
+  busy,
+  disabled,
+  onPrepare,
+}: {
+  take: Take;
+  coverage: { status: CoverageStatus; reason: string } | undefined;
+  busy: boolean;
+  disabled: boolean;
+  onPrepare: () => void;
+}) {
+  const missing = missingKinds(take);
+  return (
+    <li className={['ps-take', take.error ? 'has-error' : '', isTakeReady(take) ? 'is-ready' : ''].join(' ')}>
+      <div className="ps-take__head">
+        <span className="ps-take__thumb" aria-hidden="true">
+          <Icon name="film" size={18} />
+        </span>
+        <div className="ps-take__title">
+          <strong>{take.label}</strong>
+          <span className="ps-muted ps-num">
+            {formatDuration(take.duration_ms)}
+            {take.has_audio ? '' : ' · senza audio'}
+          </span>
+        </div>
+      </div>
+      <ul className="ps-take__prep" aria-label="Preparazione">
+        {PREPARE_KINDS.map((kind) => {
+          const na = notApplicable(take, kind);
+          const done = take.prepared[kind];
+          return (
+            <li key={kind} className={done ? 'is-done' : na ? 'is-na' : ''}>
+              <Icon name={done ? 'check' : 'chevron-right'} size={14} />
+              {PREP_LABEL[kind]}
+              <span className="ps-visually-hidden">{done ? ': fatto' : na ? ': non serve, video senza audio' : ': da fare'}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {take.preparing && (
+        <div className="ps-take__progress" role="status">
+          <span>In preparazione…</span>
+          <ProgressBar label={`Preparazione di ${take.label}`} />
+        </div>
+      )}
+      {take.error && !take.preparing && (
+        <StatusBanner
+          tone="danger"
+          title={take.error}
+          actions={
+            missing.length > 0 ? (
+              <Button size="sm" variant="secondary" icon="refresh" busy={busy} disabled={disabled} onClick={onPrepare}>
+                Riprova
+              </Button>
+            ) : undefined
+          }
+        >
+          {missing.includes('transcript')
+            ? 'Il Director può usarlo solo a campione finché non è trascritto.'
+            : 'Riprova; se succede ancora controlla il terminale di Pausio.'}
+        </StatusBanner>
+      )}
+      {!take.error && !take.preparing && missing.length > 0 && (
+        <Button size="sm" variant="ghost" icon="refresh" busy={busy} disabled={disabled} onClick={onPrepare}>
+          Prepara
+          <span className="ps-take__missing">: {missing.map((k) => PREP_NOUN[k]).join(', ')}</span>
+        </Button>
+      )}
+      {coverage && (
+        <div className="ps-take__coverage">
+          <Chip tone={COVERAGE[coverage.status].tone}>{COVERAGE[coverage.status].label}</Chip>
+          {coverage.reason && !take.error && <span className="ps-take__reason">{coverage.reason}</span>}
+        </div>
+      )}
+    </li>
   );
 }

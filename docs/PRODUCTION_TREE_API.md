@@ -1,6 +1,8 @@
-# Production tree v3 — frozen contract (M0)
+# Production tree v3 — contract v3.1
 
-Status: **frozen at M0** for the parallel tracks of
+Status: **frozen at M0, extended to v3.1 by track K** (undo target, volatile
+polling body, project settings, author proposals from Studio, one-click take
+preparation) for the parallel tracks of
 [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md). Any change must update, in
 one PR, this file, `src/pausio/production_contract.py`,
 `schemas/pausio-production-tree-v3.schema.json`,
@@ -50,10 +52,37 @@ grant's rate limits (`access.limit(...)`).
 | `export_finals` | `leaf_node_ids[]` | `{finals: [FinalVideo]}` | no — only approved and unchanged leaves |
 | `list_projects` | — (no session) | `{projects: [ProjectSummary]}` | no |
 | `create_project` | `title` | `ProjectSummary` | **yes** |
+| `save_settings` | `expected_tree_version`, `settings` (subset of `Settings`) | `TreeProjection` | **yes** (Origin required) |
+| `prepare_takes` | `asset_ids?[]` (1–32, default every present take), `kinds?[]` ⊂ `PREPARE_KINDS` (default all) | `PrepareResult` | no (Director needs the grant's `prepare` consent and covered takes) |
 
-Takes: upload and preparation reuse the existing library services
-(`/api/library/upload`, `start_job` kinds `proxy|audio-qc|transcript`); v3
-routes are thin wrappers (no second importer).
+Takes: upload reuses `/api/library/upload`. `prepare_takes`
+(`production_prepare.py`) runs only the **missing** preparations, one kind
+after the other (proxy → transcript → audio_qc; audio kinds only for takes
+with audio) through the existing library batches (`start_job` kinds
+`proxy|transcript|audio-qc`, proxy profile 720p, ASR with the default cached
+model and language `it`, never a download). The first batch starts in the
+request: a taken job slot (or another Studio holding the batch lease) answers
+`busy`; a second call while a chain runs answers `busy`. A daemon chains the
+next kind when the previous batch ends (waiting up to 10 min for the slot);
+a batch record left `running` by a killed Studio is cleared first (done work
+stays cached). Progress: `takes[].preparing/error` (a step's per-take error
+stays until that preparation succeeds) and `TreeProjection.preparation`.
+Preparation never bumps `tree_version`.
+
+Author proposals: `propose` from Studio creates nodes with `origin=author`,
+`actor=studio` (e.g. «Esporta senza suoni aggiunti»: sound node `settings
+{music: null, intensity: off}`, `commands: []`). An empty sound node composes to
+exactly its look's digest (same preview/render cache). Like Director proposals
+it closes an open auto-request for that path; undoing it reopens the request.
+
+Undo: every author write (`set_status`, `derive`, `propose` from Studio) is one
+batch whose `seq` equals the `tree_version` it produced.
+`TreeProjection.undo = {event_seq, label}` names the newest batch not yet
+undone (label in Italian, e.g. «Porta avanti “Naturale”»); `undo` refuses
+with `stale_version` when `expected_event_seq` is no longer that batch and
+with `conflict` when a proposal moved since (or a proposal to discard was
+kept by someone else). Settings writes, requests and Director writes are not
+undoable.
 
 ## 2. HTTP routes (`src/pausio/studio_v3_routes.py`)
 
@@ -84,6 +113,8 @@ same Origin). GET args are query strings (≤ 400 chars). Errors use
 | POST | `/api/v3/requests/cancel` | `cancel_request` |
 | POST | `/api/v3/finals/approve` | `approve_finals` (Origin header **required** and exact) |
 | POST | `/api/v3/finals/export` | `export_finals` |
+| POST | `/api/v3/settings` | `save_settings` (Origin header **required** and exact) |
+| POST | `/api/v3/takes/prepare` | `prepare_takes` |
 | GET | `/api/v3/media` | rendered media: `session` + (`node_id` with `kind` ∈ excerpt\|preview, optional `item_id` for a specific excerpt) or (`leaf_node_id` with `kind=export`); same-origin GET rules as `/api/library/media`; HEAD supported |
 | GET | `/studio`, `/studio/` | v3 single-page app (`studio_static/workflow/studio.html`) |
 
@@ -167,10 +198,39 @@ interface TreeProjection {
   nodes: NodeLight[];                        // all nodes (discarded included, UI collapses them)
   requests: DirectorRequest[];               // open + last 50 closed
   finals: FinalVideo[];
-  director: { active: boolean; last_seen_at: number | null; open_requests: number };
+  director: DirectorState;
   queue: Queue;
   next_actions: { actor: 'author' | 'director'; step: Step; parent_id: string | null; message: string }[];
-  unchanged?: true;                          // only when since_version == tree_version (other fields omitted)
+  undo: { event_seq: number; label: string } | null;   // author's last undoable action
+  settings: Settings;
+  preparation: Preparation;
+}
+
+interface DirectorState {
+  active: boolean; last_seen_at: number | null; open_requests: number;
+  covers_all_takes: boolean;                // false when takes were added after the grant: Studio renews it
+}
+
+interface Settings { auto_requests: boolean }  // default true: keeping a node records the next-step request
+
+type PrepareKind = 'proxy' | 'transcript' | 'audio_qc';
+interface Preparation {
+  running: boolean; kind: PrepareKind | null; done: number; total: number;  // current kind, takes done/total
+  next: PrepareKind[]; error: string | null;  // kinds still to run; chain-level failure
+}
+
+// get_tree(since_version == tree_version): only the fields that change without a bump
+// (VOLATILE_FIELDS). Clients merge them into the cached projection and refetch the
+// full tree when the render queue moved (node previews follow the queue).
+interface UnchangedTree {
+  schema_version: 3; session: string; tree_version: number; unchanged: true;
+  takes: Take[]; queue: Queue; director: DirectorState; finals: FinalVideo[]; preparation: Preparation;
+}
+
+interface PrepareResult {
+  started: boolean;                          // false: nothing was missing
+  steps: { kind: PrepareKind; asset_ids: string[] }[];
+  takes: Take[]; preparation: Preparation;
 }
 
 interface NodeDetail {
@@ -233,8 +293,9 @@ Defined in `mcp_tool_catalog.py` (v3 section) and dispatched through
 `/api/library/session-tools` to `production_access.py`, which calls the same
 service with the project-scoped grant. Names and the mapping from the 69
 current tools are in [PRODUCTION_TREE_PLAN.md §5.2 and Appendix A](PRODUCTION_TREE_PLAN.md).
-`create_request`, `cancel_request`, `undo`, `approve_finals` and
-`create_project` have **no** MCP tool.
+`create_request`, `cancel_request`, `undo`, `approve_finals`,
+`create_project` and `save_settings` have **no** MCP tool. `prepare_takes` is
+not human-only; wiring it to `pausio_prepare_takes` belongs to track D.
 
 ## 6. Invariants every track must test
 
