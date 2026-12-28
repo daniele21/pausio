@@ -20,6 +20,7 @@
         <div class="pm-console">
           <div class="pm-row">
             <button data-k="play" class="btn btn-primary btn-sm">▶ Riproduci</button>
+            <select data-k="which" aria-label="Clip da ascoltare"></select>
             <button data-k="single" class="btn btn-outline btn-sm">Solo clip</button>
             <button data-k="loop" class="btn btn-outline btn-sm" aria-pressed="false">Loop</button>
           </div>
@@ -32,6 +33,7 @@
           <div data-k="state" role="status">Premi Play o Spazio per preparare il monitor.</div>
         </div>
       </div>
+      <p data-k="warning" hidden></p>
       <details><summary>Mixer di ascolto</summary><div data-k="lanes"></div>
         <small>Solo e Muto sono temporanei. Per salvare il volume usa Applica taglio.</small>
       </details>
@@ -174,7 +176,8 @@
           const bytes=await (await fetchPart({clip_id:c.id},signal)).arrayBuffer();
           if(seq!==generation) return;
           const used=[...buffers.values()].reduce((v,b)=>v+b.length*b.numberOfChannels*4,0);
-          if(used+bytes.byteLength*2>256*1024*1024) throw Error('Mix troppo grande. Ascolta una clip per volta.');
+          if(id && used+bytes.byteLength*2>256*1024*1024) buffers.clear();
+          else if(used+bytes.byteLength*2>256*1024*1024) throw Error('Mix troppo grande. Ascolta una clip per volta.');
           const buf=await audio.decodeAudioData(bytes);
           if(seq!==generation) return;
           buffers.set(c.asset_sha256,buf);
@@ -194,12 +197,14 @@
       }
     }
     play.onclick=()=> running||preparing ? stop() : begin();
-    el('single').onclick=()=>begin(d.editingId);
+    el('single').onclick=()=>begin(el('which').value);
+    el('which').onchange=()=>{if(single)stop();};
     el('loop').onclick=()=>{loop=!loop; range(); if(loop&&(pos<start||pos>=end)) seek(start);};
     el('a').onclick=()=>{if(pos+100<=end) start=pos; range();};
     el('b').onclick=()=>{if(pos>=start+100) end=pos; range();};
     canvas.onclick=e=>seek(e.offsetX/canvas.clientWidth*total());
     video.onplaying=video.onseeked=schedule;
+    video.onpause=()=>{if(running && !video.ended && video.paused) stop();};
     video.onwaiting=video.onseeking=stopNodes;
     video.onerror=()=>{if(url) { URL.revokeObjectURL(url); url=null; stop('Video non leggibile. Riprova.'); }};
     catalog?.addEventListener('play',()=>stop(),opts);
@@ -236,6 +241,9 @@
         const reset=key!==fingerprint, changed=reset||revision!==project.revision;
         if(reset){release();key=fingerprint;start=0;end=project.duration_ms;range();}
         if(changed) {
+          const warning=el('warning');
+          warning.hidden=!project.audio_mix?.voice_muted;
+          warning.textContent=warning.hidden?'':'Audio originale in muto. Il parlato potrebbe essere su una traccia importata. Controlla con Solo clip prima di silenziare gli SFX.';
           stop('Premi Play o Spazio per ascoltare la revisione '+project.revision+'.');
           revision=project.revision;
           for(const sha of buffers.keys()) if(!project.audio_clips?.some(c=>c.asset_sha256===sha)) buffers.delete(sha);
@@ -243,17 +251,28 @@
         const edited=next.editDraft!==d?.editDraft||next.editingId!==d?.editingId;
         d=next;
         if(changed||edited){
+          const prior=clips;
           clips=(project.audio_clips||[]).map(c=>c.id===d.editingId && d.editDraft ? {...c,...d.editDraft}:c);
           clips=clips.filter(c=>c.duration_ms>0 && c.start_ms>=0 && c.start_ms<total() &&
             (c.source_start_ms??0)>=0 && (c.fade_in_ms||0)>=0 && (c.fade_out_ms||0)>=0 &&
             (c.fade_in_ms||0)+(c.fade_out_ms||0)<=c.duration_ms);
-          if(running) schedule();
-          draw(true);
+          const gainOnly=!changed && prior.length===clips.length && clips.every((c,i)=>
+            ['id','start_ms','source_start_ms','duration_ms','fade_in_ms','fade_out_ms'].every(k=>(c[k]??0)===(prior[i][k]??0)));
+          if(running) { if(gainOnly) gains(); else schedule(); }
+          if(!gainOnly) draw(true);
         }
         if(next.busy && (running||preparing)) stop('Salvataggio…');
         if(next.cursorMs!==pos || changed) seek(next.cursorMs);
         play.disabled=next.busy;
-        el('single').disabled=next.busy||!clips.some(c=>c.id===d.editingId);
+        if(changed || edited) {
+          const menu=el('which'), previous=menu.value;
+          menu.replaceChildren(...clips.map((c,i)=>new Option(
+            (i+1)+' · '+lane(c).toUpperCase()+' · '+seconds(c.start_ms)+' s',c.id)));
+          const preferred=d.editingId || previous;
+          if(clips.some(c=>c.id===preferred)) menu.value=preferred;
+          if(project.approved) status.textContent='Montaggio confermato · solo ascolto';
+        }
+        el('single').disabled=next.busy||!clips.length;
       }
     };
   }

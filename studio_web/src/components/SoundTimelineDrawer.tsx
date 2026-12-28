@@ -147,7 +147,8 @@ export function SoundTimelineDrawer({
 }: SoundTimelineDrawerProps) {
   const queryClient = useQueryClient();
   const [lib, setLib] = useState<SoundLibResponse | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [saving, setBusy] = useState(false);
+  const busy = saving || project.approved;
   const [error, setError] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [qaOpen, setQaOpen] = useState(false);
@@ -778,7 +779,7 @@ export function SoundTimelineDrawer({
               bubbles: true,
               detail: {
                 session: workflow.session, variant: workflow.variant, project, cursorMs,
-                editingId, editDraft, setCursorMs, busy,
+                editingId, editDraft, setCursorMs, busy: saving,
               },
             }));
           }} />

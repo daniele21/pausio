@@ -304,12 +304,12 @@ export function ReviewWorkspace({
               <span className={`pill ${previewReady ? 'pill-keep' : 'pill-muted'}`}>
                 {previewReady ? 'Pronta' : 'Da generare'}
               </span>
-              {hasClips && !approved ? (
+              {hasClips ? (
                 <>
                   <button
                     type="button"
                     className="btn btn-outline btn-sm"
-                    disabled={busy}
+                    disabled={busy || approved}
                     onClick={() => setQuickCutOpen(true)}
                   >
                     ✂ Taglia / Velocità
@@ -486,10 +486,10 @@ export function ReviewWorkspace({
           </div>
         </div>
       </section>
-      {project && hasClips && !approved ? (
+      {project && hasClips ? (
         <>
           <QuickCutDrawer
-            open={quickCutOpen}
+            open={quickCutOpen && !approved}
             onClose={() => setQuickCutOpen(false)}
             step="review"
             workflow={workflow}

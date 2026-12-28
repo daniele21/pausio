@@ -5,6 +5,28 @@ reasoning through MCP. The creator and agent operate on the same saved project,
 not two versions of the timeline. UI/MCP parity means the action has equivalent
 effects and validation, not that remote clients can bypass user consent.
 
+## Sound timeline monitor (v11)
+
+In Review, open Suoni and press Play. The local browser loads a temporary 360×640 video
+with original speech and visual layers, then mixes the placed audio on the output clock.
+Select a placement by time for Solo clip. Use the ruler and Inizio A / Fine B to set a loop.
+The waveform represents the placed effects. Monitoring Solo, Mute and loop points are
+temporary playback controls. Approved assemblies allow listening only. No transport
+operation approves, exports, or saves edits.
+
+Only saved placements and mixer changes are authoritative. Both Studio and an
+authorized Director use the same revision-checked audio commands. The local transport
+is a human playback aid, not a new remote media permission. MCP uses existing scoped
+preview preparation, audio observation and sound quality checks. It cannot hear an
+unsaved slider change. The temporary monitor is not an M5 measurement and does not
+replicate Smart Mix ducking, loudness correction or final limiting. Regenerate a
+preview after edits and verify the actual encoded result before approval.
+
+The local monitor is bounded to ten minutes, 64 MiB per response, and 256 MiB of
+decoded audio. It reads only assets on the named revision and serializes preparation.
+It reuses the speech base within the open drawer across placement-only edits.
+Closing the drawer releases playback resources.
+
 ## Current development surface (v11 multi-take)
 
 | Capability | Studio /library | Local MCP | Shared service / status |
