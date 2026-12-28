@@ -178,7 +178,7 @@ def _limit(access: Any, queue: Any, count: int) -> None:
     try:
         access.limit(queue, count)
     except LibraryError:
-        raise ProductionError("busy", "Limite di richieste raggiunto. Riprova tra un minuto.") from None
+        raise ProductionError("rate_limited", "Limite di richieste raggiunto. Riprova tra un minuto.") from None
 
 
 def _check_takes(access: Any, value: Any) -> None:
@@ -223,12 +223,12 @@ def _observation_budget(access: Any, queue: Any, per_minute: int, modality: str,
     if not access.director or not access.director.get(modality):
         raise ProductionError("forbidden", "Osservazione non autorizzata da questo accesso.")
     if count > per_minute:
-        raise ProductionError("busy", "Troppi fotogrammi in una richiesta.")
+        raise ProductionError("rate_limited", "Troppi fotogrammi in una richiesta.")
     _limit(access, queue, per_minute + 1 - count)  # needs `count` free slots of the per-minute quota
     for _ in range(count - 1):
         queue.append(queue[-1])
     if not access.director_capacity(modality, count):
-        raise ProductionError("busy", "Limite orario campioni AI Director raggiunto. Riprova più tardi.")
+        raise ProductionError("rate_limited", "Limite orario campioni AI Director raggiunto. Riprova più tardi.")
     access.director_record(modality, count)
 
 
