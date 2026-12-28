@@ -25,21 +25,29 @@ from .production_contract import COVERAGE_STATUSES, DERIVE_KINDS, LIMITS, Produc
 COMMON_KEYS = frozenset({"title", "summary", "rationale", "tradeoffs", "limitations",
                          "rank", "recommended", "evidence_refs"})
 STAGE_KEYS = {
-    # ``cut_items`` is maintained by ``derive`` (restorable story cuts, v2 shape);
-    # a Director may send it too, the server checks it against the clips.
+    # ``cut_items`` is maintained by ``derive`` only (restorable story cuts, v2
+    # shape) and checked against the clips; clients cannot send it.
     "story": frozenset({"clips", "assembled_text", "exclusions", "cut_items"}),
     "cut": frozenset({"clips", "engine", "audio_commands"}),
     "look": frozenset({"direction", "style_profile", "caption_settings", "commands", "visual_beats"}),
     "sound": frozenset({"settings", "commands"}),
 }
+# Fields written only by ``derive`` (never accepted from a client proposal).
+SERVER_KEYS = frozenset({"cut_items"})
 LOOK_PREFIXES = ("caption.", "graphic.", "scene.", "video.", "image.", "style.")
 # Output-time placements: (payload field holding the row with start_ms).
 PLACEMENTS = {"audio.add": "clip", "image.overlay.add": "image", "video.overlay.add": "video",
               "scene.template.add": "scene"}
-VAD_ENGINES = ("silero", "webrtc", "energy")
 INTENSITIES = ("off", "minimal", "balanced", "expressive")
 _DIRECTION_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
-_MUSIC_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+_MUSIC_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+# Same bounds as the v3 MCP tool schemas (mcp_tool_catalog), so Studio and the
+# Director accept exactly the same payloads.
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+MAX_MS = 3_600_000
+MAX_STYLE_ID = 60
+MAX_VAD_NAME = 24
+MAX_PADDING_MS = 5000
 _MAX_COMMAND_PAYLOAD_BYTES = 8192
 _MAX_CAPTION_SOURCES_BYTES = 16384
 _MAX_SETTINGS_BYTES = 4096
@@ -110,8 +118,8 @@ def validate_common(raw: dict, index: int | None, col: _Collector) -> dict:
         value = raw.get("rank")
         if value is None:
             return None
-        if type(value) is not int or not 1 <= value <= 1_000_000:
-            raise PayloadError("rank", "rank deve essere un intero ≥ 1.")
+        if type(value) is not int or not 1 <= value <= LIMITS["nodes_per_project"]:
+            raise PayloadError("rank", f"rank deve essere un intero tra 1 e {LIMITS['nodes_per_project']}.")
         return value
     common["rank"] = col.run("rank", rank)
 
@@ -138,6 +146,10 @@ def _clip_list(value: Any, durations: dict[str, int], field_name: str, col: _Col
     ok = True
     for i, item in enumerate(value):
         label = f"{field_name}[{i}]"
+        if isinstance(item, dict) and any(type(item.get(k)) is int and item[k] > MAX_MS for k in ("start_ms", "end_ms")):
+            col.errors.append(error(col.index, label, f"{label}: tempi oltre {MAX_MS} ms."))
+            ok = False
+            continue
         clip = col.run(label, lambda item=item, label=label: wf._validate_clip(item, durations, label=label))
         if clip is None:
             ok = False
@@ -293,15 +305,26 @@ def _cut(raw: dict, ctx: StageContext, col: _Collector) -> dict:
     payload["clips"] = clips
     if "engine" in raw:
         def engine() -> dict:
+            # Descriptive only (which detector/settings the Director used).
             value = raw["engine"]
-            if not isinstance(value, dict) or set(value) != {"vad", "threshold", "padding_ms"}:
-                raise PayloadError("engine", "engine richiede esattamente vad, threshold e padding_ms.")
-            if value["vad"] not in VAD_ENGINES:
-                raise PayloadError("engine.vad", f"engine.vad deve essere uno tra {', '.join(VAD_ENGINES)}.")
-            for key, high in (("threshold", 100), ("padding_ms", 2000)):
-                if type(value[key]) is not int or not 0 <= value[key] <= high:
-                    raise PayloadError(f"engine.{key}", f"engine.{key} deve essere un intero tra 0 e {high}.")
-            return dict(value)
+            if not isinstance(value, dict) or not set(value) <= {"vad", "threshold", "padding_ms"}:
+                raise PayloadError("engine", "engine ammette solo vad, threshold e padding_ms.")
+            out: dict[str, Any] = {}
+            if "vad" in value:
+                out["vad"] = _one_line(value["vad"], MAX_VAD_NAME, "engine.vad")
+            if "threshold" in value:
+                threshold = value["threshold"]
+                if (type(threshold) not in (int, float) or threshold != threshold
+                        or not 0 <= threshold <= 100):
+                    raise PayloadError("engine.threshold", "engine.threshold deve essere un numero tra 0 e 100.")
+                out["threshold"] = threshold
+            if "padding_ms" in value:
+                padding = value["padding_ms"]
+                if type(padding) is not int or not 0 <= padding <= MAX_PADDING_MS:
+                    raise PayloadError("engine.padding_ms",
+                                       f"engine.padding_ms deve essere un intero tra 0 e {MAX_PADDING_MS}.")
+                out["padding_ms"] = padding
+            return out
         payload["engine"] = col.run("engine", engine)
     if "audio_commands" in raw:
         payload["audio_commands"] = col.run("audio_commands", lambda: validate_commands(
@@ -323,7 +346,7 @@ def _look(raw: dict, ctx: StageContext, col: _Collector) -> dict:
 
     def style() -> str:
         value = raw.get("style_profile")
-        if not isinstance(value, str) or not value or len(value) > 64 or ctx.style_label(value) is None:
+        if not isinstance(value, str) or not value or len(value) > MAX_STYLE_ID or ctx.style_label(value) is None:
             raise PayloadError("style_profile", "style_profile: profilo di stile sconosciuto (vedi il brand kit).")
         return value
     payload["style_profile"] = col.run("style_profile", style)
@@ -347,9 +370,9 @@ def _beats(value: Any, duration_ms: int) -> list[dict]:
         if not isinstance(beat, dict) or set(beat) != keys:
             raise PayloadError(name, f"{name} richiede output_start_ms, duration_ms, kind, label e reason.")
         start, length = beat["output_start_ms"], beat["duration_ms"]
-        if type(start) is not int or start < 0 or (duration_ms > 0 and start >= duration_ms):
+        if type(start) is not int or not 0 <= start <= MAX_MS or (duration_ms > 0 and start >= duration_ms):
             raise PayloadError(name, f"{name}.output_start_ms fuori dalla durata del video.")
-        if type(length) is not int or not 100 <= length <= 600_000:
+        if type(length) is not int or not 100 <= length <= MAX_MS:
             raise PayloadError(name, f"{name}.duration_ms deve essere un intero ≥ 100.")
         beats.append({"output_start_ms": start, "duration_ms": length,
                       "kind": _one_line(beat["kind"], 40, f"{name}.kind"),
@@ -401,15 +424,18 @@ def _settings(value: Any) -> dict:
 _STAGE_VALIDATORS = {"story": _story, "cut": _cut, "look": _look, "sound": _sound}
 
 
-def validate_proposal(stage: str, raw: Any, ctx: StageContext, *, index: int | None) -> tuple[dict | None, list[dict]]:
+def validate_proposal(stage: str, raw: Any, ctx: StageContext, *, index: int | None,
+                      server_fields: bool = False) -> tuple[dict | None, list[dict]]:
     """Validate one proposal. Returns ``({"common", "payload"}, [])`` or ``(None, errors)``.
 
     Client metrics are not accepted (unknown fields are rejected); the
-    server computes them in ``proposal_metrics``."""
+    server computes them in ``proposal_metrics``. ``server_fields`` admits
+    fields only ``derive`` produces (story ``cut_items``)."""
     col = _Collector(index)
     if not isinstance(raw, dict):
         return None, [error(index, "proposal", "Ogni proposta deve essere un oggetto JSON.")]
-    unknown = set(raw) - COMMON_KEYS - STAGE_KEYS[stage]
+    allowed = STAGE_KEYS[stage] if server_fields else STAGE_KEYS[stage] - SERVER_KEYS
+    unknown = set(raw) - COMMON_KEYS - allowed
     if unknown:
         col.errors.append(error(index, "proposal", "Campi non riconosciuti: " +
                                 ", ".join(sorted(str(k)[:40] for k in unknown)[:8]) + "."))
@@ -455,8 +481,8 @@ def validate_edit(value: Any) -> dict:
     if kind in ("cut_range", "speed"):
         if not isinstance(value["asset_id"], str) or not 0 < len(value["asset_id"]) <= 128:
             raise _bad_edit("edit.asset_id non valido.")
-        start = _edit_int(value["start_ms"], "edit.start_ms", 0, 10**9)
-        if _edit_int(value["end_ms"], "edit.end_ms", 0, 10**9) - start < 100:
+        start = _edit_int(value["start_ms"], "edit.start_ms", 0, MAX_MS)
+        if _edit_int(value["end_ms"], "edit.end_ms", 0, MAX_MS) - start < 100:
             raise _bad_edit("L'intervallo deve durare almeno 100 ms.")
     if kind == "cut_range" and value["cut_kind"] not in ("editorial", "acoustic"):
         raise _bad_edit("edit.cut_kind deve essere editorial o acoustic.")
@@ -464,7 +490,7 @@ def validate_edit(value: Any) -> dict:
         _edit_int(value["speed_pct"], "edit.speed_pct", 50, 400)
         if type(value.get("muted", False)) is not bool:
             raise _bad_edit("edit.muted deve essere vero o falso.")
-    if kind == "restore_cut" and (not isinstance(value["cut_id"], str) or not 0 < len(value["cut_id"]) <= 64):
+    if kind == "restore_cut" and (not isinstance(value["cut_id"], str) or not _ID.fullmatch(value["cut_id"])):
         raise _bad_edit("edit.cut_id non valido.")
     if kind == "caption_text":
         _edit_int(value["cue_index"], "edit.cue_index", 0, 10_000)
@@ -477,7 +503,8 @@ def validate_edit(value: Any) -> dict:
             raise _bad_edit("edit.mode deve essere append o replace.")
         if not isinstance(value["commands"], list) or len(value["commands"]) > LIMITS["commands_per_node"]:
             raise _bad_edit(f"edit.commands: massimo {LIMITS['commands_per_node']} comandi.")
-    if kind == "brand" and (not isinstance(value["style_profile"], str) or not 0 < len(value["style_profile"]) <= 64):
+    if kind == "brand" and (not isinstance(value["style_profile"], str)
+                            or not 0 < len(value["style_profile"]) <= MAX_STYLE_ID):
         raise _bad_edit("edit.style_profile non valido.")
     return value
 

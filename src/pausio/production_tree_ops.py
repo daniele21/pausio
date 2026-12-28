@@ -32,9 +32,11 @@ from __future__ import annotations
 import calendar
 import functools
 import re
+import threading
 import time
 import unicodedata
 import uuid
+from collections import deque
 from contextlib import contextmanager
 from typing import Any, Iterator
 
@@ -49,10 +51,14 @@ from .production_contract import (CHILD_STAGE, LIMITS, NODE_SECTIONS, NODE_STATU
                                   ProductionError, REQUEST_KINDS, REQUEST_STATUSES, SCHEMA_VERSION, STAGES)
 
 _SESSION_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+# Same pattern as the v3 MCP tool schemas, so Studio and the Director accept the same IDs.
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
 DEFAULT_SECTIONS = ("metrics", "preview")
 TEXT_SECTIONS = frozenset({"text", "words"})
-WRITE_PER_MINUTE = 12          # same budget as v2 workflow writes
-DRY_RUN_PER_MINUTE = 20        # same budget as v2 validate_montage_edits
+# Light guard only: production_access applies 12 writes / 20 dry runs per minute per grant.
+GUARD_PER_MINUTE = {"write": 24, "validate": 40}
+_GUARD: dict[tuple, deque] = {}
+_GUARD_LOCK = threading.Lock()
 _TABLES = ("production_v3", "proposal_nodes_v3", "proposal_events_v3", "director_requests_v3",
            "proposal_nodes_v3_immutable", "proposal_events_v3_append_only")
 
@@ -120,19 +126,31 @@ def _actor(access: Any) -> tuple[str, str]:
     return ("mcp", "director") if access is not None else ("studio", "author")
 
 
-def _rate(access: Any, kind: str) -> None:
-    """Director grant budgets (call under ``studio.lock``)."""
+def _is_id(value: Any) -> bool:
+    return isinstance(value, str) and _ID.fullmatch(value) is not None
+
+
+def _rate(access: Any, kind: str, session: str) -> None:
+    """Light defence-in-depth budget for Director writes and dry runs.
+
+    ``production_access`` already applies the per-grant budgets (12 writes,
+    20 dry runs per minute) before calling the service; this guard only stops
+    a caller that bypasses the adapter, at twice those rates, per grant scope.
+    """
     if access is None:
         return
-    montage = getattr(access, "montage", None)
-    queue = getattr(montage, "experiment_writes" if kind == "write" else "validations", None)
-    limiter = getattr(access, "limit", None)
-    if queue is None or not callable(limiter):
-        raise ProductionError("forbidden", "Grant AI Director non valido.")
-    try:
-        limiter(queue, WRITE_PER_MINUTE if kind == "write" else DRY_RUN_PER_MINUTE)
-    except LibraryError as exc:
-        raise ProductionError("busy", "Limite raggiunto. Riprova tra un minuto.") from exc
+    key = (session, str(getattr(access, "scope", "")), kind)
+    now = time.monotonic()
+    with _GUARD_LOCK:
+        queue = _GUARD.setdefault(key, deque())
+        while queue and queue[0] <= now - 60:
+            queue.popleft()
+        if len(queue) >= GUARD_PER_MINUTE[kind]:
+            raise ProductionError("rate_limited", "Limite di richieste dell'AI Director raggiunto: riprova tra un minuto.")
+        queue.append(now)
+        if len(_GUARD) > 1024:
+            for stale in [k for k, q in _GUARD.items() if not q or q[-1] <= now - 60]:
+                del _GUARD[stale]
 
 
 def _ensure(lib: Any) -> None:
@@ -254,11 +272,18 @@ def _queue(studio: Any, session: str) -> dict:
 
 
 def _director(studio: Any, session: str, open_requests: int) -> dict:
+    """``TreeProjection.director``: the project grant's own status (track D),
+    with getattr fallbacks for an access object without ``director_status``."""
     access = getattr(studio, "access", None)
-    same = access is not None and getattr(access, "session", None) == session
-    active = bool(access is not None and getattr(access, "project", False) and same
-                  and access.summary().get("active"))
-    seen = getattr(access, "last_seen_at", None) if same else None
+    status = getattr(access, "director_status", None)
+    if callable(status):
+        info = status(session)
+        active, seen = bool(info.get("active")), info.get("last_seen_at")
+    else:
+        same = access is not None and getattr(access, "session", None) == session
+        active = bool(access is not None and getattr(access, "project", False) and same
+                      and access.summary().get("active"))
+        seen = getattr(access, "last_seen_at", None) if same else None
     if isinstance(seen, bool) or not isinstance(seen, (int, float)) or seen < 0:
         seen = None
     return {"active": active, "last_seen_at": int(seen) if seen is not None else None,
@@ -430,7 +455,7 @@ def get_node(studio: Any, args: dict, access: Any = None) -> dict:
     _args(args, {"session", "node_id"}, {"sections"})
     session = _session(args, access)
     node_id = args["node_id"]
-    if not isinstance(node_id, str) or not 0 < len(node_id) <= 64:
+    if not _is_id(node_id):
         raise ProductionError("invalid_argument", "node_id non valido.")
     sections = args.get("sections", list(DEFAULT_SECTIONS))
     if (not isinstance(sections, list) or len(sections) > len(NODE_SECTIONS)
@@ -534,7 +559,7 @@ def save_brief(studio: Any, args: dict, access: Any = None) -> dict:
         raise ProductionError("validation", str(exc), details=[pp.error(None, "brief", str(exc))]) from exc
     actor, _ = _actor(access)
     with _library(studio) as lib:
-        _rate(access, "write")
+        _rate(access, "write", session)
         _project_title(lib, session)
         with _transaction(lib):
             project = store.load_project(lib.db, session)
@@ -550,16 +575,25 @@ def save_brief(studio: Any, args: dict, access: Any = None) -> dict:
 
 # ===================================================================== propose
 
-def _compose_error(studio: Any, lib: Any, session: str, path: list[dict]) -> str | None:
-    """Validate by composing on the v11 reducer when track B provides ``compose_tape``."""
+def _compose_error(studio: Any, lib: Any, session: str, path: list[dict]) -> tuple[str, str] | None:
+    """Validate by composing the path on the v11 reducer (track B ``compose_tape``).
+
+    Returns ``(field, message)``; the field is relative to the candidate proposal
+    (``commands[2]``) or keeps the ancestor stage prefix (``story.clips``)."""
     from . import production_render
     from .project_commands import ProjectFormatError
+    stage = path[-1]["stage"]
     try:
         production_render.compose_tape(studio, lib, session, path)
     except ProductionError as exc:
-        return None if exc.code == "not_implemented" else exc.message[:300]
+        if exc.code == "not_implemented":
+            return None
+        field = str((exc.details[0] if exc.details else {}).get("field") or "")
+        if field.startswith(stage + "."):
+            field = field[len(stage) + 1:]
+        return (field or ("commands" if stage in ("look", "sound") else "clips"))[:120], exc.message[:300]
     except (LibraryError, ProjectFormatError) as exc:
-        return str(exc)[:300]
+        return ("commands" if stage in ("look", "sound") else "clips"), str(exc)[:300]
     return None
 
 
@@ -602,8 +636,9 @@ class _Builder:
         if missing:
             self._evidence.update(pm.load(self.lib, self.session, missing))
 
-    def build(self, raw: Any, index: int) -> tuple[dict | None, list[dict]]:
-        normalized, errors = pp.validate_proposal(self.stage, raw, self.ctx, index=index)
+    def build(self, raw: Any, index: int, *, server_fields: bool = False) -> tuple[dict | None, list[dict]]:
+        normalized, errors = pp.validate_proposal(self.stage, raw, self.ctx, index=index,
+                                                  server_fields=server_fields)
         if errors:
             return None, errors
         payload = normalized["payload"]
@@ -629,7 +664,7 @@ class _Builder:
                                  self.path + [_candidate(self.stage, self.parent["node_id"] if self.parent else None,
                                                          payload, metrics)])
         if problem:
-            return None, [pp.error(index, "commands" if self.stage in ("look", "sound") else "clips", problem)]
+            return None, [pp.error(index, problem[0], problem[1])]
         return {"common": normalized["common"], "payload": payload, "metrics": metrics,
                 "warnings": warnings[:8], "assets": sorted(assets),
                 "takes_fp": self.takes.fingerprint(assets)}, []
@@ -660,18 +695,18 @@ def propose(studio: Any, args: dict, access: Any = None) -> dict:
     if stage not in STAGES:
         raise ProductionError("invalid_argument", "stage deve essere story, cut, look o sound.")
     parent_id = args.get("parent_id")
-    if parent_id is not None and (not isinstance(parent_id, str) or not 0 < len(parent_id) <= 64):
+    if parent_id is not None and not _is_id(parent_id):
         raise ProductionError("invalid_argument", "parent_id non valido.")
     proposals = args["proposals"]
     if not isinstance(proposals, list) or not 1 <= len(proposals) <= LIMITS["proposals_per_call"]:
         raise ProductionError("invalid_argument", f"proposals: da 1 a {LIMITS['proposals_per_call']} proposte per chiamata.")
     dry_run = _bool(args.get("dry_run", False), "dry_run")
     request_id = args.get("answers_request_id")
-    if request_id is not None and (not isinstance(request_id, str) or not 0 < len(request_id) <= 64):
+    if request_id is not None and not _is_id(request_id):
         raise ProductionError("invalid_argument", "answers_request_id non valido.")
     actor, origin = _actor(access)
     with _library(studio) as lib:
-        _rate(access, "validate" if dry_run else "write")
+        _rate(access, "validate" if dry_run else "write", session)
         _project_title(lib, session)
         with (_transaction(lib) if not dry_run else _nothing()):
             version = store.load_project(lib.db, session)["tree_version"]
@@ -780,7 +815,7 @@ def derive(studio: Any, args: dict, access: Any = None) -> dict:
     session = _session(args, access)
     node_ids = args["node_ids"]
     if (not isinstance(node_ids, list) or not 1 <= len(node_ids) <= LIMITS["derive_nodes_per_call"]
-            or any(not isinstance(n, str) or not 0 < len(n) <= 64 for n in node_ids)
+            or any(not _is_id(n) for n in node_ids)
             or len(set(node_ids)) != len(node_ids)):
         raise ProductionError("invalid_argument",
                               f"node_ids: da 1 a {LIMITS['derive_nodes_per_call']} proposte distinte.")
@@ -790,7 +825,7 @@ def derive(studio: Any, args: dict, access: Any = None) -> dict:
     actor, origin = _actor(access)
     author = "del Director" if access is not None else "dell'autore"
     with _library(studio) as lib:
-        _rate(access, "validate" if dry_run else "write")
+        _rate(access, "validate" if dry_run else "write", session)
         _project_title(lib, session)
         with (_transaction(lib) if not dry_run else _nothing()):
             version = store.load_project(lib.db, session)["tree_version"]
@@ -824,7 +859,7 @@ def derive(studio: Any, args: dict, access: Any = None) -> dict:
                 if title is not None:
                     raw["title"] = title
                 builder.evidence_for([raw])
-                item, item_errors = builder.build(raw, index)
+                item, item_errors = builder.build(raw, index, server_fields=True)
                 if item_errors:
                     errors += item_errors
                     continue
@@ -865,15 +900,11 @@ def derive(studio: Any, args: dict, access: Any = None) -> dict:
 
 # ====================================================================== status
 
-def _verdict(value: Any) -> Any:
-    if isinstance(value, str):
-        return _prose(value, 1000, "verdict")
-    if isinstance(value, dict):
-        try:
-            return wf._bounded_dict(value, max_keys=16, max_bytes=4096, field="verdict")
-        except wf.WorkflowValidationError as exc:
-            raise ProductionError("invalid_argument", str(exc)) from exc
-    raise ProductionError("invalid_argument", "verdict deve essere un testo o un oggetto JSON.")
+def _verdict(value: Any) -> str:
+    """Short verdict text (same 240-char bound as the MCP tool)."""
+    if not isinstance(value, str):
+        raise ProductionError("invalid_argument", "verdict deve essere un testo (massimo 240 caratteri).")
+    return _prose(value, 240, "verdict")
 
 
 def _prose(value: Any, limit: int, name: str) -> str:
@@ -903,7 +934,7 @@ def set_status(studio: Any, args: dict, access: Any = None) -> dict:
     seen: set[str] = set()
     for change in changes:
         _args(change, {"node_id", "status", "expected_status_version"})
-        if not isinstance(change["node_id"], str) or not 0 < len(change["node_id"]) <= 64 or change["node_id"] in seen:
+        if not _is_id(change["node_id"]) or change["node_id"] in seen:
             raise ProductionError("invalid_argument", "changes: node_id non valido o ripetuto.")
         if change["status"] not in NODE_STATUSES:
             raise ProductionError("invalid_argument", "changes: stato non valido.")
@@ -911,12 +942,12 @@ def set_status(studio: Any, args: dict, access: Any = None) -> dict:
         seen.add(change["node_id"])
     extra: dict[str, Any] = {}
     if "reason" in args:
-        extra["reason"] = _prose(args["reason"], 500, "reason")
+        extra["reason"] = _prose(args["reason"], LIMITS["note_chars"], "reason")
     if "verdict" in args:
         extra["verdict"] = _verdict(args["verdict"])
     actor, _ = _actor(access)
     with _library(studio) as lib:
-        _rate(access, "write")
+        _rate(access, "write", session)
         _project_title(lib, session)
         with _transaction(lib):
             current = {}
@@ -1065,7 +1096,7 @@ def create_request(studio: Any, args: dict, access: Any = None) -> dict:
         raise ProductionError("invalid_argument", "stage deve essere story, cut, look o sound.")
     if kind not in REQUEST_KINDS:
         raise ProductionError("invalid_argument", "kind deve essere proposals o variant.")
-    if target_id is not None and (not isinstance(target_id, str) or not 0 < len(target_id) <= 64):
+    if target_id is not None and not _is_id(target_id):
         raise ProductionError("invalid_argument", "target_node_id non valido.")
     try:
         note = wf._prose(args["note"], LIMITS["note_chars"], allow_empty=True, field="note")
@@ -1097,7 +1128,7 @@ def cancel_request(studio: Any, args: dict, access: Any = None) -> dict:
     _args(args, {"session", "request_id"})
     session = _session(args, access)
     request_id = args["request_id"]
-    if not isinstance(request_id, str) or not 0 < len(request_id) <= 64:
+    if not _is_id(request_id):
         raise ProductionError("invalid_argument", "request_id non valido.")
     with _library(studio) as lib:
         _project_title(lib, session)

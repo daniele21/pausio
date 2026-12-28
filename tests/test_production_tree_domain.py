@@ -291,7 +291,7 @@ class Payloads(unittest.TestCase):
             "summary": ["", "x" * (LIMITS["summary_chars"] + 1), "a\nb"],
             "rationale": ["", "x" * (LIMITS["rationale_chars"] + 1), "nul\x00"],
             "tradeoffs": ["x" * 601],
-            "rank": [0, True, "1"],
+            "rank": [0, True, "1", LIMITS["nodes_per_project"] + 1],
             "recommended": ["yes", 1],
             "evidence_refs": [["x"] * 25, ["x" * 161], "x"],
         }
@@ -312,6 +312,7 @@ class Payloads(unittest.TestCase):
             "short": [{"asset_id": A, "start_ms": 0, "end_ms": 99, "reason": "r"}],
             "beyond": [{"asset_id": A, "start_ms": 0, "end_ms": 4001, "reason": "r"}],
             "float": [{"asset_id": A, "start_ms": 0.0, "end_ms": 500, "reason": "r"}],
+            "hour": [{"asset_id": A, "start_ms": 3_600_001, "end_ms": 3_600_500, "reason": "r"}],
             "speed": [{"asset_id": A, "start_ms": 0, "end_ms": 500, "reason": "r", "speed_pct": 401}],
             "extra": [{"asset_id": A, "start_ms": 0, "end_ms": 500, "reason": "r", "x": 1}],
         }
@@ -327,9 +328,12 @@ class Payloads(unittest.TestCase):
                                {"asset_id": A, "start_ms": 1500, "end_ms": 2500, "reason": "r"}],
                         cut_items=[{"cut_id": "c1", "kind": "acoustic", "asset_id": A, "start_ms": 1000,
                                     "end_ms": 1500, "reason": "pausa"}])
-        self.assertEqual(pp.validate_proposal("story", raw, ctx(), index=0)[1], [])
+        # Clients cannot send cut_items: only derive writes them.
+        self.assertIn("cut_items", pp.validate_proposal("story", raw, ctx(), index=0)[1][0]["message"])
+        self.assertEqual(pp.validate_proposal("story", raw, ctx(), index=0, server_fields=True)[1], [])
         raw["cut_items"][0]["end_ms"] = 1800   # overlaps a kept clip
-        self.assertIn("cut_items", self.fields(pp.validate_proposal("story", raw, ctx(), index=0)[1]))
+        errors = pp.validate_proposal("story", raw, ctx(), index=0, server_fields=True)[1]
+        self.assertIn("cut_items", self.fields(errors))
 
     def test_cut_clips_are_an_ordered_subset_of_the_parent_story(self):
         story = node("s", "story", status="kept", payload={"clips": [
@@ -346,11 +350,13 @@ class Payloads(unittest.TestCase):
             _, errors = pp.validate_proposal("cut", dict(cut, clips=clips), ctx("cut", story), index=1)
             self.assertTrue(errors and errors[0]["field"].startswith("clips"), errors)
             self.assertNotIn("bloccat", errors[0]["message"])
-        engine = dict(cut, engine={"vad": "silero", "threshold": 50, "padding_ms": 240})
-        self.assertEqual(pp.validate_proposal("cut", engine, ctx("cut", story), index=0)[1], [])
-        for bad in ({"vad": "x", "threshold": 50, "padding_ms": 1}, {"vad": "silero", "threshold": 101, "padding_ms": 1},
-                    {"vad": "silero"}):
-            self.assertTrue(pp.validate_proposal("cut", dict(cut, engine=bad), ctx("cut", story), index=0)[1])
+        for good in ({"vad": "silero", "threshold": 50, "padding_ms": 240}, {"vad": "webrtc"},
+                     {"threshold": 0.5}, {}):
+            self.assertEqual(pp.validate_proposal("cut", dict(cut, engine=good), ctx("cut", story), index=0)[1], [])
+        for bad in ({"vad": "x" * 25}, {"threshold": 101}, {"threshold": True}, {"threshold": float("nan")},
+                    {"padding_ms": 5001}, {"padding_ms": 1.5}, {"other": 1}, "silero"):
+            with self.subTest(engine=bad):
+                self.assertTrue(pp.validate_proposal("cut", dict(cut, engine=bad), ctx("cut", story), index=0)[1])
 
     def test_command_rules_per_stage(self):
         audio = {"type": "audio.mixer.configure", "payload": {}}
@@ -453,7 +459,10 @@ class DeriveEdits(unittest.TestCase):
                {"kind": "caption_text", "cue_index": 0, "text": "{x}"},
                {"kind": "commands", "mode": "merge", "commands": []},
                {"kind": "commands", "mode": "append", "commands": [{}] * (LIMITS["commands_per_node"] + 1)},
-               {"kind": "brand", "style_profile": ""}]
+               {"kind": "brand", "style_profile": ""},
+               {"kind": "brand", "style_profile": "x" * 61},
+               {"kind": "restore_cut", "cut_id": "a b"},
+               {"kind": "cut_range", "asset_id": A, "start_ms": 0, "end_ms": 3_600_001, "cut_kind": "editorial"}]
         for edit in bad:
             with self.subTest(edit=str(edit)[:60]), self.assertRaises(ProductionError) as ctx_:
                 pp.validate_edit(edit)
@@ -470,7 +479,7 @@ class DeriveEdits(unittest.TestCase):
         self.assertEqual([(c["start_ms"], c["end_ms"], c["restorable"]) for c in raw["cut_items"]], [(1000, 1500, True)])
         self.assertEqual((raw["evidence_refs"], raw["limitations"]), (["t1"], "Limite."))
         self.assertTrue(raw["title"].endswith(" · taglio"))
-        result, errors = pp.validate_proposal("story", raw, ctx(), index=0)
+        result, errors = pp.validate_proposal("story", raw, ctx(), index=0, server_fields=True)
         self.assertEqual(errors, [])
         restored = self.apply(dict(story, payload=result["payload"]),
                               {"kind": "restore_cut", "cut_id": raw["cut_items"][0]["cut_id"]})

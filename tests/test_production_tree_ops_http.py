@@ -17,9 +17,8 @@ import subprocess
 import tempfile
 import threading
 import unittest
-from collections import deque
+import uuid
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import quote
 
@@ -28,7 +27,6 @@ from pausio import production_tree_service as service
 from pausio import production_tree_store as store
 from pausio.media_library import MediaLibrary
 from pausio.production_contract import LIMITS, ProductionError
-from pausio.session_access import SessionAccess
 from pausio.studio import StudioWorkspace, create_server
 
 
@@ -42,6 +40,8 @@ def _contract_checker():
 
 CONTRACT = _contract_checker()
 WORDS = [(100, 600, "Ciao"), (700, 1400, "mondo"), (2000, 2600, "oggi"), (3000, 3500, "basta.")]
+MIXER = {"type": "audio.mixer.configure",
+         "payload": {"voice_gain_db": 0, "voice_muted": False, "fx_gain_db": -3, "fx_muted": False}}
 
 
 def _make_video(path: Path, seconds: int) -> None:
@@ -52,16 +52,15 @@ def _make_video(path: Path, seconds: int) -> None:
 
 
 class FakeDirector:
-    """Minimal project-scoped grant double (the real one is track D's)."""
-
-    limit = staticmethod(SessionAccess.limit)
+    """What the service needs from the project grant when called directly
+    (track D's ``production_access`` builds the real one and applies its own
+    per-grant budgets before the service)."""
 
     def __init__(self, session: str, *, text: bool = True) -> None:
         self.session = session
-        self.scope = "f" * 32
+        self.scope = uuid.uuid4().hex
         self.text = text
         self.project = True
-        self.montage = SimpleNamespace(experiment_writes=deque(), validations=deque())
 
 
 class V3TreeHttp(unittest.TestCase):
@@ -437,8 +436,11 @@ class V3TreeHttp(unittest.TestCase):
             status, body = self.post("/api/v3/derive", {"session": self.session, "node_ids": [node_id], "edit": edit})
             self.assertEqual((status, body["code"]), (400, "validation"), edit)
         status, body = self.post("/api/v3/derive", {"session": self.session, "node_ids": [ids["sound"]], "edit": {
-            "kind": "commands", "mode": "replace", "commands": [{"type": "audio.mixer.configure", "payload": {}}]}})
+            "kind": "commands", "mode": "replace", "commands": [MIXER]}})
         self.assertEqual(status, 200, body)
+        status, body = self.post("/api/v3/derive", {"session": self.session, "node_ids": [ids["sound"]], "edit": {
+            "kind": "commands", "mode": "append", "commands": [{"type": "audio.mixer.configure", "payload": {}}]}})
+        self.assertEqual((status, body["details"][0]["field"]), (400, "commands[0]"))   # rejected by composition
 
     def test_status_changes_never_touch_other_nodes(self):
         first, second = self.created("story", None, [self.story(), self.story(title="Seconda")])
@@ -516,6 +518,81 @@ class V3TreeHttp(unittest.TestCase):
         status, body = self.post("/api/v3/status", {"session": self.session, "changes": [
             {"node_id": c1, "status": "proposed", "expected_status_version": 0}]})
         self.assertEqual((status, body["tree_version"]), (200, version))
+
+    def test_status_reason_verdict_and_identifier_bounds(self):
+        story = self.created("story", None, [self.story()])[0]
+        status, body = self.post("/api/v3/status", {"session": self.session, "reason": "Apertura più forte",
+                                                    "verdict": "kept: hook migliore",
+                                                    "changes": [{"node_id": story, "status": "kept",
+                                                                 "expected_status_version": 0}]})
+        self.assertEqual(status, 200, body)
+        event = next(e for e in self.events() if e["kind"] == "status")
+        self.assertEqual((event["data"]["reason"], event["data"]["verdict"]), ("Apertura più forte", "kept: hook migliore"))
+        change = [{"node_id": story, "status": "discarded", "expected_status_version": 1}]
+        for extra in ({"verdict": {"x": 1}}, {"verdict": "x" * 241}, {"reason": "x" * (LIMITS["note_chars"] + 1)}):
+            status, body = self.post("/api/v3/status", {"session": self.session, "changes": change, **extra})
+            self.assertEqual((status, body["code"]), (400, "invalid_argument"), extra)
+        for node_id in ("a.b", "-x", "x" * 81):
+            status, body = self.post("/api/v3/status", {"session": self.session, "changes": [
+                {"node_id": node_id, "status": "kept", "expected_status_version": 0}]})
+            self.assertEqual(body["code"], "invalid_argument", node_id)
+        self.assertEqual(self.get(f"/api/v3/node?session={self.session}&node_id=a.b")[1]["code"], "invalid_argument")
+        cut_items = [{"cut_id": "c1", "kind": "acoustic", "asset_id": self.a, "start_ms": 2700, "end_ms": 2900,
+                      "reason": "pausa"}]
+        status, body = self.propose("story", None, [self.story(cut_items=cut_items)])
+        self.assertEqual((status, body["code"]), (400, "validation"))
+        self.assertIn("cut_items", body["error"])
+
+    def test_director_status_comes_from_the_project_grant(self):
+        grant = {"session": self.session, "assets": [self.a, self.b], "text": True, "prepare": True,
+                 "director": "full", "project": True}
+        status, body = self.post("/api/library/grant-session", grant)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.tree()["director"], {"active": True, "last_seen_at": None, "open_requests": 0})
+        with self.studio.lock:
+            self.studio.access.touch()
+        self.assertIsInstance(self.tree()["director"]["last_seen_at"], int)
+        self.post("/api/library/revoke-session", {})
+        self.assertEqual(self.tree()["director"]["active"], False)
+
+    def test_director_over_mcp_and_author_in_studio_share_one_tree(self):
+        from pausio.local_mcp import ProductionToolError, StudioClient, call_tool
+        grant = {"session": self.session, "assets": [self.a, self.b], "text": True, "prepare": True,
+                 "director": "full", "project": True}
+        self.assertEqual(self.post("/api/library/grant-session", grant)[0], 200)
+        client = StudioClient(self.port)
+        scope = next(s["scope"] for s in call_tool("pausio_list_sessions", {}, client)["sessions"])
+
+        def tool(name, **args):
+            return call_tool(name, {"scope": scope, **args}, client)
+        overview = tool("pausio_get_overview")
+        self.assertEqual(overview["next_actions"][-1]["actor"], "director")
+        self.assertEqual([t["label"] for t in overview["takes"]], ["Take 1", "Take 2"])
+        dry = tool("pausio_propose", stage="story", parent_id=None, proposals=[self.story()], dry_run=True)
+        self.assertEqual((dry["dry_run"], dry["created"]), (True, []))
+        story = tool("pausio_propose", stage="story", parent_id=None, proposals=[self.story(recommended=True)])["created"][0]
+        with self.assertRaises(ProductionToolError) as ctx:
+            tool("pausio_propose", stage="cut", parent_id=story, proposals=[self.cut()])
+        self.assertEqual(ctx.exception.payload["code"], "stage_order")
+        request = next(r for r in self.keep(story)["requests"] if r["status"] == "open")
+        overview = tool("pausio_get_overview")
+        self.assertEqual([r["request_id"] for r in overview["requests"] if r["status"] == "open"], [request["request_id"]])
+        self.assertEqual(overview["director"]["active"], True)
+        self.assertIsInstance(overview["director"]["last_seen_at"], int)
+        cut = tool("pausio_propose", stage="cut", parent_id=story, answers_request_id=request["request_id"],
+                   proposals=[self.cut()])["created"][0]
+        derived = tool("pausio_derive_proposal", node_ids=[cut], edit={
+            "kind": "speed", "asset_id": self.a, "start_ms": 1900, "end_ms": 2700, "speed_pct": 150})["created"][0]
+        tool("pausio_set_proposal_status", changes=[{"node_id": derived, "status": "discarded",
+                                                     "expected_status_version": 0}], verdict="superata")
+        detail = tool("pausio_get_proposal", node_id=cut, sections=["text", "joins", "metrics"])
+        self.assertEqual(detail["sections"]["text"], "Ciao mondo oggi")
+        nodes = self.nodes()
+        self.assertEqual({(nodes[n]["origin"], nodes[n]["actor"]) for n in (story, cut, derived)}, {("director", "mcp")})
+        self.assertEqual((nodes[cut]["answers_request_id"], nodes[derived]["derived_from"], nodes[derived]["status"]),
+                         (request["request_id"], cut, "discarded"))
+        answered = next(r for r in self.tree()["requests"] if r["request_id"] == request["request_id"])
+        self.assertEqual((answered["status"], answered["answered_by"]), ("answered", [cut]))
 
     def test_requests_lifecycle_auto_request_and_answers(self):
         story = self.created("story", None, [self.story()])[0]
@@ -615,11 +692,12 @@ class V3TreeHttp(unittest.TestCase):
         args = {"session": self.session, "changes": [{"node_id": story, "status": "proposed",
                                                       "expected_status_version": 0}]}
         limited = FakeDirector(self.session)
-        for _ in range(ops.WRITE_PER_MINUTE):
+        for _ in range(ops.GUARD_PER_MINUTE["write"]):
             service.set_status(self.studio, args, limited)
         with self.assertRaises(ProductionError) as ctx:
             service.set_status(self.studio, args, limited)
-        self.assertEqual(ctx.exception.code, "busy")
+        self.assertEqual((ctx.exception.code, ctx.exception.http_status), ("rate_limited", 429))
+        service.set_status(self.studio, args, FakeDirector(self.session))   # budgets are per grant
 
     def test_technical_limits_are_enforced(self):
         def code(path, body):
@@ -628,9 +706,10 @@ class V3TreeHttp(unittest.TestCase):
         self.assertEqual(code("/api/v3/propose", {"stage": "story", "proposals": many}), "invalid_argument")
         clips = [{"asset_id": self.a, "start_ms": 0, "end_ms": 100, "reason": "r"}] * (LIMITS["clips_per_node"] + 1)
         self.assertEqual(code("/api/v3/propose", {"stage": "story", "proposals": [self.story(clips=clips)]}), "validation")
-        heavy = self.story(clips=[{"asset_id": self.a, "start_ms": 0, "end_ms": 100, "reason": "r" * 240}] * 96,
-                           exclusions=[{"asset_id": self.b, "start_ms": 0, "end_ms": 100, "reason": "è" * 240}] * 96,
-                           assembled_text="è" * 8000)
+        top = LIMITS["clips_per_node"]
+        heavy = self.story(clips=[{"asset_id": self.a, "start_ms": 0, "end_ms": 100, "reason": "😀" * 240}] * top,
+                           exclusions=[{"asset_id": self.b, "start_ms": 0, "end_ms": 100, "reason": "😀" * 240}] * top,
+                           assembled_text="😀" * 8000)
         status, body = self.propose("story", None, [heavy])
         self.assertEqual((status, body["details"][0]["field"]), (400, "proposal"))
         ids = self.chain()
@@ -688,7 +767,9 @@ class V3TreeHttp(unittest.TestCase):
         status, detail = self.get(f"/api/v3/node?session={self.session}&node_id={ids['cut']}&sections={everything}")
         self.assertEqual(status, 200, detail)
         sections = detail["sections"]
-        self.assertNotIn("timeline", sections)   # composition is track B's; omitted while not implemented
+        timeline = sections["timeline"]   # composed by track B on the v11 reducer
+        self.assertEqual((timeline["duration_ms"], len(timeline["clips"])), (4300, 3))
+        self.assertRegex(timeline["composed_digest"], "^[0-9a-f]{64}$")
         self.assertEqual(sections["text"], "Ciao mondo oggi")
         self.assertEqual([j["status"] for j in sections["joins"]], ["ok", "ok"])
         self.assertEqual([(c["start_ms"], c["end_ms"], c["kind"]) for c in sections["cuts"]], [(1500, 1900, "acoustic")])
@@ -718,7 +799,9 @@ class V3TreeHttp(unittest.TestCase):
         self.assertEqual((node["metrics"]["risky_joins"], node["warnings"][0]["code"]), (1, "risky_joins"))
         bad = {"audio_commands": [{"type": "caption.clear", "payload": {}}]}
         self.assertEqual(self.propose("cut", story, [self.cut(**bad)])[1]["code"], "validation")
-        cut = self.created("cut", story, [self.cut(audio_commands=[{"type": "audio.mixer.configure", "payload": {}}])])[0]
+        status, body = self.propose("cut", story, [self.cut(audio_commands=[dict(MIXER, payload={})])])
+        self.assertEqual((status, body["details"][0]["field"]), (400, "audio_commands[0]"))
+        cut = self.created("cut", story, [self.cut(audio_commands=[MIXER])])[0]
         self.keep(cut)
         for command, fragment in (({"type": "clip.replace", "payload": {}}, "taglio"),
                                   ({"type": "audio.add", "payload": {}}, "Suono")):
@@ -781,13 +864,14 @@ class V3TreeHttp(unittest.TestCase):
     def test_director_dry_runs_have_their_own_budget(self):
         limited = FakeDirector(self.session)
         args = {"session": self.session, "stage": "story", "proposals": [self.story()], "dry_run": True}
-        for _ in range(ops.DRY_RUN_PER_MINUTE):
+        for _ in range(ops.GUARD_PER_MINUTE["validate"]):
             self.assertEqual(service.propose(self.studio, args, limited)["errors"], [])
         with self.assertRaises(ProductionError) as ctx:
             service.propose(self.studio, args, limited)
-        self.assertEqual(ctx.exception.code, "busy")
-        self.assertEqual(len(limited.montage.experiment_writes), 0)
+        self.assertEqual(ctx.exception.code, "rate_limited")
         self.assertEqual(self.node_count(), 0)
+        written = service.propose(self.studio, dict(args, dry_run=False), limited)   # writes have their own budget
+        self.assertEqual(len(written["created"]), 1)
 
     def test_only_propose_and_derive_create_nodes(self):
         writers = {name for name, fn in inspect.getmembers(ops, inspect.isfunction)
