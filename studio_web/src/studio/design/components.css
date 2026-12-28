@@ -879,11 +879,18 @@
   width: min(520px, calc(100vw - 24px));
   pointer-events: none;
 }
-/* While a dialog/sheet is open the toasts would cover its controls (e.g. the
-   exact list in the export confirmation): hide them; «Annulla l'ultima
-   azione» stays available in the project menu. */
-body.ps-scroll-locked .ps-toasts {
+/* While a centred dialog is open the toasts would cover its controls (e.g.
+   the exact list in the export confirmation): hide them until it closes;
+   «Annulla l'ultima azione» stays in the project menu. Side sheets keep
+   toasts visible (actions taken there need their feedback). */
+body:has(.ps-dialog) .ps-toasts {
   display: none;
+}
+@media (max-width: 1023px) {
+  /* On mobile the sheet fills the screen: lift toasts above its footer. */
+  body:has(.ps-sheet) .ps-toasts {
+    bottom: calc(var(--bar-h) + 24px + env(safe-area-inset-bottom));
+  }
 }
 @media (min-width: 1024px) {
   .ps-toasts {
