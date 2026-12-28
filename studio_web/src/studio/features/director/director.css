@@ -1,0 +1,125 @@
+/* Form fields shared by dialogs and the brief card. */
+.ps-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.ps-field__label {
+  font-weight: 620;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.ps-field__hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.ps-field__input {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--canvas);
+  color: var(--ink);
+  line-height: 1.4;
+  resize: vertical;
+}
+select.ps-field__input {
+  appearance: auto;
+}
+.ps-field__input::placeholder {
+  color: var(--faint);
+}
+.ps-field__input:hover {
+  border-color: #4b5a6c;
+}
+.ps-field__input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.ps-field__input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.ps-field__error {
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.ps-ask__for {
+  overflow-wrap: anywhere;
+}
+.ps-ask__kinds {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 8px;
+}
+.ps-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+.ps-radio:has(input:checked) {
+  border-color: rgba(244, 173, 123, 0.6);
+  background: var(--accent-tint);
+}
+.ps-radio > input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  flex: none;
+}
+.ps-radio > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.ps-radio__hint {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 450;
+}
+.ps-ask__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 13px;
+}
+.ps-quick {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+.ps-quick:hover {
+  color: var(--ink);
+  background: var(--surface-soft);
+}
+.ps-quick.is-on {
+  border-color: var(--accent);
+  color: var(--accent-bright);
+  background: var(--accent-tint);
+}
+@media (pointer: coarse), (max-width: 720px) {
+  .ps-quick {
+    min-height: var(--touch);
+  }
+}
+.ps-ask__manual {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}

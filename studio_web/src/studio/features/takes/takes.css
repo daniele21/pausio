@@ -1,0 +1,212 @@
+.ps-takes__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: var(--ink-secondary);
+  font-weight: 600;
+  margin-top: 4px;
+}
+.ps-takes__meter {
+  display: inline-flex;
+  gap: 4px;
+}
+.ps-takes__meter > span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+}
+.ps-takes__meter > span.is-on {
+  background: var(--keep);
+  border-color: var(--keep);
+}
+.ps-takes__meter > span.is-error {
+  border-color: var(--danger);
+}
+.ps-takes__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ps-takes__upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.ps-takes__upload > .ps-progress {
+  grid-column: 1 / -1;
+}
+
+.ps-takes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.ps-take {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+.ps-take.has-error {
+  border-color: rgba(255, 171, 168, 0.45);
+}
+.ps-take__head {
+  display: flex;
+  gap: 12px;
+  min-width: 0;
+}
+.ps-take__thumb {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 64px;
+  flex: none;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #1d2836, #0e141d);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+}
+.ps-take__title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ps-take__title > strong {
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.ps-take__prep {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.ps-take__prep > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ps-take__prep > li.is-done {
+  color: var(--keep);
+}
+.ps-take__progress {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+.ps-take > .ps-btn {
+  justify-self: start;
+}
+.ps-take__coverage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.ps-take__reason {
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.ps-take .ps-banner {
+  padding: 10px 12px;
+}
+
+/* Brief card. */
+.ps-brief {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(244, 173, 123, 0.05), transparent 40%), var(--surface);
+}
+.ps-brief__header {
+  display: grid;
+  gap: 2px;
+}
+.ps-brief__title {
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 22px;
+}
+.ps-brief__hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ps-brief__form {
+  display: grid;
+  gap: 12px;
+}
+.ps-brief__l1 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 170px);
+  align-items: start;
+  gap: 12px;
+}
+.ps-brief__l2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ps-field--wide {
+  grid-column: 1 / -1;
+}
+.ps-brief__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.ps-brief__state {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ps-brief .ps-disclosure__body {
+  padding-left: 4px;
+}
+@media (max-width: 900px) {
+  .ps-brief__l1 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ps-brief__l1 > .ps-field:nth-child(2) {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+}
+@media (max-width: 560px) {
+  .ps-brief {
+    padding: 14px;
+  }
+  .ps-brief__l1,
+  .ps-brief__l2 {
+    grid-template-columns: 1fr;
+  }
+  .ps-brief__l1 > .ps-field:nth-child(2) {
+    order: 0;
+  }
+  .ps-brief__actions > .ps-btn {
+    width: 100%;
+  }
+}
