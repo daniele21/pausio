@@ -7,7 +7,7 @@
     "proposals_per_call": 16,
     "nodes_per_project": 2000,
     "node_payload_bytes": 65536,
-    "clips_per_node": 96,
+    "clips_per_node": 24,
     "commands_per_node": 48,
     "title_chars": 120,
     "summary_chars": 240,
@@ -351,6 +351,7 @@
         "stale_version",
         "conflict",
         "busy",
+        "rate_limited",
         "not_implemented",
         "internal"
       ]
@@ -897,7 +898,7 @@
           "maxLength": 64
         },
         "kind": {
-          "$ref": "#/$defs/RenderKind"
+          "$ref": "#/$defs/QueueKind"
         },
         "status": {
           "$ref": "#/$defs/JobStatus"
@@ -1035,6 +1036,14 @@
           "type": "object"
         }
       }
+    },
+    "QueueKind": {
+      "type": "string",
+      "enum": [
+        "excerpt",
+        "preview",
+        "export"
+      ]
     }
   }
 }

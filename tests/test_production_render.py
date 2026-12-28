@@ -615,7 +615,7 @@ class CompareReadinessTests(V3Fixture):
             pr.get_readiness(self.studio, {"session": SESSION, "node_id": "cu-nat"}, access)
         with self.assertRaises(ProductionError) as ctx:
             pr.get_readiness(self.studio, {"session": SESSION, "node_id": "cu-nat"}, access)
-        self.assertEqual(ctx.exception.code, "busy")
+        self.assertEqual(ctx.exception.code, "rate_limited")
         # The local author is never throttled by the Director budget.
         pr.get_readiness(self.studio, {"session": SESSION, "node_id": "cu-nat"})
         with self.assertRaises(ProductionError) as ctx:

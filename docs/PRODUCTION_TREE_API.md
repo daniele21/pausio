@@ -84,7 +84,7 @@ same Origin). GET args are query strings (≤ 400 chars). Errors use
 | POST | `/api/v3/requests/cancel` | `cancel_request` |
 | POST | `/api/v3/finals/approve` | `approve_finals` (Origin header **required** and exact) |
 | POST | `/api/v3/finals/export` | `export_finals` |
-| GET | `/api/v3/media` | rendered node/final media (`node_id` or `leaf_node_id`, `kind`), same-origin GET rules as `/api/library/media` |
+| GET | `/api/v3/media` | rendered media: `session` + (`node_id` with `kind` ∈ excerpt\|preview, optional `item_id` for a specific excerpt) or (`leaf_node_id` with `kind=export`); same-origin GET rules as `/api/library/media`; HEAD supported |
 | GET | `/studio`, `/studio/` | v3 single-page app (`studio_static/workflow/studio.html`) |
 
 Project-scoped Director grant (track D): `POST /api/library/grant-session`
@@ -93,6 +93,8 @@ with `{session, assets: <all takes>, text: true, prepare: true, director: "full"
 `SessionAccess` exposes `project` (bool), `session`, `scope` and
 `last_seen_at` (unix seconds of the last authorized MCP call, or `None`);
 `get_tree` reports it as `director`.
+
+Rate limits answer `rate_limited` (HTTP 429); a full queue or an exclusive job answers `busy` (409).
 
 Until a track implements a function it raises `not_implemented` (HTTP 501). Unexpected failures return `internal` (HTTP 500) without paths or stack traces.
 
@@ -201,7 +203,7 @@ interface Comparison {
   matched_instants: { a_output_ms: number; b_output_ms: number; asset_id: string; source_ms: number }[];
 }
 
-interface RenderItem { item_id: string; node_id: string; kind: 'excerpt' | 'preview'; status: JobStatus; position: number; digest: string }
+interface RenderItem { item_id: string; node_id: string; kind: 'excerpt' | 'preview' | 'export'; status: JobStatus; position: number; digest: string }
 interface Queue { active: RenderItem | null; queued: RenderItem[]; recent: RenderItem[] }
 ```
 
@@ -214,8 +216,8 @@ one true per parent and stage in a call), `evidence_refs?` (≤24 × ≤160).
 
 | Stage | Specific fields | Server-side rules |
 |---|---|---|
-| story | `clips[] {asset_id,start_ms,end_ms,reason,speed_pct?}` (1–96), `assembled_text?`, `exclusions[]?` same clip shape; call-level `coverage[]` | takes exist, bounds within duration, clip ≥100 ms; text re-assembled from real words; coverage must list every take when sent |
-| cut | `clips[]` ordered subset of the parent story clips (1–96), `engine? {vad, threshold, padding_ms}`, `audio_commands[]?` (audio.* only) | ordered-subset check (v2 `_validate_ordered_subset`); no new cut inside a verified word; metrics recomputed |
+| story | `clips[] {asset_id,start_ms,end_ms,reason,speed_pct?}` (1–24), `assembled_text?`, `exclusions[]?` same clip shape; call-level `coverage[]` | takes exist, bounds within duration, clip ≥100 ms; text re-assembled from real words; coverage must list every take when sent |
+| cut | `clips[]` ordered subset of the parent story clips (1–24; the v11 renderer limit), `engine? {vad, threshold, padding_ms}`, `audio_commands[]?` (audio.* only) | ordered-subset check (v2 `_validate_ordered_subset`); no new cut inside a verified word; metrics recomputed |
 | look | `direction {id,label}`, `style_profile`, `caption_settings?`, `commands[]` (caption.\*, graphic.\*, scene.\*, video.\*, image.\*, style.\*; ≤48), `visual_beats[]?` | no clip.\*/audio.\*; commands validated by composing the path on the v11 reducer |
 | sound | `settings {music: string\|null, intensity, slots?, smart_mix?}`, `commands[]` (audio.\* only, output clock of the path) | composed on the path; QC music vs speech when rendered |
 

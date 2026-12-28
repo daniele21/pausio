@@ -15,12 +15,13 @@ export const COVERAGE_STATUSES = ['included', 'excluded', 'missing_transcript', 
 export const EDGE_STATUSES = ['ok', 'tight', 'clipped', 'unknown'] as const;
 export const WARNING_SEVERITIES = ['error', 'warning'] as const;
 export const RENDER_KINDS = ['excerpt', 'preview'] as const;
+export const QUEUE_KINDS = ['excerpt', 'preview', 'export'] as const;
 export const JOB_STATUSES = ['none', 'queued', 'running', 'ready', 'failed', 'cancelled'] as const;
 export const EXPORT_STARTERS = ['author', 'director'] as const;
 export const DERIVE_KINDS = ['cut_range', 'restore_cut', 'speed', 'caption_text', 'commands', 'brand'] as const;
 export const NODE_SECTIONS = ['text', 'words', 'clips', 'cuts', 'joins', 'beats', 'events', 'timeline', 'metrics', 'evidence', 'preview'] as const;
 export const EVIDENCE_KINDS = ['cut', 'look', 'sound'] as const;
-export const ERROR_CODES = ['invalid_argument', 'validation', 'stage_order', 'not_found', 'forbidden', 'stale_version', 'conflict', 'busy', 'not_implemented', 'internal'] as const;
+export const ERROR_CODES = ['invalid_argument', 'validation', 'stage_order', 'not_found', 'forbidden', 'stale_version', 'conflict', 'busy', 'rate_limited', 'not_implemented', 'internal'] as const;
 
 export const PARENT_STAGE: Record<Stage, Stage | null> = { story: null, cut: 'story', look: 'cut', sound: 'look' };
 export const CHILD_STAGE: Record<Stage, Stage | null> = { story: 'cut', cut: 'look', look: 'sound', sound: null };
@@ -36,6 +37,7 @@ export type CoverageStatus = (typeof COVERAGE_STATUSES)[number];
 export type EdgeStatus = (typeof EDGE_STATUSES)[number];
 export type Severity = (typeof WARNING_SEVERITIES)[number];
 export type RenderKind = (typeof RENDER_KINDS)[number];
+export type QueueKind = (typeof QUEUE_KINDS)[number];
 export type JobStatus = (typeof JOB_STATUSES)[number];
 export type ExportStarter = (typeof EXPORT_STARTERS)[number];
 export type DeriveKind = (typeof DERIVE_KINDS)[number];
@@ -141,7 +143,7 @@ export interface FinalVideo {
 export interface RenderItem {
   item_id: string;
   node_id: string;
-  kind: RenderKind;
+  kind: QueueKind;
   status: JobStatus;
   position: number;
   digest: string;

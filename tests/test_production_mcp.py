@@ -571,28 +571,28 @@ class DispatcherTests(unittest.TestCase):
                 self.assertNotIn("tool_error", self.tool("pausio_propose", stage="cut", parent_id="st-a",
                                                          proposals=[proposal]))
             self.assertToolError(self.tool("pausio_set_proposal_status", changes=[
-                {"node_id": "n1", "status": "kept", "expected_status_version": 1}]), "busy")
+                {"node_id": "n1", "status": "kept", "expected_status_version": 1}]), "rate_limited")
             # Dry runs have their own 20/min budget.
             for _ in range(20):
                 self.assertNotIn("tool_error", self.tool("pausio_propose", stage="cut", parent_id="st-a",
                                                          proposals=[proposal], dry_run=True))
             self.assertToolError(self.tool("pausio_derive_proposal", node_ids=["n1"], edit={"kind": "restore_cut",
                                                                                             "cut_id": "c1"},
-                                           dry_run=True), "busy")
+                                           dry_run=True), "rate_limited")
             for _ in range(4):
                 self.assertNotIn("tool_error", self.tool("pausio_render_proposals", node_ids=["n1"], kind="preview"))
-            self.assertToolError(self.tool("pausio_render_proposals", node_ids=["n1"], kind="preview"), "busy")
+            self.assertToolError(self.tool("pausio_render_proposals", node_ids=["n1"], kind="preview"), "rate_limited")
             for _ in range(4):
                 self.assertNotIn("tool_error", self.tool("pausio_export_final_videos", leaf_node_ids=["so-1"]))
-            self.assertToolError(self.tool("pausio_export_final_videos", leaf_node_ids=["so-1"]), "busy")
+            self.assertToolError(self.tool("pausio_export_final_videos", leaf_node_ids=["so-1"]), "rate_limited")
             for _ in range(12):
                 self.assertNotIn("tool_error", self.tool("pausio_get_readiness", node_id="n1"))
-            self.assertToolError(self.tool("pausio_compare_proposals", a="n1", b="n2"), "busy")
+            self.assertToolError(self.tool("pausio_compare_proposals", a="n1", b="n2"), "rate_limited")
             # Shared 60/min read limiter covers everything else.
             used = len(self.access.reads)
             for _ in range(60 - used):
                 self.assertNotIn("tool_error", self.tool("pausio_get_job"))
-            self.assertToolError(self.tool("pausio_get_job"), "busy")
+            self.assertToolError(self.tool("pausio_get_job"), "rate_limited")
         # A new grant starts with fresh budgets.
         self.access.grant(self.studio, project_body())
         self.scope = self.access.scope
@@ -731,18 +731,18 @@ class ObservationTests(unittest.TestCase):
             for _ in range(3):
                 self.tool("pausio_get_proposal_audio", node_id="so-1", start_ms=0, duration_ms=500)
             self.assertToolError(self.tool("pausio_get_proposal_audio", node_id="so-1", start_ms=0,
-                                           duration_ms=500), "busy")
+                                           duration_ms=500), "rate_limited")
         self.assertEqual(self.access.director_reads["audio"], 4)
 
     def test_frame_quotas_per_minute_and_hourly(self):
         with patch.multiple(service, **_patch_all(media_target=self.target(self.preview))):
             for _ in range(12):
                 self.assertNotIn("tool_error", self.tool("pausio_get_proposal_frame", node_id="lk-1", at_ms=0))
-            self.assertToolError(self.tool("pausio_get_proposal_frame", node_id="lk-1", at_ms=0), "busy")
+            self.assertToolError(self.tool("pausio_get_proposal_frame", node_id="lk-1", at_ms=0), "rate_limited")
             self.access.montage.frame_reads.clear()
             import time as _time
             self.access.director_usage["frames"].extend([_time.monotonic()] * 120)
-            self.assertToolError(self.tool("pausio_get_proposal_frame", node_id="lk-1", at_ms=0), "busy")
+            self.assertToolError(self.tool("pausio_get_proposal_frame", node_id="lk-1", at_ms=0), "rate_limited")
 
     def test_unsafe_or_missing_media_is_refused_without_paths(self):
         link = Path(self.tmp.name) / "link.mp4"
