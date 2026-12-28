@@ -48,6 +48,26 @@ def build_parser() -> argparse.ArgumentParser:
 
     mcp_cmd.add_argument("--data-dir", type=Path, help="Studio data folder for automatic discovery")
 
+    migrate_cmd = commands.add_parser(
+        "migrate-v3", help="Explicitly migrate workflow v2 and v11 montages into the v3 proposal tree"
+    )
+    scope = migrate_cmd.add_mutually_exclusive_group(required=True)
+    scope.add_argument("--session", help="Project (library session) ID to migrate")
+    scope.add_argument("--all", action="store_true", help="Migrate every project of the library")
+    migrate_cmd.add_argument("--dry-run", action="store_true", help="Validate and report without writing")
+    migrate_cmd.add_argument("--library-dir", type=Path, help="Private local media library directory")
+    migrate_cmd.add_argument("--json", action="store_true", help="Print the machine-readable report")
+
+    legacy_cmd = commands.add_parser(
+        "migrate-legacy", help="Explicitly convert v10 single-video Studio workspaces into v11 projects"
+    )
+    legacy_cmd.add_argument("--workspace", type=Path, action="append",
+                            help="v10 Studio data folder (repeatable; default: the Studio autosave folder "
+                                 "and the library open workspaces)")
+    legacy_cmd.add_argument("--library-dir", type=Path, help="Private local media library directory")
+    legacy_cmd.add_argument("--dry-run", action="store_true", help="Inspect and report without writing")
+    legacy_cmd.add_argument("--json", action="store_true", help="Print the machine-readable report")
+
     inspect_cmd = commands.add_parser("inspect", help="Inspect an input video with ffprobe")
     inspect_cmd.add_argument("input", type=Path)
 
@@ -86,6 +106,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "studio":
             run_studio(port=args.port, open_browser=not args.no_open, data_dir=args.data_dir, library_directory=args.library_dir, dev=args.dev)
             return 0
+        if args.command == "migrate-v3":
+            from pausio.production_migrate import run_cli as run_migrate_v3
+            return run_migrate_v3(args)
+        if args.command == "migrate-legacy":
+            from pausio.legacy_migrate import run_cli as run_migrate_legacy
+            return run_migrate_legacy(args)
         if args.command == "mcp":
             serve_stdio(port=args.studio_port, data_dir=args.data_dir)
             return 0

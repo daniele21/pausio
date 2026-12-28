@@ -7,8 +7,8 @@
   <meta name="color-scheme" content="dark">
   <meta name="description" content="Registra video social verticali 9:16 con gobbo, da PC o telefono. Scarica senza upload.">
   <title>Registra · Pausio</title>
-  <link rel="stylesheet" href="./capture.css?v=20261112-reconciled">
-  <script src="./capture.js?v=20261112-reconciled" defer></script>
+  <link rel="stylesheet" href="./capture.css?v=20261228-v3-takes">
+  <script src="./capture.js?v=20261228-v3-takes" defer></script>
 </head>
 <body>
   <div class="shell">
@@ -106,9 +106,17 @@
           <div class="download-actions">
             <a id="download-video" class="button primary" href="#" download>↓ Scarica video</a>
             <button id="share-video" type="button" class="button secondary" hidden>Condividi / Salva su File</button>
-            <button id="open-in-studio" type="button" class="button secondary" hidden>Usa questo take in Pausio Studio</button>
           </div>
-          <p class="hint">Scarica il take per conservarlo. Se Capture è aperto dal server locale Pausio, puoi anche importarlo direttamente in Studio; da GitHub Pages rimane disponibile soltanto il download.</p>
+          <div id="studio-import" class="studio-import" hidden>
+            <label class="field" for="studio-project"><span>Progetto in Pausio Studio</span>
+              <select id="studio-project" disabled><option value="">Caricamento progetti…</option></select>
+            </label>
+            <label class="field" id="studio-new-field" for="studio-new-title" hidden><span>Nome del nuovo progetto</span>
+              <input id="studio-new-title" type="text" maxlength="120" autocomplete="off" spellcheck="false">
+            </label>
+            <button id="open-in-studio" type="button" class="button secondary" hidden disabled>Aggiungi il take al progetto</button>
+          </div>
+          <p class="hint">Scarica il take per conservarlo. Se Capture è aperto dal server locale Pausio, puoi anche aggiungerlo a un progetto di Studio (nuovo o esistente) e passare a Girato; da GitHub Pages rimane disponibile soltanto il download.</p>
         </section>
         <p id="status" class="status" role="status" aria-live="polite">Il video resta nel browser finché non lo scarichi. Non viene inviato a Pausio o a servizi esterni.</p>
       </section>

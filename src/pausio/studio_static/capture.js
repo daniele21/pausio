@@ -17,7 +17,9 @@
     quality: $("capture-quality"), panX: $("crop-x"), panY: $("crop-y"), zoom: $("crop-zoom"),
     resetCrop: $("crop-reset"), meter: $("audio-level"), meterFill: $("audio-level-fill"),
     meterValue: $("audio-level-value"), sourceInfo: $("capture-tech-info"),
-    openStudio: $("open-in-studio"),
+    openStudio: $("open-in-studio"), studioImport: $("studio-import"),
+    studioProject: $("studio-project"), studioNewField: $("studio-new-field"),
+    studioNewTitle: $("studio-new-title"),
     framing: $("framing-mode"), lines: $("gobbo-lines"),
     gobboSettings: $("gobbo-settings"), editGobbo: $("edit-gobbo"),
     rehearse: $("rehearsal-toggle"), rehearsalRestart: $("rehearsal-restart"),
@@ -72,6 +74,7 @@
     els.pause.textContent = pausedScroll ? "▶" : "Ⅱ";
     els.pause.setAttribute("aria-label", pausedScroll ? "Riprendi scorrimento" : "Pausa scorrimento");
     els.openStudio.hidden = next !== "finished" || !isLocalStudio;
+    els.studioImport.hidden = next !== "finished" || !isLocalStudio;
     syncRehearsalControls();
   }
   function prefs() {
@@ -526,7 +529,8 @@
     els.share.hidden = !(navigator.canShare && navigator.canShare({files:[file]}));
     setMode("finished");
     notice("Take pronto. Scarica il file e verifica video e audio."+
-      (isLocalStudio?" Puoi anche importarlo direttamente in Pausio Studio.":""));
+      (isLocalStudio?" Puoi anche aggiungerlo a un progetto di Pausio Studio.":""));
+    if (isLocalStudio) loadProjects();
   }
   async function shareRecording() {
     if (!output || !navigator.share) return;
@@ -540,34 +544,95 @@
       if (error?.name !== "AbortError") notice("Condivisione non disponibile: usa Scarica video oppure apri il file nel browser.", true);
     }
   }
+  // Local Studio only (never on GitHub Pages): choose or create a v3 project,
+  // upload the take with the same library importer and headers as the v3 UI,
+  // then open Girato. Same-origin requests; POST carries the exact Origin.
+  const NEW_PROJECT = "__new__";
+  const STUDIO_HEADERS = {"X-Pausio-Client":"studio"};
+  let projectsLoaded = false;
+  async function studioJson(response) {
+    let data = null;
+    try { data = await response.json(); } catch (_) { data = null; }
+    if (!response.ok) throw Error(data?.error || ("Errore HTTP " + response.status + "."));
+    return data;
+  }
+  function defaultProjectTitle() {
+    const now = new Date();
+    return "Registrazione " + now.toLocaleDateString("it-IT") + " " +
+      now.toLocaleTimeString("it-IT", {hour:"2-digit", minute:"2-digit"});
+  }
+  function syncProjectChoice() {
+    const creating = els.studioProject.value === NEW_PROJECT;
+    els.studioNewField.hidden = !creating;
+    els.openStudio.disabled = !projectsLoaded || (!creating && !els.studioProject.value);
+    els.openStudio.textContent = creating ? "Crea il progetto e aggiungi il take" : "Aggiungi il take al progetto";
+  }
+  async function loadProjects(select) {
+    if (!isLocalStudio) return;
+    projectsLoaded = false;
+    els.studioProject.disabled = true;
+    els.openStudio.disabled = true;
+    try {
+      const data = await studioJson(await fetch("/api/v3/projects",
+        {headers: STUDIO_HEADERS, credentials: "same-origin"}));
+      const projects = Array.isArray(data?.projects) ? data.projects : [];
+      els.studioProject.replaceChildren();
+      for (const project of projects) {
+        const takes = Number(project.takes) || 0;
+        els.studioProject.append(new Option(
+          String(project.project_title) + " · " + (takes ? takes + " take" : "nessun take"),
+          String(project.session)));
+      }
+      els.studioProject.append(new Option("+ Nuovo progetto", NEW_PROJECT));
+      const wanted = select && projects.some(project => project.session === select) ? select : null;
+      els.studioProject.value = wanted || (projects.length ? String(projects[0].session) : NEW_PROJECT);
+      if (!els.studioNewTitle.value.trim()) els.studioNewTitle.value = defaultProjectTitle();
+      projectsLoaded = true;
+    } catch (error) {
+      els.studioProject.replaceChildren(new Option("Progetti non disponibili", ""));
+      notice("Progetti di Pausio Studio non disponibili: " + (error?.message || "errore") +
+        " Scarica il take prima di uscire.", true);
+    } finally {
+      els.studioProject.disabled = !projectsLoaded;
+      syncProjectChoice();
+    }
+  }
   async function importIntoStudio() {
-    if(!isLocalStudio||!output||mode!=="finished")return;
+    if(!isLocalStudio||!output||mode!=="finished"||!projectsLoaded)return;
     const button=els.openStudio;
+    const creating=els.studioProject.value===NEW_PROJECT;
+    const title=els.studioNewTitle.value.trim();
+    if(creating&&(!title||title.length>120)){
+      notice("Scrivi il nome del nuovo progetto (massimo 120 caratteri).",true);
+      els.studioNewTitle.focus();
+      return;
+    }
+    let session=creating?"":els.studioProject.value;
+    if(!creating&&!session)return;
     try{
       button.disabled=true;
-      const stateResponse=await fetch("/api/state");
-      if(!stateResponse.ok)throw Error("Studio locale non disponibile.");
-      const state=await stateResponse.json();
-      if(state.file&&!window.confirm("Studio contiene già un video: importare questo take sostituirà il progetto attuale. Procedere?"))
-        return;
       if(!savedAfterRecording&&!window.confirm(
-        "Importare il take in Studio lo salva nella sessione locale. Vuoi procedere anche senza una copia nella cartella Download?"))
+        "Aggiungere il take a Pausio Studio ne salva una copia privata nel progetto. Vuoi procedere anche senza una copia nella cartella Download?"))
         return;
-      notice("Importazione locale in Pausio Studio in corso...");
-      const response=await fetch("/api/import",{
-        method:"POST",
-        headers:{"Content-Type":"application/octet-stream",
-          "X-Pausio-Client":"studio","X-Filename":encodeURIComponent(outputName)},
-        body:output
-      });
-      const result=await response.json();
-      if(!response.ok)throw Error(result?.error||"Importazione non riuscita.");
+      if(creating){
+        notice("Creazione del progetto in Pausio Studio...");
+        const project=await studioJson(await fetch("/api/v3/projects",{method:"POST",credentials:"same-origin",
+          headers:{...STUDIO_HEADERS,"Content-Type":"application/json"},body:JSON.stringify({title})}));
+        session=String(project.session);
+      }
+      notice("Caricamento del take nel progetto...");
+      await studioJson(await fetch("/api/library/upload",{method:"POST",credentials:"same-origin",
+        headers:{...STUDIO_HEADERS,"Content-Type":"application/octet-stream",
+          "X-Pausio-Session":session,"X-Filename":encodeURIComponent(outputName)},
+        body:output}));
       savedAfterRecording=true;
-      window.location.assign("/");
+      window.location.assign("/studio?project="+encodeURIComponent(session)+"&step=takes");
     }catch(error){
       notice("Importazione fallita: "+(error?.message||"errore")+
         ". Scarica il take prima di uscire.",true);
-    }finally{button.disabled=false;}
+      // A project created before a failed upload stays: select it for a retry.
+      if(creating&&session)await loadProjects(session);
+    }finally{button.disabled=!projectsLoaded;}
   }
   async function newTake() {
     if (mode !== "finished") return;
@@ -597,6 +662,8 @@
     }
   });
   els.openStudio.addEventListener("click",importIntoStudio);
+  els.studioProject.addEventListener("change",syncProjectChoice);
+  els.studioNewTitle.addEventListener("input",syncProjectChoice);
   for(const select of [els.videoDevice,els.audioDevice]){
     select.addEventListener("change",()=>{if(mode==="preview")activateCamera();});
   }

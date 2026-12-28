@@ -1,9 +1,15 @@
 """Static routing and privacy contract for shared desktop/mobile Capture."""
 from __future__ import annotations
 
+import http.client
+import json
+import subprocess
+import tempfile
 import threading
 import unittest
 import urllib.request
+from pathlib import Path
+from urllib.parse import quote, urlencode
 
 from pausio.studio import StudioWorkspace, create_server
 
@@ -52,13 +58,102 @@ class MobileCaptureServerTests(unittest.TestCase):
         self.assertIn("els.gobboSettings.open=true",script)
         self.assertIn("els.download.download = outputName",script)
         self.assertIn('const isLocalStudio = location.hostname === "127.0.0.1"',script)
-        self.assertIn('if(!isLocalStudio||!output||mode!=="finished")return;',script)
+        self.assertIn('if(!isLocalStudio||!output||mode!=="finished"||!projectsLoaded)return;',script)
+        self.assertIn('if (!isLocalStudio) return;',script)
+        self.assertIn('if (isLocalStudio) loadProjects();',script)
+        self.assertIn('els.studioImport.hidden = next !== "finished" || !isLocalStudio;',script)
         self.assertIn('els.openStudio.addEventListener("click",importIntoStudio)',script)
-        self.assertIn('fetch("/api/import"',script)
-        self.assertIn('"X-Pausio-Client":"studio"',script)
+        # v3: choose/create a project, upload with the library importer, open Girato.
+        self.assertIn('fetch("/api/v3/projects"',script)
+        self.assertIn('fetch("/api/library/upload"',script)
+        self.assertIn('"X-Pausio-Session":session',script)
+        self.assertIn('"Content-Type":"application/octet-stream"',script)
+        self.assertIn('const STUDIO_HEADERS = {"X-Pausio-Client":"studio"};',script)
+        self.assertIn('window.location.assign("/studio?project="+encodeURIComponent(session)+"&step=takes")',script)
         self.assertIn('body:output',script)
+        # The legacy v10 single-video import and redirect to "/" are gone.
+        self.assertNotIn('/api/import',script)
+        self.assertNotIn('window.location.assign("/")',script)
         self.assertNotIn("fetch('https:",script)
         self.assertNotIn('fetch("https:',script)
+        _, page = self.fetch("/capture")
+        self.assertIn('id="studio-import" class="studio-import" hidden',page)
+        self.assertIn('id="open-in-studio" type="button" class="button secondary" hidden disabled',page)
         headers,index=self.fetch("/")
         self.assertIn('href="/capture"',index)
         self.assertIn("no-store",headers["Cache-Control"])
+
+
+def _make_video(path: Path) -> None:
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=180x320:r=24:d=2",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "2",
+                    "-c:v", "libx264", "-threads", "1", "-c:a", "aac", "-shortest", str(path)],
+                   check=True, timeout=60)
+
+
+class CaptureToV3ProjectTests(unittest.TestCase):
+    """The exact requests capture.js makes against a real local Studio (private library)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.take = Path(self.tmp.name) / "take.mp4"
+        _make_video(self.take)
+        self.workspace = StudioWorkspace()
+        self.server = create_server(port=0, workspace=self.workspace,
+                                    library_directory=Path(self.tmp.name) / "library")
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.origin = f"http://127.0.0.1:{self.port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=3)
+        self.workspace.close()
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None, headers=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        sent = {"Host": f"127.0.0.1:{self.port}", **(headers or {})}
+        conn.request(method, path, body=body, headers=sent)
+        response = conn.getresponse()
+        raw = response.read()
+        conn.close()
+        return response.status, (json.loads(raw) if raw else None)
+
+    def test_choose_or_create_project_then_upload_take(self):
+        client = {"X-Pausio-Client": "studio"}
+        status, listed = self.request("GET", "/api/v3/projects", headers=client)
+        self.assertEqual((status, listed), (200, {"projects": []}))
+        title = json.dumps({"title": "Registrazione capture"})
+        status, error = self.request("POST", "/api/v3/projects", title,
+                                     {**client, "Content-Type": "application/json"})
+        self.assertEqual(status, 403, "creating a project requires the exact Studio Origin")
+        status, error = self.request("POST", "/api/v3/projects", title,
+                                     {**client, "Content-Type": "application/json", "Origin": "http://evil.test"})
+        self.assertNotEqual(status, 200)
+        status, project = self.request("POST", "/api/v3/projects", title,
+                                       {**client, "Content-Type": "application/json", "Origin": self.origin})
+        self.assertEqual(status, 200, project)
+        session = project["session"]
+        data = self.take.read_bytes()
+        upload = {**client, "Content-Type": "application/octet-stream", "Origin": self.origin,
+                  "X-Pausio-Session": session, "X-Filename": quote("pausio-take-2026.mp4"),
+                  "Content-Length": str(len(data))}
+        status, _ = self.request("POST", "/api/library/upload", data,
+                                 {**upload, "Origin": "http://evil.test"})
+        self.assertNotEqual(status, 200)
+        status, result = self.request("POST", "/api/library/upload", data, upload)
+        self.assertEqual(status, 200, result)
+        status, tree = self.request("GET", "/api/v3/tree?" + urlencode({"session": session}), headers=client)
+        self.assertEqual(status, 200, tree)
+        self.assertEqual([t["label"] for t in tree["takes"]], ["pausio-take-2026.mp4"])
+        status, listed = self.request("GET", "/api/v3/projects", headers=client)
+        self.assertEqual([(p["session"], p["takes"]) for p in listed["projects"]], [(session, 1)])
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", f"/studio?project={session}&step=takes", headers={"Host": f"127.0.0.1:{self.port}"})
+        page = conn.getresponse()
+        page.read()
+        conn.close()
+        self.assertEqual(page.status, 200)
