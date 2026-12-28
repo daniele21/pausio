@@ -227,6 +227,13 @@ def _rendered_media(studio: Any, access: Any, call: dict) -> tuple[Path, int, in
     if not isinstance(found, tuple) or len(found) != 3 or found[2] is not None:
         raise ProductionError("not_found", _NO_MEDIA)
     path = Path(found[0])
+    if excerpt:
+        # Renders round windows to 100 ms; the published name carries the
+        # effective window, so OUTPUT times map exactly onto the file.
+        import re
+        effective = re.fullmatch(r"excerpt-(\d+)-(\d+)\.mp4", path.name)
+        if effective:
+            excerpt = {"start_ms": int(effective.group(1)), "duration_ms": int(effective.group(2))}
     if path.is_symlink() or not path.is_file():
         raise ProductionError("not_found", _NO_MEDIA)
     try:

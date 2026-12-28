@@ -57,26 +57,18 @@ class DirectorExcerptObservation(LiveStudio):
         conn.close()
         return response.status, response.headers
 
-    @unittest.expectedFailure
     def test_frame_on_the_rendered_excerpt_window(self):
         at = self.window["duration_ms"] // 2
         frame = self.director.tool("pausio_get_proposal_frame", node_id=self.cut, at_ms=at, excerpt=self.window)
         self.assertEqual(frame["render"], "excerpt")
         self.assertEqual(frame["frames"][0]["mimeType"], "image/jpeg")
 
-    @unittest.expectedFailure
     def test_audio_on_the_rendered_excerpt_window(self):
         audio = self.director.tool("pausio_get_proposal_audio", node_id=self.cut, start_ms=0,
                                    duration_ms=min(2000, self.window["duration_ms"]), excerpt=self.window)
         self.assertEqual(audio["render"], "excerpt")
 
-    def test_the_failure_is_the_media_target_key_mismatch(self):
-        """Pins the current symptom so the report stays accurate."""
-        with self.assertRaisesRegex(MCPToolError, "invalid_argument: Indica node_id oppure leaf_node_id"):
-            self.director.tool("pausio_get_proposal_frame", node_id=self.cut, at_ms=100, excerpt=self.window)
 
-
-@unittest.skipIf(BROWSER_SKIP is not None, BROWSER_SKIP or "")
 class StudioV3UiBugs(LiveStudio):
     def open(self, pw, session: str, step: str, *, node: str | None = None, size=(1440, 900)):
         """A page on /studio; the browser closes with the ``sync_playwright`` block."""
@@ -87,7 +79,6 @@ class StudioV3UiBugs(LiveStudio):
         page.goto(f"{self.base}/studio?project={session}&step={step}" + (f"&node={node}" if node else ""))
         return page
 
-    @unittest.expectedFailure
     def test_detail_risky_join_count_matches_the_card(self):
         """BUG (low): L1 and L2 disagree on «raccordi a rischio».
 
@@ -121,7 +112,6 @@ class StudioV3UiBugs(LiveStudio):
         shown = int(match.group(1)) if match else 0
         self.assertEqual(shown, risky, f"detail says {text!r}, server risky_joins={risky}, joins={statuses}")
 
-    @unittest.expectedFailure
     def test_toasts_never_cover_the_controls_of_an_open_dialog_on_mobile(self):
         """BUG (medium): at 320–390 px the toast stack (up to 3, 7 s each when
         they carry «Annulla») sits above modal dialogs and hides their content:

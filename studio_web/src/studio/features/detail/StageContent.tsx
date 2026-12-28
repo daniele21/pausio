@@ -40,7 +40,9 @@ export function StageContent({
       );
     case 'cut': {
       const joins = s.joins ?? [];
-      const risky = joins.filter((j) => j.status !== 'ok').length;
+      // Same rule as the server's risky_joins (card metric): tight + clipped.
+      // «unknown» joins are «da verificare», not «a rischio».
+      const risky = joins.filter((j) => j.status === 'tight' || j.status === 'clipped').length;
       const cuts = s.cuts ?? [];
       return (
         <>

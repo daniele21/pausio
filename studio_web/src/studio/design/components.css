@@ -879,6 +879,20 @@
   width: min(520px, calc(100vw - 24px));
   pointer-events: none;
 }
+/* While a dialog/sheet is open the toasts would cover its controls (e.g. the
+   exact list in the export confirmation): hide them; «Annulla l'ultima
+   azione» stays available in the project menu. */
+body.ps-scroll-locked .ps-toasts {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .ps-toasts {
+    left: auto;
+    right: 24px;
+    transform: none;
+    width: min(420px, calc(100vw - 48px));
+  }
+}
 .ps-toast {
   pointer-events: auto;
   display: flex;

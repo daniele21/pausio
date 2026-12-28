@@ -31,6 +31,7 @@ import hashlib
 import json
 import math
 import re
+from pathlib import Path
 import sqlite3
 import threading
 import time
@@ -798,7 +799,7 @@ def media_target(studio: Any, args: dict, access: Any = None) -> tuple:
     if not isinstance(args, dict) or "session" not in args or "kind" not in args:
         raise ProductionError("invalid_argument", "Parametri media non validi.")
     keys = set(args)
-    if not keys <= {"session", "kind", "node_id", "leaf_node_id", "item_id"} or ("node_id" in keys) == ("leaf_node_id" in keys):
+    if not keys <= {"session", "kind", "node_id", "leaf_node_id", "item_id", "excerpt"} or ("node_id" in keys) == ("leaf_node_id" in keys):
         raise ProductionError("invalid_argument", "Indica node_id oppure leaf_node_id.")
     kind = args["kind"]
     if kind not in ("excerpt", "preview", "export"):
@@ -806,6 +807,11 @@ def media_target(studio: Any, args: dict, access: Any = None) -> tuple:
     if "item_id" in args and (kind != "excerpt" or not isinstance(args["item_id"], str)
                               or not _ITEM_ID.fullmatch(args["item_id"])):
         raise ProductionError("invalid_argument", "item_id non valido.")
+    window = args.get("excerpt")
+    if window is not None:
+        if (kind != "excerpt" or not isinstance(window, dict) or set(window) != {"start_ms", "duration_ms"}
+                or any(type(window[k]) is not int or window[k] < 0 for k in window)):
+            raise ProductionError("invalid_argument", "excerpt non valido: {start_ms, duration_ms} in ms interi.")
     node_id = node_id_arg(args.get("node_id", args.get("leaf_node_id")))
     missing = ProductionError("not_found", "Media non disponibile: rigenera l'anteprima.")
     with studio.library() as lib:
@@ -830,6 +836,11 @@ def media_target(studio: Any, args: dict, access: Any = None) -> tuple:
             if "item_id" in args:
                 sql += " AND item_id=?"
                 params += (args["item_id"],)
+            if window is not None:
+                # Renders round windows to 100 ms: accept the render whose start is
+                # within 100 ms of the request and that covers the requested span.
+                sql += " AND ABS(start_ms-?)<=100 AND start_ms+duration_ms>=?"
+                params += (window["start_ms"], window["start_ms"] + window["duration_ms"] - 100)
             row = lib.db.execute(sql + " ORDER BY created_at DESC LIMIT 1", params).fetchone()
             target = None if row is None else excerpt_file(lib, session, digest, (row["start_ms"], row["duration_ms"]))
         if target is None or not rq.published(target) or not _inside(lib, target):
