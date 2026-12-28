@@ -342,3 +342,19 @@ body.is-advanced-editor .library-main {
 body.is-advanced-editor #montage-controls {
   margin-top: 4px;
 }
+
+#production-options, #production-panel, #production-panel * {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+#production-panel .library-master-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 10px;
+}
+#production-panel :is(input:not([type=checkbox]), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+}
+#production-panel button { white-space: normal; max-width: 100%; }
+#production-panel [hidden] { display: none; }

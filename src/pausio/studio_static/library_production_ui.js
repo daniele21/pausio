@@ -16,6 +16,7 @@ function createLibraryProductionUI({element,button,post,scope,perform,resetAssem
     output.hidden = true;
     const field = (parent,text,tag='input') => {
       const label = element('label','library-field'), input = element(tag);
+      input.setAttribute('aria-label',text);
       label.append(element('span','',text),input);
       parent.append(label);
       return input;
