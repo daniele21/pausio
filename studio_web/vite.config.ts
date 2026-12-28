@@ -13,17 +13,17 @@ const proxyEntry = {
   },
 };
 
+// One app: Pausio Studio v3 (studio.html), served by Studio at `/` (alias
+// `/studio`) with its hashed bundles under `/assets/`.
 export default defineConfig({
-  base: '/workflow/',
+  base: '/',
   plugins: [react()],
   build: {
-    outDir: '../src/pausio/studio_static/workflow',
+    outDir: '../src/pausio/studio_static/app',
     emptyOutDir: true,
     sourcemap: false,
     rollupOptions: {
-      // index.html = legacy workflow v2 (/workflow), studio.html = v3 (/studio).
       input: {
-        workflow: fileURLToPath(new URL('./index.html', import.meta.url)),
         studio: fileURLToPath(new URL('./studio.html', import.meta.url)),
       },
     },
@@ -34,7 +34,6 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': proxyEntry,
-      '/library': proxyEntry,
       '/favicon.svg': proxyEntry,
     },
   },

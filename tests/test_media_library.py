@@ -12,7 +12,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from pausio.cli import main
-from pausio.library_cli import open_take
 from pausio.library_media import inspect_library_video
 from pausio.media import MediaError
 from pausio.media_library import LibraryError, MediaLibrary, DISK_RESERVE_BYTES
@@ -54,7 +53,7 @@ class LibraryE2E(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_multiple_sessions_edits_and_reopen(self):
+    def test_multiple_sessions_and_reopen(self):
         original_hash = hashlib.sha256(self.take.read_bytes()).hexdigest()
         with MediaLibrary(self.root) as lib:
             lib.create_session("rattle", "Rattle")
@@ -69,33 +68,14 @@ class LibraryE2E(unittest.TestCase):
             self.assertEqual(len(lib.list_media("second")), 1)
             with self.assertRaises(LibraryError):
                 lib.original("second", b["asset_id"])
-            w = open_take(lib, "rattle", a["asset_id"], "angle-a")
-            try:
-                self.assertEqual(w.media_sha256, a["asset_id"])
-                self.assertEqual(w.source.stat().st_ino, lib.original("rattle", a["asset_id"]).stat().st_ino)
-                w.command({"type": "timeline.keep_all", "revision": w.tape.revision, "payload": {}})
-                w.approve_plan()
-                self.assertTrue(w.approved)
-            finally:
-                # The waveform job may still be reading the hardlink. The
-                # managed workspace is not destroyed by close.
-                w.close()
-            w2 = open_take(lib, "rattle", a["asset_id"], "angle-b")
-            try:
-                self.assertFalse(w2.approved)
-                self.assertNotEqual(w2.directory, w.directory)
-                w2.clear_session()
-            finally:
-                w2.close()
-            self.assertTrue(lib.original("rattle", a["asset_id"]).is_file())
         with MediaLibrary(self.root) as lib:
             self.assertEqual(len(lib.list_sessions()), 2)
-            w = open_take(lib, "rattle", a["asset_id"], "angle-a")
-            try:
-                self.assertTrue(w.approved)
-            finally:
-                w.close()
+            self.assertTrue(lib.original("rattle", a["asset_id"]).is_file())
             self.assertEqual(hashlib.sha256(self.take.read_bytes()).hexdigest(), original_hash)
+        # `library open --variant` (v10 workspace per take) was removed with the
+        # v10 editor: `pausio studio` opens Studio v3 at `/`.
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(["library", "--data-dir", str(self.root), "open", "rattle", a["asset_id"]])
 
     def test_eleven_take_batch_in_folder_with_spaces(self):
         sources = self.base / "Recording folder"
@@ -219,7 +199,7 @@ class LibraryE2E(unittest.TestCase):
         self.assertEqual(command("prepare", "rattle", "--profile", "360p")[0], 0)
         self.assertTrue(command("prepare", "rattle", "--profile", "360p")[1]["results"][0]["reused"])
 
-    def test_asr_cache_binding_and_attach_without_mlx(self):
+    def test_asr_cache_binding_without_mlx(self):
         with MediaLibrary(self.root) as lib:
             lib.create_session("rattle")
             sha = lib.import_video("rattle", self.take)["asset_id"]
@@ -238,11 +218,7 @@ class LibraryE2E(unittest.TestCase):
             read = lib.transcript("rattle", sha, first["cache_key"])
             self.assertNotIn("source", read)
             self.assertNotIn("/private/", json.dumps(read))
-            w = open_take(lib, "rattle", sha, "with-asr", first["cache_key"])
-            try:
-                self.assertEqual(w.transcript["text"], "test")
-            finally:
-                w.close()
+            self.assertEqual(read["text"], "test")
 
 
 if __name__ == "__main__":

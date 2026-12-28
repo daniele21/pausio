@@ -1,5 +1,7 @@
 # Pausio — catalogo tool e guida alla scelta
 
+> **Aggiornamento switch a v3 (2026-12-28).** Le sezioni 1–10 descrivono anche i tool rimossi (editor v10, workflow v2, varianti) e restano come storico; la sezione 11 è il riferimento attuale. Il catalogo MCP attuale ha 35 strumenti (15 dell'albero delle proposte + 20 di analisi che restano), tutti sotto l'accesso AI Director di progetto; i tool rimossi e la loro destinazione sono nell'Appendice A di [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md) (`LEGACY_TOOL_DESTINATIONS` in `mcp_tool_catalog.py`). Gli strumenti che restano accettano solo `scope` (niente `variant`/`revision`).
+
 **Ambito:** tool MCP disponibili nel server locale, comandi di editing autorizzati tramite MCP, comandi CLI e confini con Studio UI.  
 **Verificato sul codice di main:** 16 novembre 2026. Questa pagina è una guida d'uso, non una promessa che ogni client ChatGPT/Claude esponga ogni tool.
 

@@ -72,6 +72,12 @@ export function Home({ demo }: { demo: boolean }) {
           <span className="ps-header__product">Studio</span>
           {demo && <Badge tone="info">Demo</Badge>}
         </div>
+        {!demo && (
+          // Capture (teleprompter recording) stays a separate static page.
+          <a className="ps-btn ps-btn--ghost ps-btn--sm" href="/capture">
+            <span className="ps-btn__label">Registra un take</span>
+          </a>
+        )}
       </header>
       <main className="ps-main ps-home">
         <div className="ps-home__intro">

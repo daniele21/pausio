@@ -1,9 +1,13 @@
 """v10 single-source Studio workspace → v11 project with a migrated v3 path.
 
-The v10 workspace is built with the real ``StudioWorkspace`` (import, plan,
-typed commands, PIP image and audio-effect imports) on synthetic FFmpeg media.
-The conversion must copy (never move) the media with a verified SHA-256, keep
-the v10 files byte-identical, list unsupported effects and be idempotent.
+The v10 editor was removed at the switch to v3, so the v10 workspace is
+written here exactly as it saved itself: the real ``ProjectTape`` events
+(import, ``timeline.replace``, typed commands, PIP image and audio-effect
+imports) checkpointed with the real ``StudioSessionStore`` next to the
+``media-<sha>``, ``fx-<sha>`` and ``pip-<sha>`` files, on synthetic FFmpeg
+media. The conversion must copy (never move) the media with a verified
+SHA-256, keep the v10 files byte-identical, list unsupported effects and be
+idempotent.
 """
 from __future__ import annotations
 
@@ -26,7 +30,8 @@ from pausio import production_migrate as pmig
 from pausio import production_tree_store as store
 from pausio.media import probe
 from pausio.media_library import MediaLibrary
-from pausio.studio import StudioWorkspace
+from pausio.project_commands import ProjectTape
+from pausio.studio_persistence import StudioSessionStore
 
 
 def _make_video(path: Path, seconds: int) -> None:
@@ -67,40 +72,46 @@ class LegacyMigrateTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def workspace(self, name: str, segments: list[tuple[int, int]], *, effects: bool = True) -> Path:
+        """Write a closed v10 workspace like the removed v10 Studio did."""
         directory = self.root / name
-        ws = StudioWorkspace(data_dir=directory)
+        store = StudioSessionStore(directory)
         try:
-            candidate, label = ws.begin_import(self.video.name)
-            shutil.copyfile(self.video, candidate)
-            ws.finish_import(candidate, label, probe(candidate))
-            ws.save_plan([{"start_ms": a, "end_ms": b} for a, b in segments])
+            info = probe(self.video)
+            sha = _digest(self.video)
+            source = store.media_path(sha, self.video.suffix)
+            shutil.copyfile(self.video, source)
+            tape = ProjectTape({"filename": self.video.name, "sha256": sha,
+                                "duration_ms": info.duration_ms, "has_audio": info.has_audio})
+            tape = tape.append("timeline.replace", {"segments": [
+                {"id": uuid.uuid4().hex, "start_ms": a, "end_ms": b} for a, b in segments]})
             if effects:
-                keep = ws.tape.view.segments
-                self.cmd(ws, "caption.set", {"style": "social", "cues": [
+                keep = tape.view.segments
+                tape = tape.append("caption.set", {"style": "social", "cues": [
                     {"id": uuid.uuid4().hex, "start_ms": 200, "end_ms": 1200, "text": "Ciao a tutti"},
                     {"id": uuid.uuid4().hex, "start_ms": 2100, "end_ms": 3000, "text": "Ecco il punto"}]})
-                self.cmd(ws, "video.transform.add", {"effect": {
+                tape = tape.append("video.transform.add", {"effect": {
                     "id": uuid.uuid4().hex, "segment_id": keep[1]["id"], "start_ms": 2200, "end_ms": 3200,
                     "kind": "punch", "start_scale_pct": 110, "end_scale_pct": 110, "anchor_x_pct": 50,
                     "anchor_y_pct": 40}})
-                self.cmd(ws, "video.transition.add", {"transition": {
+                tape = tape.append("video.transition.add", {"transition": {
                     "id": uuid.uuid4().hex, "left_segment_id": keep[0]["id"], "right_segment_id": keep[1]["id"],
                     "kind": "dip_black", "duration_ms": 300}})
-                self.cmd(ws, "audio.mixer.configure", {"voice_gain_db": 1, "voice_muted": False,
-                                                       "fx_gain_db": -4, "fx_muted": False})
-                target, label = ws.begin_audio_import(self.sound.name, ws.tape.revision)
-                shutil.copyfile(self.sound, target)
-                ws.finish_audio_import(target, label, 1000, _digest(self.sound), ws.tape.revision, 1500)
-                target, label = ws.begin_image_import(self.image.name, ws.tape.revision)
-                shutil.copyfile(self.image, target)
-                ws.finish_image_import(target, label, _digest(self.image), ws.tape.revision, 500)
+                tape = tape.append("audio.mixer.configure", {"voice_gain_db": 1, "voice_muted": False,
+                                                             "fx_gain_db": -4, "fx_muted": False})
+                sound = _digest(self.sound)
+                shutil.copyfile(self.sound, directory / ("fx-" + sound))
+                tape = tape.append("audio.add", {"clip": {
+                    "id": uuid.uuid4().hex, "asset_sha256": sound, "filename": self.sound.name,
+                    "start_ms": 500, "duration_ms": 1000, "gain_db": -12}})
+                image = _digest(self.image)
+                shutil.copyfile(self.image, directory / ("pip-" + image + ".png"))
+                tape = tape.append("image.overlay.add", {"image": {
+                    "id": uuid.uuid4().hex, "asset_sha256": image, "filename": self.image.name,
+                    "start_ms": 500, "duration_ms": 3200, "x_pct": 50, "y_pct": 20, "width_pct": 55}})
+            store.save(tape, source)
         finally:
-            ws.close()
+            store.close()
         return directory
-
-    @staticmethod
-    def cmd(ws: StudioWorkspace, kind: str, payload: dict) -> None:
-        ws.command({"revision": ws.tape.revision, "type": kind, "payload": payload})
 
     @staticmethod
     def files(directory: Path) -> dict:
@@ -161,7 +172,7 @@ class LegacyMigrateTests(unittest.TestCase):
 
     def test_open_workspace_and_missing_folder_fail_cleanly(self) -> None:
         directory = self.workspace("aperto", [(0, 2000)], effects=False)
-        ws = StudioWorkspace(data_dir=directory)
+        ws = StudioSessionStore(directory)   # the lock a running Studio holds on its data folder
         try:
             report = self.run_legacy(directory)
         finally:

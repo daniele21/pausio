@@ -1,6 +1,6 @@
 # Studio visual system and constraints
 
-Actual source: `src/pausio/studio_static/styles.css`, `:root`.
+Actual source: `studio_web/src/studio/design/tokens.css`, `:root`.
 
 - Background: `--bg` = #0b1017; panels: `--surface`, `--surface-raised`; borders: `--border`.
 - Primary copy: `--ink` and `--ink-secondary`; subdued copy: `--muted` and `--faint`.

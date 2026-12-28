@@ -36,12 +36,12 @@ def main():
     summary = results[3]["structuredContent"]
     descriptors = results[4]["structuredContent"]["command_descriptors"]
     if not (
-        summary["feature_flags"].get("smart_mix", {}).get("available")
-        and summary["feature_flags"].get("sound_quality", {}).get("available")
+        summary["feature_flags"].get("sound_quality", {}).get("available")
         and "pausio_check_sound_quality" in tools
         and "pausio_plan_sound_direction" in tools
+        and "pausio_propose" in tools
         and "smart_mix"
-        in tools["pausio_save_sound_profile"]["inputSchema"]["properties"]["settings"]["properties"]
+        in tools["pausio_plan_sound_direction"]["inputSchema"]["properties"]["settings"]["properties"]
         and "smart_mix" in descriptors[0]["payload"]["properties"]
         and len(tools) == summary["tool_count"]
     ):

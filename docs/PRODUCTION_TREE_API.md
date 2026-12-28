@@ -115,8 +115,8 @@ same Origin). GET args are query strings (≤ 400 chars). Errors use
 | POST | `/api/v3/finals/export` | `export_finals` |
 | POST | `/api/v3/settings` | `save_settings` (Origin header **required** and exact) |
 | POST | `/api/v3/takes/prepare` | `prepare_takes` |
-| GET | `/api/v3/media` | rendered media: `session` + (`node_id` with `kind` ∈ excerpt\|preview, optional `item_id` for a specific excerpt) or (`leaf_node_id` with `kind=export`); same-origin GET rules as `/api/library/media`; HEAD supported |
-| GET | `/studio`, `/studio/` | v3 single-page app (`studio_static/workflow/studio.html`) |
+| GET | `/api/v3/media` | rendered media: `session` + (`node_id` with `kind` ∈ excerpt\|preview, optional `item_id` for a specific excerpt) or (`leaf_node_id` with `kind=export`); same-origin GET rules (Fetch Metadata, no cross-site `Origin`); HEAD supported |
+| GET | `/`, `/studio`, `/studio/` | v3 single-page app (`studio_static/app/studio.html`, bundles under `/assets/`); `/workflow`, `/library`, `/index.html` redirect (308) to `/` |
 
 Project-scoped Director grant (track D): `POST /api/library/grant-session`
 with `{session, assets: <all takes>, text: true, prepare: true, director: "full", project: true}`

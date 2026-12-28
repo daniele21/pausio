@@ -23,6 +23,64 @@ pausio studio
 
 Segui le [note ufficiali della release](.github/release/v0.1.0.md) per i limiti e le istruzioni complete; il flusso via `git clone` qui sotto resta utile a chi vuole sviluppare il progetto.
 
+## Pausio Studio — l'albero delle proposte
+
+`pausio studio` apre **Pausio Studio** su `http://127.0.0.1:8765/` (alias
+`/studio`): un'unica app locale, senza cloud né account, in cui un AI Director
+esterno (ChatGPT o Claude via MCP) propone e tu scegli. Il percorso è sempre lo
+stesso: **Progetti → Girato → Storie → Tagli → Grafica → Suono → Esporta**.
+
+1. **Progetti e Girato.** Crea un progetto, carica uno o più take (o registrali
+   con il gobbo da **Registra un take** / `/capture`) e preparali (proxy,
+   trascrizione locale MLX Whisper, QC audio) con un clic. Scrivi il brief.
+2. **Avvia l'AI Director** dalla pillola in alto: un solo accesso di progetto,
+   volatile e revocabile in Studio, copre tutti i take, le proposte e i video
+   finali. Il Director legge le evidenze (`pausio_get_evidence`), propone
+   storie, tagli, grafica e suono come **proposte immutabili** e le renderizza
+   in anteprima; Pausio valida, misura e renderizza, non genera proposte.
+3. **Scegli e chiedi varianti.** In ogni step porti avanti, scarti o confronti
+   le proposte; con **Modifica** ne derivi una nuova (taglio sul testo,
+   sottotitoli, elementi, inquadratura, mix) senza toccare l'originale;
+   **Chiedi al Director** registra una richiesta che il Director ritrova anche
+   da una nuova chat. La **Mappa** mostra l'intero albero; **Annulla** è sempre
+   disponibile per le tue azioni.
+4. **Esporta.** Conferma un video alla volta o più video insieme (solo tu puoi
+   confermare), controlla la qualità ed esporta in 1080×1920. Il Director può
+   avviare l'export solo di video già confermati e invariati.
+
+Il server ascolta solo su loopback; se la porta è occupata prova 8766, 8767, …
+e il terminale mostra l'indirizzo effettivo (`--port`, `--no-open`). Originali,
+proxy, trascrizioni e alberi restano nella libreria privata del Mac
+(`--library-dir`); `--data-dir` sceglie la cartella dati di Studio (blocco del
+processo e descrittore per `pausio mcp`). Piano, contratto e parità:
+[PRODUCTION_TREE_PLAN.md](docs/PRODUCTION_TREE_PLAN.md) ·
+[PRODUCTION_TREE_API.md](docs/PRODUCTION_TREE_API.md) ·
+[checklist di parità](docs/PRODUCTION_TREE_PARITY_CHECKLIST.md).
+
+**Migrazione dai vecchi editor.** L'editor v10 (`/`), il banco multi-take
+`/library` e il workflow v2 (`/workflow`) sono stati rimossi (ADR «Switch to v3
+at `/`» in [DECISIONS.md](docs/DECISIONS.md)); i vecchi indirizzi rimandano a
+`/`. Converti i dati esistenti con `pausio migrate-legacy` (sessioni v10) e
+`pausio migrate-v3` (montaggi v11 e workflow v2): entrambi sono idempotenti e
+non distruttivi.
+
+```bash
+brew install ffmpeg
+git clone https://github.com/daniele21/pausio.git
+cd pausio
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+pausio studio
+```
+
+> Le sezioni «Video FX», «Schede grafiche», «B-roll», «Camera Motion»,
+> «Effetti audio» e «Scene grafiche» qui sotto descrivono i comandi tipizzati
+> del renderer (zoom, transizioni, schede, scene, PIP, audio). Restano validi,
+> ma oggi li inserisce il Director nelle proposte Grafica e Suono (o tu con
+> **Modifica**): i pannelli dell'editor v10 citati in quei paragrafi non
+> esistono più.
+
 ## Video FX — zoom manuali e suggerimenti automatici (codice di sviluppo)
 
 In Pausio Studio, dopo aver preparato i tagli, apri **Tagli → Video FX**. Puoi posizionare il playhead su un segmento mantenuto e aggiungere **Punch-in** o **Zoom progressivo**, regolando intensità, inizio/fine e punto di ritaglio. Ogni effetto è una precisa istruzione sorgente esportabile/importabile nel progetto v5, con Undo/Redo; lo vedi come blocco nella traccia Video FX separata dalla traccia audio.
@@ -75,31 +133,11 @@ Per il controllo finale usa un tuo video originale (ideale Samsung Galaxy A56, a
 
 È disponibile una **pagina web mobile indipendente** per registrare video parlati con teleprompter. Il copione rimane visibile sul display ma **non compare nel video**. Dopo ogni take puoi guardare l'anteprima, **scaricare il file sul telefono** o usare la condivisione di sistema quando disponibile; poi lo trasferisci sul PC e lo importi in Studio.
 
-- Da Pausio Studio sul Mac: apri **Registra con gobbo** oppure `http://127.0.0.1:8765/capture` (porta effettiva riportata nel terminale).
+- Da Pausio Studio sul Mac: apri **Registra un take** nella Home oppure `http://127.0.0.1:8765/capture` (porta effettiva riportata nel terminale); **Apri in Studio** carica il take nel progetto scelto.
 - Da smartphone: una volta attivato il deploy GitHub Pages da `main`, apri `https://daniele21.github.io/pausio/` in **HTTPS**. Il server locale Mac non è accessibile dal telefono e non va esposto in LAN.
 - Il filmato registrato è un **originale** MP4 o WebM secondo il browser, non un render già montato; il download richiede conferma nell'app File/Download prima di chiudere la pagina. Non vengono eseguiti upload, pairing, sincronizzazioni o rendering cloud.
 
 La funzione resta da validare su Safari iOS e Samsung A56 reali. Consulta [Mobile Capture: guida, privacy, deploy e test](docs/MOBILE_CAPTURE.md).
-
-## Pausio Studio — interfaccia per test reali
-
-Un editor web locale senza npm, cloud o account. L'area di lavoro offre anteprima 9:16, **waveform reale, zoom timeline, maniglie di trim modificabili con mouse/tastiera, preview FFmpeg a 540×960**, trascrizione locale MLX Whisper opzionale, **sottotitoli editabili nel video**, e download MP4.
-
-```bash
-brew install ffmpeg
-git clone https://github.com/daniele21/pausio.git
-cd pausio
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
-pausio studio
-```
-
-Il browser si apre su **http://127.0.0.1:8765** quando la porta è libera. Se è occupata da un altro servizio, Studio prova automaticamente **8766, 8767, ...**, senza terminare il processo esistente; il terminale mostra l'indirizzo effettivo e il browser apre quello corretto. Puoi scegliere la porta iniziale con `pausio studio --port 8877 --no-open`. Il blocco di sicurezza della cartella della sessione resta attivo: una seconda istanza non può usare contemporaneamente gli stessi dati locali. Il server usa solo loopback e **salva automaticamente la sessione sul Mac**, inclusa la trascrizione completa (con timestamp, modello e lingua) e una copia privata del video importato, per permettere il recupero dopo la chiusura o un'interruzione. La sezione Progetto offre **Annulla / Ripeti**, scorciatoie ⌘Z / ⌘⇧Z e **Elimina dati locali**. Il percorso predefinito su macOS è `~/Library/Application Support/Pausio/Studio`; puoi personalizzarlo con `pausio studio --data-dir /percorso/privato`. Chiudere Pausio **non elimina** il video salvato: usa esplicitamente «Elimina dati locali» per rimuoverlo. **Importa progetto / Esporta progetto** salva o ricostruisce i tagli, i sottotitoli, il mixer e i Video FX come comandi versionati in un file `.pausio.json` **v7**, senza includere il video. I file v1 e v2 sono importabili e vengono convertiti automaticamente in memoria. Undo/Redo conserva l'eventuale cronologia futura nel progetto portabile. Reimporta prima il video originale: il sistema verifica il suo SHA-256. Supporta MP4/MOV/MKV/WebM fino a 2 GiB. Importa, analizza le pause, rivedi gli intervalli da mantenere, **conferma il montaggio** ed esporta.
-
-La modalità **Simulazione** salta tra gli intervalli dell'originale, e può essere imprecisa. Con **Genera preview** produci invece un MP4 a 540×960 tramite lo stesso pipeline FFmpeg dell'export finale per ascoltare e verificare gli stacchi, prima di confermare il montaggio. Le maniglie sulla timeline salvano modifiche strutturate nel progetto e invalidano la preview precedente. La riproduzione nel browser richiede codec compatibili (consigliato MP4 H.264). La trascrizione usa un motore MLX Whisper indipendente, con pacchetti opzionali e download dei modelli solo con consenso. Restano da costruire audio cleanup e tagli semantici.
-
-Vedi [Guida Pausio Studio](docs/STUDIO_UI.md) per workflow, shortcut, privacy e limiti.
 
 ## Quickstart
 
@@ -177,7 +215,8 @@ These are guidance for coding agents. Pausio owns optional on-device ASR; weight
 - `src/pausio/media.py`: FFprobe / FFmpeg adapters.
 - `src/pausio/local_asr.py`: independent local MLX Whisper engine, offline-first model resolver.
 - `src/pausio/project_commands.py`: registro di istruzioni, Undo/Redo e formato portabile v2.
-- `src/pausio/studio_persistence.py`: checkpoint atomici, autosalvataggio privato e recupero dopo crash.
+- `src/pausio/production_tree*.py`, `production_*.py`: albero delle proposte v3 (store, servizio, composizione, finali, evidenze).
+- `src/pausio/studio.py`, `studio_v3_routes.py`: server locale di Studio v3; `studio_persistence.py`: blocco della cartella dati e lettore delle sessioni v10 per `migrate-legacy`.
 - `src/pausio/cli.py`: `studio`, `doctor`, `inspect`, `plan`, `transcribe`, `render`.
 - [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/DECISIONS.md) · [Roadmap](docs/ROADMAP.md) · [Dependencies/licensing](docs/DEPENDENCIES.md).
 
@@ -212,7 +251,7 @@ Restart Studio from the same terminal after changing PATH. With this fix, doctor
 **[Catalogo completo dei tool MCP/CLI e guida a quando usarli](docs/TOOL_CATALOG.md)**: 20 tool dichiarati dal server, comandi strutturati, prerequisiti, timebase, limiti e workflow editoriali. La disponibilità nella chat connessa va verificata separatamente.
 
 
-Il bridge `pausio mcp --studio-port 8765` espone un insieme verificabile di strumenti del progetto locale: lettura trascrizione, editing di tagli/sottotitoli/grafiche/Video FX/mixer e immagini già importate, preview e rendering finale **solo dopo approvazione manuale in Studio**. Ora espone anche un piccolo trasferimento base64 (massimo 512 KiB, con provenienza dichiarata) e il riutilizzo di immagini/audio già legati al progetto; non espone ancora preview dei frame al modello, B-roll video o import automatico di file generati in ChatGPT. Non è automaticamente collegato a ChatGPT web e non impiega una chiave di inferenza AI.
+Il bridge `pausio mcp` (scoperta automatica della porta, oppure `--studio-port 8765`) espone 35 strumenti: i 15 dell'albero delle proposte (panoramica, proposte, derivazioni, stati, confronto, render, evidenze, prontezza, export dei video già confermati) e 20 strumenti di analisi (take, campioni, libreria sonora, import di asset ≤512 KiB, HyperFrames, volto, benchmark VAD). Tutti richiedono l'accesso AI Director di progetto avviato in Studio; la conferma dei video finali resta solo umana. Non è automaticamente collegato a ChatGPT web e non impiega una chiave di inferenza AI.
 
 **[Guida pratica, tool disponibili e prova del collegamento](docs/CHATGPT_EDITOR_TRIAL.md)**. Per ChatGPT in cloud serve una connessione MCP autorizzata, ad esempio Secure MCP Tunnel quando disponibile, con requisiti di account e autenticazione separati dalla sottoscrizione ChatGPT.
 
@@ -242,98 +281,27 @@ La mappa «Volto/Overlay/Grafica/Split» serve a navigare l'unica timeline.
 L'agente usa i consueti comandi tipizzati `scene.template.add/update/remove`
 e il catalogo `pausio_get_scene_templates` (formato v10).
 
-## Recording sessions + local media library (preview)
+## Local media library (CLI)
 
-The first multi-take foundation is available from the CLI: create a session,
-import a batch of video takes, deduplicate originals by SHA-256 across sessions,
-prepare cached proxies and optionally cached local MLX transcripts, and open
-individual takes in independent existing Studio workspaces. No raw media upload
-and no implicit model download. See [the workflow and exact CLI commands](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
-The v10 editor remains single-source; the separate session workbench below
-supports v11 multi-source montage. Preparation batches are recoverable; uploads and renders remain transient.
-
-**Multi-take in Studio (increment 2/3):** open `pausio studio`, then **Sessioni
-multi-take**. Import several takes, prepare 360p/720p viewing proxies, create
-independent editorial variants, trim/reorder source clips, preview the actual
-render and explicitly approve/export a vertical MP4. Original video bytes
-remain local and deduplicated; v10 single-source projects still work. Use
-`--library-dir /Volumes/YourSSD/PausioLibrary` for an existing private media
-library. See [workflow and v11 limitations](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-23--session-workbench-and-v11-montage).
-
-
-**Take comparison and assisted montage (increment 4):** from the session UI,
-measure objective audio levels/quiet intervals, generate cached local Whisper
-transcripts, jump to source segments and add them to a variant. Export a
-selective evidence JSON with optional transcripts for manual ChatGPT/Claude
-review; import a validated per-variant proposal as one undoable edit.
-No automatic sharing, semantic scoring or export approval. See
-[the editorial handoff workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-4--take-comparison-and-human-reviewed-editorial-handoff).
-
-
-**Multi-take audio mastering (increment 5):** optional per-variant voice
-leveling, manual clip gain, lightweight stationary-noise reduction and
-two-pass EBU R128 loudness normalization in the same FFmpeg compiler.
-Preview/export measure actual decoded AAC and show source-selection,
-pre-master and final levels; settings are undoable and old v11 projects
-remain unprocessed by default. See
-[the mastering workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-5--multi-take-audio-mastering).
-
-**Multi-take multimodal evidence (increment 6):** select up to six short
-original-clock intervals in Studio, explicitly choose JPEG frames, original
-mono WAV, muted lightweight MP4 motion and optional cached transcripts,
-review locally, download a temporary bounded ZIP/individual files and
-manually attach to a compatible chat. No full-source upload or semantic
-inference in Pausio. The existing per-variant proposal review remains
-mandatory. [Usage and privacy](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#increment-6--multimodal-evidence-package).
-
-**Multi-take recovery and review:** Studio now checkpoints proxy, audio QC
-and transcription batches between takes. Resume with verified cache reuse,
-download a 360×640 montage review with audio, or grant local MCP clients
-temporary access to selected sample frames or sound.
-See [multi-take workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
+The private media library behind Studio is also scriptable: create a project
+(session), import takes (deduplicated by SHA-256), prepare cached proxies and
+optional local MLX transcripts, and clear the shared proxy cache:
+`pausio library create|list|add|show|prepare|path|clear-proxies`. No raw media
+upload and no implicit model download. The former `pausio library open
+--variant` (one v10 workspace per take) was removed with the v10 editor; use
+`pausio studio`. See [the media library notes](docs/MULTI_TAKE_MEDIA_WORKFLOW.md).
 
 ### Automatic local Studio discovery
 
 After updating, restart Studio once so it publishes its actual port. Use `pausio mcp` (without `--studio-port`) for automatic discovery; explicit ports remain supported. For a custom Studio `--data-dir`, pass the same directory to `pausio mcp --data-dir`. On macOS the default private descriptor is `~/Library/Application Support/Pausio/Studio/service.json`. TunnelPulse can use this file as its optional discovery input while retaining the configured loopback path and identity marker. Existing tunnel profiles need a one-time removal of `--studio-port 8765` to opt in. Never expose the Studio HTTP port directly.
 
-In the multi-take workbench, grant only the selected takes and separate transcript/preparation permissions before invoking the scoped MCP tools. Discovery supplies the HTTP port, never the sharing grant. Existing v10 projects remain in their private Studio directory; the media library is separate. A connector may need to refresh its MCP tool catalog after upgrade.
+Discovery supplies the HTTP port, never the sharing grant: start the AI Director in Studio (one project-scoped grant). A connector may need to refresh its MCP tool catalog after upgrade.
 
-### Multi-take editing parity (development)
-
-In **Sessioni multi-take → Montaggio**, each timeline clip now has
-**Analizza pause** with a separate AI Natural review/apply step. The montage
-also exposes **Sottotitoli** (reuse cached take transcripts, edit text/timing,
-font/style/position) and **Video FX** (manual zoom/motion and dip-black).
-These use typed history and the same FFmpeg preview/export engine alongside
-clip gain/mastering. See the [parity workflow](docs/MULTI_TAKE_MEDIA_WORKFLOW.md#parity-increment--ai-natural-subtitles-and-motion-in-montaggio).
-The single-take editor remains supported; multi-take composition and scoped MCP authoring are available on the v11 development branch.
-
-### AI-native multi-take authoring (development)
-
-From Montaggio, authorize proposals for the selected variant. An external
-MCP client can read the scoped timeline, stage typed edit batches, analyze
-pauses, prepare transcripts, suggest motion, add editorial scenes and render
-a local review preview. The creator reviews and applies each batch; final
-approval/export stay in Studio. Separate per-revision switches authorize real
-preview JPEG/WAV samples. See the [UI/MCP parity matrix](docs/UI_MCP_PARITY.md)
-for exact tool contracts, permissions and remaining gaps. v11 includes imported audio, role buses, fades and source offsets, PIP images,
-silent MP4/MOV B-roll, and graphic overlays. Bounded agent asset import
-requires a separate grant; the local picker handles larger files. Optional
-`pip install '.[face]'` enables stable-face crop proposals; no dynamic tracking.
-The live connector still needs a catalog refresh and real-client QA.
-
-### AI Director (v11)
-
-In the main Monta con AI card select a draft (or create one by leaving
-Nuovo montaggio selected), review the permissions and click **Avvia AI Director** once.
-Optional individual permissions and proposal-only mode are in the collapsed settings.
-If Studio reports a version mismatch after git pull, stop and restart the running Studio process. The default is 60 minutes; for longer work explicitly select **Mantieni attivo fino a revoca o chiusura di Studio** in the collapsed settings before starting. That option has no clock deadline while Studio is running, does not persist after restart and retains the same grant budgets. The
-connected AI can inspect authorized media, apply reversible typed draft edits,
-render and inspect previews, and iterate without accepting each batch.
-Revoke at any time; final approval/export remain human-only. Proposal-only mode
-remains available. See [the Director workflow](docs/AI_DIRECTOR.md) and
-[UI/MCP parity](docs/UI_MCP_PARITY.md).
-Multi-take voice trials use webrtcvad-wheels locally. Update the editable install and restart Studio and the MCP bridge to load the new preset. See docs/UI_MCP_PARITY.md.
+The multi-take workbench (`/library`), its variant-bound grants and its MCP
+tools were replaced by Studio v3; see [AI Director](docs/AI_DIRECTOR.md),
+[UI/MCP parity](docs/UI_MCP_PARITY.md) and Appendix A of the
+[production tree plan](docs/PRODUCTION_TREE_PLAN.md) for where each capability
+moved.
 
 ### Offline Silero trials
 Install the optional ONNX model and runtime with

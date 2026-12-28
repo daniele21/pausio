@@ -3,15 +3,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sqlite3
 from pathlib import Path
 
 from pausio.library_media import PROXY_PROFILES
-from pausio.media import MediaError, probe
+from pausio.media import MediaError
 from pausio.local_asr import LocalASRError, DEFAULT_ASR_MODEL, ASR_MODELS, LANGUAGES
-from pausio.media_library import MediaLibrary, LibraryError, GIB, MAX_BATCH, _id
-from pausio.studio import StudioWorkspace, run_studio
+from pausio.media_library import MediaLibrary, LibraryError, GIB, MAX_BATCH
 
 
 def add_library_parser(commands: argparse._SubParsersAction) -> None:
@@ -43,13 +41,6 @@ def add_library_parser(commands: argparse._SubParsersAction) -> None:
     keys.add_argument("--transcript-key", help="Transcript cache key from show or prepare")
     clear = action.add_parser("clear-proxies", help="Inspect or explicitly clear shared disposable proxy cache")
     clear.add_argument("--confirm", action="store_true", help="Delete proxies for all sessions (not originals or transcripts)")
-    launch = action.add_parser("open", help="Open one take in a persistent independent v10 Studio workspace")
-    launch.add_argument("session")
-    launch.add_argument("asset")
-    launch.add_argument("--variant", default="default", help="Independent editing workspace ID")
-    launch.add_argument("--transcript-key", help="Explicit cached transcript to attach if no prior transcript exists")
-    launch.add_argument("--port", type=int, default=8765)
-    launch.add_argument("--no-open", action="store_true")
 
 
 def _batch(items, operation) -> tuple[dict, int]:
@@ -72,52 +63,9 @@ def _batch(items, operation) -> tuple[dict, int]:
     return {"results": results, "failed": failed}, 2 if failed else 0
 
 
-def open_take(library: MediaLibrary, session: str, asset: str, variant: str,
-              transcript_key: str | None = None) -> StudioWorkspace:
-    """Open the canonical Studio editor, not a second editing implementation."""
-    source = library.original(session, asset)
-    directory = library.workspace_path(session, asset, _id(variant))
-    workspace = StudioWorkspace(data_dir=directory)
-    try:
-        # Never silently replace an existing edit or repair failed recovery.
-        if workspace.recovery_warning:
-            raise LibraryError("Workspace recovery warning; inspect the saved project before reopening.")
-        if workspace.tape is not None:
-            if workspace.media_sha256 != asset:
-                raise LibraryError("Workspace contains a different original. Use another variant ID.")
-            if transcript_key is not None and workspace.transcript is None:
-                transcript = library.transcript(session, asset, transcript_key)
-                workspace.store.save(workspace.tape, workspace.source, transcript=transcript)
-                workspace.transcript = transcript
-            return workspace
-        label = next(t["label"] for t in library.list_media(session) if t["asset_id"] == asset)
-        # Registry may reuse identically-hashed bytes first imported with a
-        # different extension. The staged suffix follows the verified asset.
-        candidate, _ = workspace.begin_import(source.name)
-        try:
-            # Workspace and library share a storage root. A hardlink only
-            # creates a second directory entry, not a second copy of the media.
-            # Existing Studio writes new files; it never mutates its source.
-            os.link(source, candidate)
-            info = probe(candidate)
-            workspace.finish_import(candidate, label, info, asset)
-        except BaseException:
-            workspace.abort_import(candidate)
-            raise
-        if transcript_key is not None:
-            transcript = library.transcript(session, asset, transcript_key)
-            workspace.store.save(workspace.tape, workspace.source, transcript=transcript)
-            workspace.transcript = transcript
-        return workspace
-    except BaseException:
-        workspace.close()
-        raise
-
-
 def run_library(args: argparse.Namespace) -> int:
     if not 1 <= args.max_gib <= 64:
         raise LibraryError("--max-gib must be between 1 and 64.")
-    workspace = None
     with MediaLibrary(args.data_dir, max_asset_bytes=args.max_gib * GIB) as library:
         action = args.library_action
         status = 0
@@ -148,12 +96,7 @@ def run_library(args: argparse.Namespace) -> int:
             result = {"path": str(path), "kind": kind}
         elif action == "clear-proxies":
             result = library.clear_proxies(confirm=args.confirm)
-        elif action == "open":
-            workspace = open_take(library, args.session, args.asset, args.variant, args.transcript_key)
         else:
             raise LibraryError("Unknown library action.")
-    if workspace is not None:
-        run_studio(port=args.port, open_browser=not args.no_open, workspace=workspace, library_directory=args.data_dir)
-        return 0
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return status

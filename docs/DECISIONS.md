@@ -905,3 +905,55 @@ code keeps its current rules.
 **Consequences.** New schema `pausio-production-tree-v3`, `/api/v3` routes and a
 reduced MCP catalog; idempotent non-destructive migration from v2; the
 trust-boundary change needs adversarial tests before merge to `main`.
+
+## ADR — Switch to v3 at `/` (traccia I, M6)
+
+**Status:** accepted (owner decision, 2026-12-28). Supersedes point 6 of the
+ADR above where it required a fully green checklist before removal.
+
+**Decision.** Studio v3 (the proposal tree app built from
+`studio_web/studio.html`) is the only UI and is served at `/`, with `/studio`
+kept as an alias; its hashed bundles are served from `/assets/` out of
+`src/pausio/studio_static/app/`. `/capture` stays. Removed at once:
+- the v10 single-source editor (`index.html`, `app.js`, `styles.css`, its
+  `*_ui.js/css`) and its HTTP surface (`/api/state`, `/api/command`,
+  `/api/jobs`, `/api/import`, `/api/audio/*`, `/api/image/*`,
+  `/api/project/*`, `/api/observation/*`, `/api/media|preview|export`, …);
+  `StudioWorkspace` now only owns the Studio data folder, the single-process
+  lock and the MCP service descriptor;
+- the `/library` workbench and the `/api/library/*` actions used only by it or
+  by workflow v2 (variants, commands, jobs, batches, proposals, packs,
+  readiness/compare/experiments, notebook v1, `workflow-*`, media reads);
+- the React workflow v2 app at `/workflow`;
+- 49 MCP tools (v10, workflow v1/v2 and variant-bound montage tools), each
+  mapped to its v3 destination in `LEGACY_TOOL_DESTINATIONS` (Appendix A);
+  the 20 tools that stay accept only the project-grant branch;
+- variant-bound AI Director grants: `grant-session` accepts only the project
+  grant;
+- CLI `pausio library open --variant`.
+
+`/workflow`, `/library` and `/index.html` redirect (308) to `/`. Data are
+not deleted: `pausio migrate-legacy` converts v10 folders and `pausio
+migrate-v3` converts v11 montages and workflow v2.
+
+**Kept on purpose** (used by v3, `/capture`, MCP or the migrations): library
+`upload`, `composition-upload` (for the pending v3 «Inserti»),
+`clear-proxies` (pending «Dati locali»), `brand-profiles(-save/-delete)`
+(pending «Risorse › Brand kit»), `grant-session`/`revoke-session`,
+`session-tools`; `studio_persistence.py` (lock and the v10 reader of
+`migrate-legacy`); the v11 tape, reducer, renderer and the service modules v3
+composes with (`montage_access` limiters and command validation,
+`editorial_workflow` validators, `editorial_workflow_service` brand and video
+helpers, `sound_*`, `montage_readiness`, `montage_compare`, …). Their variant
+handlers are no longer reachable from HTTP or MCP and are left for a
+follow-up dead-code cleanup.
+
+**Consequences.** Parity gaps are recorded in
+[PRODUCTION_TREE_PARITY_CHECKLIST.md](PRODUCTION_TREE_PARITY_CHECKLIST.md)
+(◐/☐ rows: missing Playwright on `tests/browser/v3/`, no portable project
+import/export, no recipe expansion tool, no «Dati locali», «Brand kit»,
+«Inserti», «Inquadratura» screens yet); the editor-command UI is a proposed
+waiver (A22) that still needs explicit owner confirmation. AGENTS.md rules
+about `app.js`, classic `studio_static` scripts, variant-bound grants,
+`/library`, the variant selector and workflow v2 were replaced by v3 rules.
+

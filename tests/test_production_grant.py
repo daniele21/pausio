@@ -54,7 +54,6 @@ class ProjectGrantLiveTests(unittest.TestCase):
         self.service = self.server.library_studio
         self.service.mutate("create", {"session": "shoot", "title": "Progetto"})
         self.service.mutate("create", {"session": "other", "title": "Altro"})
-        self.service.mutate("variant", {"session": "shoot", "variant": "draft-a"})
         self.takes = [self._import("shoot", path) for path in self.files[:2]]
         self.foreign = self._import("other", self.files[2])
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -214,25 +213,18 @@ class ProjectGrantLiveTests(unittest.TestCase):
         self.assertEqual(restarted.access.summary(), {"active": False})
         restarted.close()
 
-    def test_legacy_variant_director_grant_cannot_call_v3_tools(self):
-        legacy = {"session": "shoot", "assets": [self.takes[0]], "text": True, "prepare": True,
-                  "variant": "draft-a", "edit": True, "director": "full"}
-        status, result = self._post("/api/library/grant-session", legacy)
-        self.assertEqual(status, 200, result)
-        self.assertFalse(result["project"])
-        scope = self.sessions()[0]["scope"]
-        with patch.object(service, "get_tree") as get_tree:
-            with self.assertRaises(ProductionToolError) as ctx:
-                self.v3("pausio_get_overview", scope=scope)
-        get_tree.assert_not_called()
-        self.assertEqual(ctx.exception.payload["code"], "forbidden")
+    def test_variant_bound_grants_are_refused_since_the_switch(self):
+        for legacy in ({"session": "shoot", "assets": [self.takes[0]], "text": True, "prepare": True,
+                        "variant": "draft-a", "edit": True, "director": "full"},
+                       {"session": "shoot", "assets": list(self.takes), "text": True, "prepare": True}):
+            with self.subTest(keys=sorted(legacy)):
+                status, result = self._post("/api/library/grant-session", legacy)
+                self.assertEqual(status, 400, result)
+                self.assertIn("progetto", result["error"])
+        self.assertEqual(self.sessions(), [])
         self.assertIsNone(self.service.access.last_seen_at)
-        # The legacy variant tools still work exactly as before.
-        montage = call_tool("pausio_get_montage", {"scope": scope, "variant": "draft-a"}, self.client)
-        self.assertEqual(montage["variant"], "draft-a")
-        self.assertIsInstance(self.service.access.last_seen_at, int)
 
-    def test_project_grant_covers_take_tools_but_not_variant_montage_tools(self):
+    def test_project_grant_covers_take_tools_and_removed_montage_tools_are_gone(self):
         self.grant()
         scope = self.sessions()[0]["scope"]
         takes = call_tool("pausio_list_takes", {"scope": scope}, self.client)["takes"]
@@ -243,41 +235,16 @@ class ProjectGrantLiveTests(unittest.TestCase):
         with self.assertRaises(MCPToolError):
             call_tool("pausio_get_take_evidence", {"scope": scope, "asset_id": self.foreign,
                                                    "include_transcript": False}, self.client)
-        with self.assertRaisesRegex(MCPToolError, "variante"):
-            call_tool("pausio_get_montage", {"scope": scope, "variant": "draft-a"}, self.client)
-        # Legacy montage writes are not part of the project grant (reads stay).
-        for name, args in (("pausio_create_variant", {"variant": "agent-made"}),
-                           ("pausio_duplicate_variant", {"source_variant": "draft-a", "variant": "agent-copy"})):
-            with self.assertRaisesRegex(MCPToolError, "pausio_propose"):
-                call_tool(name, {"scope": scope, **args}, self.client)
-        listed = call_tool("pausio_list_variants", {"scope": scope}, self.client)
-        self.assertEqual([v["variant"] for v in listed["variants"]], ["draft-a"])
-        self.assertFalse(listed["variants"][0]["editable"])
-
-    def test_approving_a_legacy_variant_does_not_end_the_project_grant(self):
-        revision = self.service.state("shoot", "draft-a")["project"]["revision"]
-        self.service.mutate("command", {"session": "shoot", "variant": "draft-a", "revision": revision,
-                                        "type": "clip.add", "payload": {"asset_id": self.takes[0],
-                                                                        "start_ms": 0, "end_ms": 1000}})
-        self.grant()
-        scope = self.sessions()[0]["scope"]
-        revision = self.service.state("shoot", "draft-a")["project"]["revision"]
-        self.service.mutate("command", {"session": "shoot", "variant": "draft-a", "revision": revision,
-                                        "type": "timeline.approve", "payload": {}})
-        self.assertEqual(self.sessions()[0]["scope"], scope)
-        # Legacy behaviour is unchanged: approval still ends a variant-bound Director grant.
-        self.service.mutate("variant", {"session": "shoot", "variant": "draft-b"})
-        status, _ = self._post("/api/library/grant-session", {
-            "session": "shoot", "assets": [self.takes[0]], "text": True, "prepare": True,
-            "variant": "draft-b", "edit": True, "director": "full"})
-        self.assertEqual(status, 200)
-        revision = self.service.state("shoot", "draft-b")["project"]["revision"]
-        self.service.mutate("command", {"session": "shoot", "variant": "draft-b", "revision": revision,
-                                        "type": "clip.add", "payload": {"asset_id": self.takes[0],
-                                                                        "start_ms": 0, "end_ms": 1000}})
-        self.service.mutate("command", {"session": "shoot", "variant": "draft-b", "revision": revision + 1,
-                                        "type": "timeline.approve", "payload": {}})
-        self.assertEqual(self.sessions(), [])
+        for name, args in (("pausio_get_montage", {"variant": "draft-a"}),
+                           ("pausio_create_variant", {"variant": "agent-made"}),
+                           ("pausio_list_variants", {})):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(MCPToolError, "removed"):
+                    call_tool(name, {"scope": scope, **args}, self.client)
+                # Studio refuses them too, whatever client sends them.
+                with self.assertRaises(MCPToolError):
+                    self.client.request("POST", "/api/library/session-tools",
+                                        {"operation": name, "arguments": {"scope": scope, **args}})
 
     def test_take_added_after_the_grant_is_not_silently_covered(self):
         self.grant()

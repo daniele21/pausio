@@ -1,5 +1,5 @@
 // Vitest config for the Studio v3 component/behaviour tests. Kept separate
-// from vite.config.ts so the two-entry production build stays untouched.
+// from vite.config.ts so the production build config stays minimal.
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 

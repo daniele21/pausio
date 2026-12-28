@@ -17,7 +17,7 @@ description: Use when testing, auditing or accepting Pausio Studio changes for b
 
 ## Playwright test runner
 
-Run `python -m pip install "playwright>=1.55,<2"`, `python -m playwright install chromium`, then `python -m unittest discover -s tests/browser -v`. On GitHub, `.github/workflows/playwright-ui.yml` launches real headless Chromium and stores screenshots/layout JSON under the `pausio-playwright-ui-audit` Actions artifact. Inspect screenshots as well as pass/fail status. Test with synthetic nonprivate media only.
+Run `python -m pip install "playwright>=1.55,<2"`, `python -m playwright install chromium`, then `python -m unittest discover -s tests/browser -v` (Capture) and the Studio v3 suites in `tests/browser/v3/`. On GitHub, `.github/workflows/playwright-ui.yml` launches real headless Chromium and stores screenshots/layout JSON under the `pausio-playwright-ui-audit` Actions artifact. Inspect screenshots as well as pass/fail status. Test with synthetic nonprivate media only.
 
 Minimum targets: 1440x900, 1024x768, 768x900, 390x844 and 320x700; initial and editing-loaded states. Screen-reader and real Mac Safari quality are distinct and remain manual acceptance gates.
 

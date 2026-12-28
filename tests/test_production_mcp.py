@@ -85,11 +85,20 @@ def project_body(**overrides):
     return {k: v for k, v in body.items() if v is not ...}
 
 
-def legacy_grant(studio):
-    """A real legacy (proposal-only, variant-free) grant on the same takes."""
-    access = SessionAccess()
-    access.grant(studio, {"session": "shoot", "assets": [A, B], "text": True, "prepare": True})
-    return access
+LEGACY_BODIES = (
+    {"session": "shoot", "assets": [A, B], "text": True, "prepare": True},
+    {"session": "shoot", "assets": [A, B], "text": True, "prepare": True, "variant": "v", "edit": True,
+     "director": "full"},
+)
+
+
+def assert_legacy_grants_refused(test, studio):
+    """Since the switch to v3 the only grant is the project grant."""
+    for body in LEGACY_BODIES:
+        access = SessionAccess()
+        with test.assertRaises(LibraryError):
+            access.grant(studio, dict(body))
+        test.assertFalse(access.summary()["active"])
 
 
 def call(access, studio, op, **args):
@@ -124,7 +133,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(len(catalog.PRODUCTION_TOOLS), 15)
         self.assertTrue(catalog.PRODUCTION_TOOL_NAMES.isdisjoint(catalog.LEGACY_TOOL_NAMES))
-        self.assertEqual(names[:69], list(catalog.LEGACY_TOOL_NAMES))
+        self.assertEqual(names[:20], list(catalog.STAYING_TOOL_NAMES))
 
         def walk(schema, path):
             kind = schema.get("type")
@@ -206,14 +215,19 @@ class CatalogTests(unittest.TestCase):
                 self.assertIn(function, service.OWNERS)
 
     def test_every_legacy_tool_has_a_destination(self):
-        """Capability non-regression (plan Appendix A): no tool may vanish unmapped."""
+        """Capability non-regression (plan Appendix A): no tool may vanish unmapped.
+
+        At the switch to v3 every tool not marked "stays" was removed from the
+        catalog; each one must still map to tools that exist."""
         legacy = set(catalog.LEGACY_TOOL_NAMES)
         self.assertEqual(len(legacy), 69)
         self.assertEqual(set(catalog.LEGACY_TOOL_DESTINATIONS), legacy)
         current = {t["name"] for t in catalog.TOOLS}
-        self.assertEqual(legacy - current, set(), "a legacy tool disappeared from the catalog")
-        self.assertEqual(current - legacy - catalog.PRODUCTION_TOOL_NAMES, set(), "new tool without classification")
         stays = {name for name, dest in catalog.LEGACY_TOOL_DESTINATIONS.items() if dest == "stays"}
+        self.assertEqual(stays - current, set(), "a tool that stays disappeared from the catalog")
+        self.assertEqual(current & catalog.REMOVED_TOOL_NAMES, set(), "a removed tool is still declared")
+        self.assertEqual(catalog.REMOVED_TOOL_NAMES, legacy - stays)
+        self.assertEqual(current - legacy - catalog.PRODUCTION_TOOL_NAMES, set(), "new tool without classification")
         for name, destination in catalog.LEGACY_TOOL_DESTINATIONS.items():
             with self.subTest(tool=name):
                 if destination == "stays":
@@ -237,19 +251,18 @@ class CatalogTests(unittest.TestCase):
                              "pausio_prepare_takes", "pausio_prepare_samples"}
         bridge_local = {"pausio_get_capabilities", "pausio_get_scene_templates"}
         self.assertEqual(stays, session_any_grant | bridge_local | director_project_tools.OPERATIONS)
-        branches = {**catalog.TOOL_ARGUMENT_BRANCHES,
-                    "pausio_analyze_montage_pauses": catalog.PAUSE_ANALYSIS_BRANCHES}
+        branches = catalog.TOOL_ARGUMENT_BRANCHES
         for name in director_project_tools.OPERATIONS - {"pausio_read_shared_sample"}:
             self.assertTrue(catalog.PROJECT_BRANCHES & set(branches[name]), name)
 
     def test_capabilities_advertise_v3_honestly(self):
         report = catalog.capabilities_report()
-        self.assertEqual(report["tool_count"], 84)
+        self.assertEqual(report["tool_count"], 35)
         self.assertTrue(catalog.PRODUCTION_TOOL_NAMES <= set(report["tool_names"]))
         v3 = report["production_tree_v3"]
         self.assertIn("project=true", v3["grant"])
         self.assertIn("approve finals", v3["human_only"])
-        self.assertFalse(report["feature_flags"]["final_approval_export"]["available"])
+        self.assertFalse(report["feature_flags"]["final_approval"]["available"])
         self.assertEqual(report["feature_flags"]["project_director_grant"]["requires"], ["human_in_studio", "all_takes"])
         # The M0 stubs are pending; the brand kit is implemented here.
         status = catalog.production_service_status()
@@ -474,9 +487,7 @@ class DispatcherTests(unittest.TestCase):
             self.assertToolError(call(self.access, self.studio, "pausio_get_overview", scope="0" * 32), "forbidden")
             self.assertToolError(self.access.handle(self.studio, {"operation": "pausio_get_overview",
                                                                   "arguments": ["scope", self.scope]}), "forbidden")
-            legacy = legacy_grant(self.studio)
-            self.assertFalse(legacy.summary()["project"])
-            self.assertToolError(call(legacy, self.studio, "pausio_get_overview", scope=legacy.scope), "forbidden")
+            assert_legacy_grants_refused(self, self.studio)
             old = self.scope
             self.access.revoke()
             self.assertToolError(call(self.access, self.studio, "pausio_get_overview", scope=old), "forbidden")
@@ -643,15 +654,13 @@ class DispatcherTests(unittest.TestCase):
         with patch("pausio.session_access.time.time", return_value=1_800_000_100):
             call(self.access, self.studio, "pausio_list_takes", scope=self.scope)  # legacy tool, same grant
         self.assertEqual(self.access.last_seen_at, 1_800_000_100)
-        # A legacy grant using its own scope on a v3 tool is not v3 activity.
-        legacy = legacy_grant(self.studio)
-        call(legacy, self.studio, "pausio_get_overview", scope=legacy.scope)
-        self.assertIsNone(legacy.last_seen_at)
-        call(legacy, self.studio, "pausio_list_takes", scope=legacy.scope)
-        self.assertIsNotNone(legacy.last_seen_at)
+        # A call presenting a wrong scope is not Director activity.
+        with patch("pausio.session_access.time.time", return_value=1_800_000_200):
+            call(self.access, self.studio, "pausio_get_overview", scope="0" * 32)
+            with self.assertRaises(LibraryError):
+                call(self.access, self.studio, "pausio_list_takes", scope="0" * 32)
         self.assertEqual(self.access.director_status("shoot"), {"active": True, "last_seen_at": 1_800_000_100})
         self.assertEqual(self.access.director_status("other"), {"active": False, "last_seen_at": None})
-        self.assertEqual(legacy.director_status("shoot"), {"active": False, "last_seen_at": None})
         self.access.grant(self.studio, project_body())
         self.assertIsNone(self.access.last_seen_at)
         self.access.revoke()

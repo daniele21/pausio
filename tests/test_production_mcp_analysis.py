@@ -88,7 +88,7 @@ class ArgumentBranchCatalog(unittest.TestCase):
     """Declared branches, bridge pre-check and capabilities agree (no Studio)."""
 
     def branches(self):
-        return {**catalog.TOOL_ARGUMENT_BRANCHES, "pausio_analyze_montage_pauses": catalog.PAUSE_ANALYSIS_BRANCHES}
+        return catalog.TOOL_ARGUMENT_BRANCHES
 
     def test_branches_are_closed_bounded_and_match_the_flat_schema(self):
         schemas = {t["name"]: t["inputSchema"] for t in catalog.TOOLS}
@@ -98,8 +98,9 @@ class ArgumentBranchCatalog(unittest.TestCase):
                 self.assertTrue(set(flat["required"]) <= set.intersection(*(set(b["required"]) for b in branches.values())))
                 for name, branch in branches.items():
                     self.assertTrue(set(branch["properties"]) <= set(flat["properties"]), name)
-                    if name not in catalog.LEGACY_BRANCHES:
-                        _walk(self, branch, f"{tool}.{name}")
+                    _walk(self, branch, f"{tool}.{name}")
+                    # Since the switch no branch binds to a variant tape.
+                    self.assertFalse({"variant", "revision", "clip_id", "version"} & set(branch["properties"]))
                     if name in catalog.PROJECT_BRANCHES:
                         self.assertFalse({"variant", "revision", "clip_id", "version"} & set(branch["properties"]))
                         self.assertEqual(branch["required"][0], "scope")
@@ -112,7 +113,7 @@ class ArgumentBranchCatalog(unittest.TestCase):
         frame = {"scope": SCOPE, "asset_id": A64, "at_ms": 100}
         cases = [
             ("pausio_get_take_frame", frame, "project"),
-            ("pausio_get_take_frame", {**frame, "variant": "a", "revision": 1}, "variant"),
+            ("pausio_get_take_frame", {**frame, "variant": "a", "revision": 1}, None),
             ("pausio_get_take_frame", {**frame, "variant": "a"}, None),
             ("pausio_get_take_frame", {**frame, "at_ms": 3_600_001}, None),
             ("pausio_get_take_audio", {"scope": SCOPE, "asset_id": A64, "start_ms": 0, "duration_ms": 499}, None),
@@ -128,13 +129,13 @@ class ArgumentBranchCatalog(unittest.TestCase):
             ("pausio_prepare_takes", {"scope": SCOPE, "assets": [A64], "kind": "audio-qc"}, "audio_qc"),
             ("pausio_prepare_takes", {"scope": SCOPE, "assets": [A64], "kind": "transcript", "profile": "720p"}, None),
             ("pausio_prepare_takes", {"scope": SCOPE, "assets": [A64], "kind": "audio-qc", "model": "x"}, None),
-            ("pausio_list_shared_samples", {}, "studio_consent"),
+            ("pausio_list_shared_samples", {}, None),
             ("pausio_list_shared_samples", {"scope": SCOPE}, "project"),
             ("pausio_plan_sound_direction", {"scope": SCOPE, "node_id": "lk-1"}, "project"),
             ("pausio_plan_sound_direction", {"scope": SCOPE, "node_id": "lk-1",
                                              "settings": {"music": None, "intensity": "balanced"}}, "project"),
             ("pausio_plan_sound_direction", {"scope": SCOPE, "node_id": "lk-1", "settings": {"music": None}}, None),
-            ("pausio_plan_sound_direction", {"scope": SCOPE, "variant": "a", "revision": 1, "version": 0}, "variant"),
+            ("pausio_plan_sound_direction", {"scope": SCOPE, "variant": "a", "revision": 1, "version": 0}, None),
             ("pausio_plan_sound_direction", {"scope": SCOPE, "variant": "a", "revision": 1, "version": 0,
                                              "node_id": "lk-1"}, None),
             ("pausio_analyze_montage_face", {"scope": SCOPE, "node_id": "cu-1", "clip_index": 0, "start_ms": 0,
@@ -181,8 +182,8 @@ class ArgumentBranchCatalog(unittest.TestCase):
         studio.request.assert_not_called()
         call_tool("pausio_get_take_frame", {"scope": SCOPE, "asset_id": A64, "at_ms": 100}, studio)
         self.assertEqual(studio.request.call_args.args[1], "/api/library/session-tools")
-        call_tool("pausio_list_shared_samples", {}, studio)
-        self.assertEqual(studio.request.call_args.args[1:], ("/api/library/read-pack", {}))
+        with self.assertRaises(MCPToolError):
+            call_tool("pausio_list_shared_samples", {}, studio)   # the Studio pack-consent branch was removed
         call_tool("pausio_read_shared_sample", {"scope": SCOPE, "sample_id": "s01", "kind": "frames"}, studio)
         self.assertEqual(studio.request.call_args.args[2]["operation"], "pausio_read_shared_sample")
 
@@ -190,9 +191,8 @@ class ArgumentBranchCatalog(unittest.TestCase):
         report = catalog.capabilities_report()
         self.assertLess(len(json.dumps(report)), 24 * 1024)
         branches = report["tool_argument_branches"]
-        self.assertEqual(branches["pausio_analyze_montage_pauses"], catalog.PAUSE_ANALYSIS_BRANCHES)
-        self.assertEqual(branches["pausio_get_take_frame"], {"variant": "scope variant revision asset_id at_ms",
-                                                             "project": "scope asset_id at_ms"})
+        self.assertEqual(branches["pausio_analyze_montage_pauses"], {"project_benchmark": "scope assets"})
+        self.assertEqual(branches["pausio_get_take_frame"], {"project": "scope asset_id at_ms"})
         self.assertEqual(branches["pausio_plan_sound_direction"]["project"], "scope node_id settings? director?")
         self.assertIn("analysis_job", report["production_tree_v3"]["stays"])
 
@@ -721,31 +721,22 @@ class ProjectGrantAnalysisLive(unittest.TestCase):
         self.refused("pausio_analyze_montage_face", "Limite", node_id=path["cut"], clip_index=0, start_ms=0,
                      end_ms=1000, zoom_pct=110)
 
-    def test_trust_boundary_legacy_grants_scopes_and_other_projects(self):
-        # No grant, then a legacy variant-bound full Director grant on the same takes.
+    def test_trust_boundary_refused_grants_scopes_and_other_projects(self):
+        # No grant, then a variant-bound grant (refused since the switch to v3).
         with self.assertRaises(MCPToolError):
             call_tool("pausio_get_take_frame", {"scope": SCOPE, "asset_id": self.a, "at_ms": 100}, self.client)
-        self.studio.mutate("variant", {"session": self.session, "variant": "draft-a"})
         status, _ = self.post("/api/library/grant-session", {
             "session": self.session, "assets": [self.a, self.b], "text": True, "prepare": True,
             "variant": "draft-a", "edit": True, "director": "full"})
-        self.assertEqual(status, 200)
-        self.scope = call_tool("pausio_list_sessions", {}, self.client)["sessions"][0]["scope"]
-        legacy = self.reply("pausio_get_take_frame", variant="draft-a", revision=0, asset_id=self.a, at_ms=100)
-        self.assertFalse(legacy["isError"])
-        self.assertEqual(legacy["structuredContent"]["variant"], "draft-a")  # legacy shape unchanged
-        for name, args in (("pausio_get_take_frame", {"asset_id": self.a, "at_ms": 100}),
-                           ("pausio_get_sound_library", {}),
-                           ("pausio_list_shared_samples", {}),
-                           ("pausio_analyze_montage_pauses", {"assets": [self.a]})):
-            with self.subTest(legacy=name):
-                self.refused(name, None, **args)
-        # The project grant replaces it; variant branches are refused with guidance.
-        old = self.scope
+        self.assertEqual(status, 400)
+        self.assertEqual(call_tool("pausio_list_sessions", {}, self.client), {"sessions": []})
+        # The project grant; variant arguments are refused with guidance.
         self.grant()
-        self.refused("pausio_get_take_frame", "ometti variant", variant="draft-a", revision=0, asset_id=self.a,
+        old = self.scope
+        self.refused("pausio_get_take_frame", "variant", variant="draft-a", revision=0, asset_id=self.a,
                      at_ms=100)
-        self.refused("pausio_get_sound_library", "ometti variant", variant="draft-a")
+        self.refused("pausio_get_sound_library", "variant", variant="draft-a")
+        self.grant()
         with self.assertRaises(MCPToolError):
             call_tool("pausio_get_take_frame", {"scope": old, "asset_id": self.a, "at_ms": 100}, self.client)
         # Nodes of another project never resolve under this grant.

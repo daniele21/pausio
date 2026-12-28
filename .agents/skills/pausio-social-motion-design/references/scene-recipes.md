@@ -1,5 +1,7 @@
 # Scene recipes (SP-04) — working examples
 
+> **Since the switch to v3** the variant-bound montage tools were removed (Appendix A of docs/PRODUCTION_TREE_PLAN.md): `pausio_validate_montage_edits` → `dry_run` of `pausio_propose`/`pausio_derive_proposal`; `pausio_get_montage_readiness` → `pausio_get_readiness` (node); `pausio_prepare_montage_preview` → `pausio_render_proposals` (kind `preview`/`excerpt`); `pausio_get_montage_frame`/`_audio` → `pausio_get_proposal_frame`/`_audio`; `pausio_get_montage_job` → `pausio_get_job`; `pausio_get_montage` → `pausio_get_proposal`/`pausio_get_overview`. Arguments are `scope` plus `node_id`(s), never `variant`/`revision`. **Gap:** no v3 tool expands a recipe any more (it was a `pausio_validate_montage_edits` option); the examples below show the exact commands and geometry to write by hand in a look proposal (`pausio_get_scene_templates` still lists the recipes). Tracked in the parity checklist (A10).
+
 A recipe is a read-only plan, not a command: Pausio expands it into ordinary
 `graphic.overlay.add`, `scene.template.add` and `image.overlay.add` rows plus a
 geometry report. Source of truth: `src/pausio/scene_recipes.py`; catalog in

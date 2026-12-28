@@ -154,13 +154,15 @@ class V3RoutesHttp(unittest.TestCase):
         self.assertEqual((status, payload["code"]), (400, "invalid_argument"))
 
     def test_studio_page_is_served_only_when_built(self):
-        status, raw = self._http("GET", "/studio")
-        built = (STATIC_DIR / "workflow" / "studio.html").is_file()
-        if built:
-            self.assertEqual(status, 200)
-            self.assertIn(b"<div id=\"root\"", raw)
-        else:
-            self.assertEqual(status, 404)
+        built = (STATIC_DIR / "app" / "studio.html").is_file()
+        for path in ("/", "/studio", "/studio/"):
+            with self.subTest(path=path):
+                status, raw = self._http("GET", path)
+                if built:
+                    self.assertEqual(status, 200)
+                    self.assertIn(b"<div id=\"root\"", raw)
+                else:
+                    self.assertEqual(status, 404)
 
 
 if __name__ == "__main__":

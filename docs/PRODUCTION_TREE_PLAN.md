@@ -1,9 +1,9 @@
 # Pausio vNext — Albero delle proposte
 
-**Stato:** piano di sviluppo. Le decisioni di prodotto sono approvate (2026-12-28); l'implementazione non è ancora iniziata.
+**Stato:** in esecuzione. Le decisioni di prodotto sono approvate (2026-12-28). **M6 (switch) fatto:** Studio v3 è servito su `/` e gli editor legacy sono stati rimossi (ADR «Switch to v3 at `/`»); le lacune residue sono nella [checklist di parità](PRODUCTION_TREE_PARITY_CHECKLIST.md).
 **Branch di integrazione:** `feature/production-tree`.
 **ADR:** [DECISIONS.md › Albero delle proposte v3](DECISIONS.md#adr--albero-delle-proposte-v3-accesso-di-progetto-e-rimozione-degli-editor-legacy).
-**Sostituisce:** il modello di selezione e la UI di [SEQUENTIAL_EDITORIAL_STUDIO_PLAN.md](SEQUENTIAL_EDITORIAL_STUDIO_PLAN.md) (workflow v2). Il v2 resta in funzione fino allo switch (M6).
+**Sostituisce:** il modello di selezione e la UI di [SEQUENTIAL_EDITORIAL_STUDIO_PLAN.md](SEQUENTIAL_EDITORIAL_STUDIO_PLAN.md) (workflow v2). Il v2 è stato rimosso allo switch (M6).
 
 ---
 

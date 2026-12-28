@@ -1,5 +1,7 @@
 # Studio frontend — boundaries and lightweight modules
 
+> **Archiviato (2026-12-28, switch a v3).** Questo documento descrive i moduli frontend classici di `studio_static` (script differiti di `/` e `/library`), rimosso quando Studio v3 è diventato l'unica UI su `/` (ADR «Switch to v3 at `/`» in [DECISIONS.md](DECISIONS.md)). Resta come storico delle decisioni e del formato dei dati; per il comportamento attuale vedi [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md), [PRODUCTION_TREE_API.md](PRODUCTION_TREE_API.md) e [PRODUCTION_TREE_PARITY_CHECKLIST.md](PRODUCTION_TREE_PARITY_CHECKLIST.md). Il frontend attuale è l'app React/TypeScript di `studio_web/` (entry `studio.html`, sorgenti in `studio_web/src/studio/`), compilata in `src/pausio/studio_static/app/`.
+
 Pausio uses plain deferred JavaScript served by the loopback-only Studio server.
 There is **no npm installation, bundler or framework dependency**.
 

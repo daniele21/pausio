@@ -1,5 +1,7 @@
 # Brand/style profiles (SP-03) — working examples
 
+> **Since the switch to v3** the variant-bound montage tools were removed (Appendix A of docs/PRODUCTION_TREE_PLAN.md): `pausio_validate_montage_edits` → `dry_run` of `pausio_propose`/`pausio_derive_proposal`; `pausio_get_montage_readiness` → `pausio_get_readiness` (node); `pausio_prepare_montage_preview` → `pausio_render_proposals` (kind `preview`/`excerpt`); `pausio_get_montage_frame`/`_audio` → `pausio_get_proposal_frame`/`_audio`; `pausio_get_montage_job` → `pausio_get_job`; `pausio_get_montage` → `pausio_get_proposal`/`pausio_get_overview`. Arguments are `scope` plus `node_id`(s), never `variant`/`revision`. Put `style.profile.apply` in the commands of a look proposal and read `style_changes` from its dry run.
+
 Profiles are tokens, not designs: palette, type, caption treatment, safe area,
 graphic anchor, layout, motion, density and audio hints. Pick one per video
 from the *content*, never from the platform alone. Source of truth:

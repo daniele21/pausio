@@ -67,19 +67,17 @@ class RangePlan(unittest.TestCase):
 
 
 class RangeCatalog(unittest.TestCase):
-    def test_declared_shapes_and_flag_agree(self):
+    def test_excerpt_renders_are_declared_by_the_v3_render_tool(self):
+        # pausio_prepare_montage_preview (kind range) was removed at the switch
+        # to v3; 0.5-8 s excerpts are kind "excerpt" of pausio_render_proposals.
         from pausio.mcp_tool_catalog import TOOLS, capabilities_report
+        from pausio.production_contract import LIMITS
         tools = {t["name"]: t["inputSchema"] for t in TOOLS}
-        self.assertEqual(len(TOOLS), 84)  # 69 legacy + 15 v3 proposal-tree tools during the transition
-        prepare = tools["pausio_prepare_montage_preview"]
-        self.assertEqual(prepare["properties"]["kind"]["enum"], ["preview", "review", "range"])
-        self.assertEqual(prepare["required"], ["scope", "variant", "revision", "kind"])
-        self.assertEqual((prepare["properties"]["duration_ms"]["minimum"], prepare["properties"]["duration_ms"]["maximum"]), (500, 8000))
-        for name in ("pausio_get_montage_frame", "pausio_get_montage_audio"):
-            self.assertEqual(tools[name]["properties"]["render"]["enum"], ["preview", "range", "natural", "balanced", "tight"])
-            self.assertNotIn("render", tools[name]["required"])
-        flag = capabilities_report()["feature_flags"]["range_preview"]
-        self.assertEqual(flag, {"available": True, "requires": ["studio_grant.prepare"]})
+        self.assertNotIn("pausio_prepare_montage_preview", tools)
+        render = tools["pausio_render_proposals"]["properties"]
+        self.assertIn("excerpt", render)
+        self.assertEqual((LIMITS["excerpt_min_ms"], LIMITS["excerpt_max_ms"]), (500, 8000))
+        self.assertTrue(capabilities_report()["feature_flags"]["proposal_rendering"]["available"])
 
 
 class RangeRenderContract(unittest.TestCase):

@@ -14,8 +14,9 @@ low. Evaluate the original speech and caption remapping before any draft edit.
 
 ## Per-cut speech integrity (SP-01, D2/D3/D4)
 
-Read `speech_integrity` from `pausio_validate_montage_edits` before applying a
-cut and from `pausio_get_montage_readiness` before recommending a draft. It is
+Read `speech_integrity` from the dry run of `pausio_propose`/`pausio_derive_proposal`
+(and `pausio_get_evidence` kind cut) before proposing a
+cut and from `pausio_get_readiness` before recommending a proposal. It is
 text-free and needs the text grant for word timing. Example edge (real fields):
 
 ```json
@@ -34,7 +35,7 @@ text-free and needs the text grant for word timing. Example edge (real fields):
 - `unknown` (`speech_edge_unverified`): read `reason`
   (`no_word_timing`, `no_word_timing_near_edge`,
   `inside_phrase_without_word_timing`, `text_consent_required`). Listen with
-  `pausio_get_montage_audio` or add word timing (local ASR / captions) instead
+  `pausio_get_proposal_audio` or add word timing (local ASR / captions) instead
   of guessing. `evidence:"vad"` means only a quiet interval was seen.
 - `coverage[]` shows per take `coverage_pct` and `untimed_output_ranges`;
   `speech_timing_coverage_partial` marks where evidence is missing.

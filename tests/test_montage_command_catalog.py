@@ -16,8 +16,7 @@ from contextlib import contextmanager
 from unittest.mock import Mock, patch
 
 from pausio.local_mcp import MCPToolError, TOOLS, call_tool
-from pausio.mcp_tool_catalog import (PAUSE_ANALYSIS_BRANCHES, capabilities_report, pause_analysis_branch,
-                                     tools_fingerprint)
+from pausio.mcp_tool_catalog import TOOL_ARGUMENT_BRANCHES, capabilities_report, tools_fingerprint
 from pausio.media_library import LibraryError
 from pausio.montage_access import MONTAGE_EDIT_TYPES, MontageAccess
 from pausio.montage_command_catalog import (CAPABILITIES_PROTOCOL, COMMAND_TYPES, CONSENTS, DESCRIPTOR_PAGE_SIZE,
@@ -375,21 +374,21 @@ class CapabilityDiscovery(unittest.TestCase):
         self.assertEqual(report["tools_fingerprint"], tools_fingerprint())
         self.assertEqual(report["tool_count"], len(TOOLS))
         self.assertNotIn("command_descriptors", report)
-        index = report["multi_take"]["command_discovery"]["index"]
+        index = report["commands"]["command_discovery"]["index"]
         self.assertEqual([row["type"] for row in index], list(COMMAND_TYPES))
         self.assertTrue(all("caption" not in r["type"] or "text" in r["consent"] for r in index))
         # Flags are requirements, never claimed grant state.
         for flag in report["feature_flags"].values():
             self.assertEqual(set(flag), {"available", "requires"})
-        self.assertIn("studio_grant.text", report["feature_flags"]["caption_edits"]["requires"])
-        # Tool-backed flags must agree with the declared catalog.
+        # Tool-backed flags must agree with the declared catalog (v3 tools since the switch).
         names = set(report["tool_names"])
-        for flag, tool in (("dry_run_validation", "pausio_validate_montage_edits"),
-                           ("publication_readiness", "pausio_get_montage_readiness"),
-                           ("draft_comparison", "pausio_compare_montage_drafts"),
-                           ("experiment_log", "pausio_record_montage_experiment")):
+        for flag, tool in (("dry_run_validation", "pausio_propose"),
+                           ("publication_readiness", "pausio_get_readiness"),
+                           ("proposal_comparison", "pausio_compare_proposals"),
+                           ("proposal_rendering", "pausio_render_proposals"),
+                           ("export_approved_finals", "pausio_export_final_videos")):
             self.assertEqual(report["feature_flags"][flag]["available"], tool in names, flag)
-        self.assertFalse(report["feature_flags"]["final_approval_export"]["available"])
+        self.assertFalse(report["feature_flags"]["final_approval"]["available"])
         for forbidden in ("/Users/", "granted\"", "session_id", "transcript\":"):
             self.assertNotIn(forbidden, raw)
 
@@ -441,70 +440,26 @@ class CapabilityDiscovery(unittest.TestCase):
 
 
 class PauseAnalysisBranches(unittest.TestCase):
-    CLIP = "2" * 32
-    BASE = {"scope": "0" * 32, "variant": "angle-a", "revision": None}
-    CASES = [
-        ({"assets": [A]}, "benchmark"),
-        ({"assets": [A, B]}, "benchmark"),
-        ({"clip_id": CLIP}, "clip"),
-        ({"clip_id": CLIP, "preset": "balanced"}, "clip"),
-        ({"clip_id": CLIP, "preset": "compare", "engine": "webrtc", "level": 2}, "clip"),
-        ({"clip_id": CLIP, "preset": "compare", "engine": "silero", "level": 50}, "clip"),
-        ({}, None),
-        ({"assets": [A], "clip_id": CLIP}, None),
-        ({"assets": [A], "preset": "compare"}, None),
-        ({"clip_id": CLIP, "engine": "webrtc"}, None),
-        ({"clip_id": CLIP, "level": 1, "preset": "compare"}, None),
-        ({"clip_id": CLIP, "engine": "webrtc", "level": 1}, None),
-        ({"clip_id": CLIP, "preset": "natural", "engine": "webrtc", "level": 1}, None),
-    ]
+    """Since the switch to v3 only the project benchmark branch exists; the
+    variant clip branch moved to pausio_get_evidence kind cut."""
 
-    def test_declared_flat_schema_lists_both_branches(self):
+    def test_declared_flat_schema_is_the_project_benchmark(self):
         schema = next(t for t in TOOLS if t["name"] == "pausio_analyze_montage_pauses")["inputSchema"]
-        # Only scope is common to every branch: the v3 project grant's
-        # project_benchmark takes no variant/revision (track D2).
-        self.assertEqual(schema["required"], ["scope"])
-        self.assertEqual(PAUSE_ANALYSIS_BRANCHES["project_benchmark"]["required"], ["scope", "assets"])
-        for branch in PAUSE_ANALYSIS_BRANCHES.values():
-            self.assertTrue(set(branch["properties"]) <= set(schema["properties"]))
-            self.assertTrue(set(branch["required"]) <= set(schema["properties"]))
-        self.assertNotIn("oneOf", schema)  # client compatibility; exclusivity is enforced server-side
+        self.assertEqual(schema["required"], ["scope", "assets"])
+        self.assertEqual(set(schema["properties"]), {"scope", "assets"})
+        self.assertEqual(list(TOOL_ARGUMENT_BRANCHES["pausio_analyze_montage_pauses"]), ["project_benchmark"])
+        self.assertNotIn("oneOf", schema)
         self.assertEqual(capabilities_report()["tool_argument_branches"]["pausio_analyze_montage_pauses"],
-                         PAUSE_ANALYSIS_BRANCHES)
+                         {"project_benchmark": "scope assets"})
 
-    def _handler_accepts(self, args):
-        """Run the real MontageAccess handler and the real SessionStudio.start_job validation."""
-        base = fixture(("timeline_clips",))
-        studio = SyntheticStudio(base)
-        args = {**args, "revision": base.revision}
-        with patch("pausio.studio_library.threading.Thread", Mock()):
-            try:
-                result = MontageAccess().handle(_Access(), studio, "pausio_analyze_montage_pauses", args)
-            except REJECTED:
-                return None
-        return "benchmark" if result["kind"] == "vad-benchmark" else "clip"
-
-    def test_declaration_local_check_and_handler_agree(self):
-        for extra, expected in self.CASES:
-            args = {**self.BASE, "revision": 1, **extra}
-            with self.subTest(args=extra):
-                # Branch schema declaration
-                declared = [name for name, s in PAUSE_ANALYSIS_BRANCHES.items()
-                            if not schema_errors(s, args)
-                            and all(k not in args or set(v) <= set(args) for k, v in s.get("dependentRequired", {}).items())
-                            and ("engine" not in args or args.get("preset") == "compare")]
-                self.assertEqual(declared, [expected] if expected else [])
-                # Local MCP pre-check
-                if expected:
-                    self.assertEqual(pause_analysis_branch(args), expected)
-                    studio = Mock()
-                    call_tool("pausio_analyze_montage_pauses", args, studio)
-                    self.assertEqual(studio.request.call_args.args[2]["arguments"], args)
-                else:
-                    with self.assertRaises(MCPToolError):
-                        call_tool("pausio_analyze_montage_pauses", args, Mock())
-                # Real Studio handler
-                self.assertEqual(self._handler_accepts(args), expected)
+    def test_bridge_accepts_only_the_project_benchmark(self):
+        good = {"scope": "0" * 32, "assets": [A, B]}
+        studio = Mock()
+        call_tool("pausio_analyze_montage_pauses", good, studio)
+        self.assertEqual(studio.request.call_args.args[2]["arguments"], good)
+        for extra in ({"clip_id": "2" * 32}, {"variant": "angle-a", "revision": 1}, {"preset": "compare"}):
+            with self.subTest(extra=extra), self.assertRaises(MCPToolError):
+                call_tool("pausio_analyze_montage_pauses", {**good, **extra}, Mock())
 
 
 if __name__ == "__main__":

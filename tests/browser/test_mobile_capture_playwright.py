@@ -422,7 +422,7 @@ class DesktopCapturePlaywrightTests(unittest.TestCase):
         page.locator("#studio-new-title").fill("Capture desktop")
         page.screenshot(path=str(ARTIFACTS/"capture-desktop-studio-project-1440.png"),full_page=True)
         page.locator("#open-in-studio").click()
-        page.wait_for_url("**/studio?project=*&step=takes",timeout=25000)
+        page.wait_for_url("**/?project=*&step=takes",timeout=25000)
         session=page.evaluate("() => new URLSearchParams(location.search).get('project')")
         tree=page.evaluate(TREE_JS,session)
         self.assertEqual(tree["project_title"],"Capture desktop")
@@ -453,7 +453,7 @@ class DesktopCapturePlaywrightTests(unittest.TestCase):
         # Not downloaded first: the explicit confirmation is required.
         page.once("dialog",lambda dialog: dialog.accept())
         page.locator("#open-in-studio").click()
-        page.wait_for_url(f"**/studio?project={created['session']}&step=takes",timeout=25000)
+        page.wait_for_url(f"**/?project={created['session']}&step=takes",timeout=25000)
         tree=page.evaluate(TREE_JS,created["session"])
         self.assertEqual(len(tree["takes"]),1)
         self.assertEqual(self.errors,[])

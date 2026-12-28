@@ -375,8 +375,8 @@ class PreviewAndDiscovery(unittest.TestCase):
 
     def test_capabilities_expose_profiles_versions_overrides_and_bounds(self):
         report = capabilities_report()
-        self.assertEqual(report["feature_flags"]["style_profiles"], {"available": True, "requires": ["studio_grant.edit"]})
-        summary = report["multi_take"]["command_discovery"]["style_profiles"]
+        self.assertEqual(report["feature_flags"]["style_profiles"], {"available": True, "requires": ["project_director_grant"]})
+        summary = report["commands"]["command_discovery"]["style_profiles"]
         self.assertEqual([(p["profile_id"], p["version"]) for p in summary["profiles"]],
                          [("clean_tech", 1), ("dynamic_social", 1), ("editorial_explainer", 1), ("editorial_tech", 1), ("ibrida_avorio", 1), ("moltisanti_signature", 1)])
         self.assertEqual(summary["overridable"]["caption.font_size"], [60, 72])
@@ -386,7 +386,7 @@ class PreviewAndDiscovery(unittest.TestCase):
         self.assertEqual(set(d["payload"]["properties"]["overrides"]["properties"]), set(sp.OVERRIDABLE))
         tokens = d["payload"]["properties"]["profile_id"]["x-profiles"]
         self.assertEqual(tokens["clean_tech@1"], sp.BUILTINS[("clean_tech", 1)]["tokens"])
-        self.assertIn("style.profile.apply", report["multi_take"]["commands"])
+        self.assertIn("style.profile.apply", report["commands"]["types"])
         self.assertFalse(re.search(r"/Users/|\.ttf|\.otf|https?://", json.dumps(summary) + json.dumps(d)))
 
 

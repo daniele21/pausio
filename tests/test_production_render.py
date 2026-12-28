@@ -539,6 +539,11 @@ class RenderTests(V3Fixture):
             self.assertEqual(status, 200)
             self.assertEqual(headers["Content-Type"], "video/mp4")
             self.assertGreater(len(raw), 1000)
+            # Byte ranges for the player (the legacy /api/library/media reads are gone).
+            status, headers, part = get("/api/v3/media?session=shoot&node_id=lk-min&kind=preview",
+                                        {"Range": "bytes=0-63"})
+            self.assertEqual((status, len(part), part), (206, 64, raw[:64]))
+            self.assertEqual(headers["Content-Range"], f"bytes 0-63/{len(raw)}")
             status, _, raw = get("/api/v3/media?session=shoot&node_id=cu-ser&kind=preview")
             self.assertEqual(status, 404)
             self.assertNotIn(str(self.root), raw.decode())
