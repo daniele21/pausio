@@ -17,6 +17,7 @@
   <script defer src="/library_readiness_ui.js"></script>
   <script defer src="/library_range_ui.js"></script>
   <script defer src="/library_compare_ui.js"></script>
+  <script defer src="/library_production_ui.js"></script>
   <script defer src="/library_style_ui.js"></script>
   <script defer src="/library_contact_ui.js"></script>
   <script defer src="/library_recipe_ui.js"></script>
@@ -193,6 +194,10 @@
         <button type="button" class="button button-outline" data-workspace="review" aria-pressed="false">4 · Verifica ed Export</button>
       </nav>
       <div class="library-workspace-stack" data-workspace-group="story">
+        <details class="library-panel library-drawer library-drawer-panel" id="production-options">
+          <summary>Regia e stile di produzione</summary>
+          <div id="production-panel"></div>
+        </details>
         <section class="library-panel library-timeline" aria-labelledby="timeline-title">
           <div class="library-section-head">
             <div class="library-inline"><span class="library-step-badge">1</span><h2 id="timeline-title">Timeline del montaggio</h2></div>
@@ -487,4 +492,3 @@
 </main>
 </body>
 </html>
-

@@ -264,6 +264,7 @@
     playhead:()=>assembly.hasAttribute('src')&&Number.isFinite(assembly.currentTime)&&assembly.readyState>=1?Math.round(assembly.currentTime*1000):null});
   const readinessUI = createLibraryReadinessUI({element,button,post,scope,time,openRange:(c,d,l)=>rangeUI.focus(c,d,l),play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
   const compareUI = createLibraryCompareUI({element,button,post,scope,time,perform,report,play:(asset,start)=>{const t=data.takes.find(t=>t.asset_id===asset);if(t){chooseTake(t,bestProxy(t),start);player.scrollIntoView({block:'center'});}}});
+  const productionUI = createLibraryProductionUI({element,button,post,scope,perform,resetAssembly});
   const styleUI = createLibraryStyleUI({element,button,post,scope,command,report});
   const contactUI = createLibraryContactUI({element,button,post,scope,time,player:assembly});
   const recipeUI = createLibraryRecipeUI({element,button,post,scope,perform,report,seconds});
@@ -672,6 +673,7 @@
       $('ed-note').value='';$('ed-clips').replaceChildren();$('ed-status').textContent='';
     }
     compareUI.draw(p,busy,session+':'+variant);
+    productionUI.draw(p,data.composition_assets,busy);
     styleUI.draw(p,busy,session+':'+variant);
     contactUI.draw(p,busy,session+':'+variant);
     recipeUI.draw(p,data.composition_assets,busy);
@@ -725,4 +727,3 @@
   $('project-upload').addEventListener('change',()=>{const f=$('project-upload').files[0];$('project-upload').value='';if(!f||!data.project)return;if(f.size>4*1024*1024){report('Progetto troppo grande.',true);return;}if(!confirm('Sostituire il montaggio della variante attiva con il progetto selezionato?'))return;const revision=data.project.revision;perform(async()=>{await post('import-project',{...scope(),revision,document:JSON.parse(await f.text())});resetAssembly();},'Progetto importato.');});
   refresh().then(async()=>{if(!session&&data.sessions.length===1){session=data.sessions[0].id;updateURL();await refresh();}if(data.job.status==='idle')report('Pronto.');}).catch(async e=>{session='';variant='';updateURL();try{await refresh();}catch(_){}report(e.message,true);});
 })();
-

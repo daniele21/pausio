@@ -363,6 +363,43 @@ class LiveLoopbackMCPTests(unittest.TestCase):
                 workspace.close()
 
 
+class ProductionToolContract(unittest.TestCase):
+    def test_scoped_transport_and_annotations(self):
+        from pausio.montage_access import PRODUCTION_OPS
+        catalog = {tool["name"]: tool for tool in TOOLS}
+        studio = FakeStudio()
+        for name, action in PRODUCTION_OPS.items():
+            with self.subTest(name=name):
+                self.assertEqual(catalog[name]["annotations"]["readOnlyHint"],
+                                 action not in ("save", "apply", "feedback"))
+                args = dict(scope="a" * 32, revision=3, variant="base", data={})
+                call_tool(name, args, studio)
+                self.assertEqual(studio.requests[-1], (
+                    "POST", "/api/library/session-tools", {"operation": name, "arguments": args}))
+                with self.assertRaises(MCPToolError):
+                    call_tool(name, dict(args, approve=True), studio)
+                with self.assertRaises(MCPToolError):
+                    call_tool(name, {k: v for k, v in args.items() if k != "revision"}, studio)
+
+    def test_no_production_access_on_restricted_or_cross_variant_grants(self):
+        from types import SimpleNamespace
+        from pausio.media_library import LibraryError
+        from pausio.montage_access import MontageAccess, PRODUCTION_OPS
+        access = SimpleNamespace(full_director=False, edit=True, text=True,
+                                 scope="a" * 32, variant="base")
+        montage = MontageAccess()
+        for name in PRODUCTION_OPS:
+            with self.subTest(name=name):
+                args = dict(scope=access.scope, revision=1, variant="base", data={})
+                access.full_director = False
+                with self.assertRaises(LibraryError):
+                    montage.handle(access, None, name, args)
+                access.full_director = True
+                for other in ({"variant": "other"}, {"scope": "b" * 32}):
+                    with self.assertRaises(LibraryError):
+                        montage.handle(access, None, name, dict(args, **other))
+
+
 class DirectorProductionContract(unittest.TestCase):
     def test_planning_and_edit_discovery(self):
         from pausio.mcp_tool_catalog import capabilities_report
@@ -400,7 +437,7 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertIn("video_choices", schemas["pausio_select_editorial_alternative"]["properties"])
         self.assertIn("pausio_branch_editorial_choices", schemas)
         self.assertFalse(next(t for t in TOOLS if t["name"] == "pausio_branch_editorial_choices")["annotations"]["readOnlyHint"])
-        self.assertEqual(len(TOOLS), 69)
+        self.assertEqual(len(TOOLS), 76)
         review = schemas["pausio_save_editorial_analysis"]["properties"]
         self.assertEqual(review["alternatives"]["maxItems"], 4)
         self.assertFalse(review["restore_cut"]["additionalProperties"])
