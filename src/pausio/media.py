@@ -752,7 +752,8 @@ def render(
                     round((seg.end_ms - seg.start_ms) * 100 / (clip_speeds[i] if clip_speeds else 100))
                     for i, seg in enumerate(segments))
                 video_label, audio_label = append_card(
-                    args, filters, brand_outro, size, body_ms, video_label, audio_label, outro_dir)
+                    args, filters, brand_outro, size, body_ms, video_label, audio_label, outro_dir,
+                    effects=audio_fx or () if clip_sources is not None else (), mix=mix)
             except (OSError, ValueError) as exc:
                 raise MediaError(str(exc)) from exc
         args.extend(["-filter_complex", ";".join(filters), "-map", video_label])

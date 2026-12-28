@@ -97,6 +97,12 @@ function laneForBus(bus?: string): LaneKey {
   return 'sfx';
 }
 
+const themes: Record<string, string> = {
+  '15f7c36196eaca95009e221d5b8ced5170c3f692d9e8de3bc8aa8eab423b5e5d': 'Forward Thinking',
+  '25e201d7a41b6cf3435e532c8854554e39e06d6255a0430c9042ce40bed9963a': 'Human Intelligence',
+  'f5a112fe0670b3cb091839e6c0993cd977ebdcfd3968e1a2d21d60b89cc60dad': 'Strategic Vision',
+};
+
 function formatClipLabel(clip: AudioClipPlacement, info?: CatalogSound): string {
   if (info) return `${info.id} · ${info.name}`;
   const raw = clip.filename || clip.id;
@@ -701,6 +707,7 @@ export function SoundTimelineDrawer({
           fade_out_ms,
           gain_db,
           bus: editDraft.bus,
+          ...(clip.outro_music && editDraft.bus !== 'music' ? { outro_music: false } : {}),
         },
       );
       await refreshState();
@@ -709,6 +716,23 @@ export function SoundTimelineDrawer({
       onChanged('Clip sonora aggiornata sulla timeline.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Aggiornamento clip non riuscito.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleOutro(clip: AudioClipPlacement) {
+    setBusy(true);
+    setError('');
+    try {
+      await sendProjectCommand(workflow.session, workflow.variant, project.revision, 'audio.update', {
+        clip_id: clip.id, start_ms: clip.start_ms, duration_ms: clip.duration_ms,
+        gain_db: clip.gain_db, outro_music: !clip.outro_music,
+      });
+      await refreshState();
+      onChanged('Musica aggiornata. Rigenera l’anteprima completa.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Errore durante la scelta del tema.');
     } finally {
       setBusy(false);
     }
@@ -1172,6 +1196,14 @@ export function SoundTimelineDrawer({
                         <span className="sp-dur">
                           {clip.gain_db > 0 ? `+${clip.gain_db}` : clip.gain_db} dB
                         </span>
+                        {clip.bus === 'music' && themes[clip.asset_sha256] &&
+                          (project.style_profile?.outro?.template === 'A' || clip.outro_music) && (
+                          <button type="button" className="btn btn-outline btn-sm"
+                            disabled={busy || dirty || project.approved} aria-pressed={!!clip.outro_music}
+                            onClick={() => void toggleOutro(clip)}>
+                            {clip.outro_music ? 'Ripristina audio originale' : 'Usa per outro A'} · {themes[clip.asset_sha256]}
+                          </button>
+                        )}
                         {clip.muted && <span className="pill pill-muted">Muto</span>}
                       </div>
 
