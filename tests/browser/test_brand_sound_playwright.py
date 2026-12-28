@@ -287,6 +287,15 @@ class SoundStudioTest(unittest.TestCase):
             expect(page.locator(".std-mt-clip")).to_have_count(2)
             page.keyboard.press("Escape")
             expect(monitor).not_to_be_attached()
+            page.get_by_text("Titoli superiori (0)", exact=True).click()
+            page.get_by_role("button", name="Aggiungi titolo al cursore").click()
+            page.locator(".pr-title-form input").first.fill("Privacy")
+            page.get_by_role("button", name="Salva titolo").click()
+            expect(page.get_by_text("Titoli superiori (1)", exact=True)).to_be_visible()
+            with studio.library() as lib:
+                titled = studio._tape(lib, "shoot", "secondo-mix")
+                self.assertEqual(titled.view.graphic_overlays[0]["text"], "Privacy")
+                self.assertEqual(titled.view.source_captions, copy.view.source_captions)
             phases.get_by_role("tab", name="Consegna").click()
             with page.expect_response(lambda r: r.url.endswith("/api/library/check-sound-quality"),
                                       timeout=30000) as report:

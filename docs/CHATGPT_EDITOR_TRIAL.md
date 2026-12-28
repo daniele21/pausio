@@ -436,3 +436,10 @@ In Brand Kit imposta **Mix intelligente** o usa settings.smart_mix con pausio_sa
 ### M5 · Controllo qualità
 
 In Brand Kit usa **Verifica audio**. Via MCP chiama `pausio_check_sound_quality` con scope, variant, revision e version da `pausio_get_sound_library`. Confronta soltanto anteprime con metrics.preview_measured vero. [Procedura e soglie](BRAND_SOUND_LIBRARY.md).
+
+For upper titles read pausio_get_montage and choose a current clip. Validate a
+graphic.overlay.add with payload {"graphic":{"id":"0123456789abcdef0123456789abcdef","segment_id":"<clip_id>","start_ms":1200,"end_ms":2900,"kind":"tip","animation":"slide","x_pct":74,"y_pct":13,"font_size":64,"text":"Privacy","color":"#4BF6CB"}}.
+Replace example times with source milliseconds within the chosen clip. Keep at least
+400 ms visible after speed changes. Use graphic.overlay.update with the complete
+graphic, or graphic.overlay.remove with graphic_id. Check rendered frames for
+face and safe-area clearance. caption.emphasis.set affects subtitle color only.

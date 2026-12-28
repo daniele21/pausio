@@ -1131,7 +1131,7 @@ def build_candidate_tape(
     base_digest = chain(tape)[tape.history_cursor]
     key_payload = json.dumps(
         {
-            "v": 2 if (proposed.view.style_profile or {}).get("profile_id") == "ibrida_avorio" else 1,
+            "v": 3 if (proposed.view.style_profile or {}).get("profile_id") == "ibrida_avorio" else 1,
             "size": [360, 640],
             "base": base_digest,
             "clips": applied_clips,
@@ -1250,6 +1250,14 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                             images=candidate.view.image_overlays, videos=candidate.view.video_overlays,
                         )
                     ]
+                if analysis["phase"] == "video":
+                    rendered_visuals.extend(
+                        {"output_start_ms": g["start_ms"], "duration_ms": g["end_ms"] - g["start_ms"],
+                         "kind": "titolo superiore", "label": g["text"], "reason": "Grafica indipendente"}
+                        for g in multi_output_graphics(candidate)
+                        if g["kind"] == "tip" and g["y_pct"] <= 35
+                    )
+                    rendered_visuals.sort(key=lambda row: row["output_start_ms"])
             except (LibraryError, ProjectFormatError, OSError):
                 preview_token = None
                 rendered_visuals = []

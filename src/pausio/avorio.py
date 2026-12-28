@@ -42,13 +42,7 @@ def plan(cues):
         add(at(r"\b(anthropic|antropi|antropic|rattle|rettel|retel)\b"), 2800, "AI", "Anthropic / Rattle")
         add(at(r"\bverificare le condizioni\b"), 3300, "check", "Due richieste?")
         add(at(r"\bprogettazione\b"), 2400, "→", "Il valore del progetto")
-    else:
-        # Never fabricate an example for an unrelated video.
-        for cue in sorted(cues, key=lambda item: item["start_ms"]):
-            tokens = cue["text"].split()
-            for idx in cue.get("emphasis", []):
-                if idx < len(tokens) and (not beats or cue["start_ms"] >= beats[-1][1]+4000):
-                    add(cue["start_ms"], 1650, str(len(beats)+1).zfill(2), tokens[idx].strip(".,!?"))
+    # Emphasis is subtitle ink only. Independent titles use graphic.overlay.*.
     result = []
     for beat in sorted(beats):
         if result and result[-1][1] > beat[0]:

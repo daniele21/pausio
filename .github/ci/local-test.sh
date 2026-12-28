@@ -158,6 +158,7 @@ if [[ "$run_full" == "1" ]]; then
 else
   stage_start "Core workflow v2, MCP parity & libass suite"
   python -m unittest \
+    tests.test_avorio_layers tests.test_signature_mobile tests.test_compact_vivo \
     tests.test_editorial_workflow \
     tests.test_editorial_workflow_parity \
     tests.test_local_mcp \

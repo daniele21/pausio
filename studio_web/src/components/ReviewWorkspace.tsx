@@ -12,6 +12,7 @@ import { QuickCutDrawer } from './QuickCutDrawer';
 import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
 import { SoundTimelineDrawer } from './SoundTimelineDrawer';
 import { ChoiceMonitor, DeliveryQuality, ReviewSummary } from './ReviewSummary';
+import { UpperTitles } from './UpperTitles';
 import './reviewSummary.css';
 
 interface ReviewWorkspaceProps {
@@ -474,6 +475,10 @@ export function ReviewWorkspace({
                   Applica{activeVideoChoice ? ' «' + (activeVideoChoice.title || activeVideoChoice.alternative_id) + '»' : ''}
                 </button>
               </div>
+            )}
+            {mode !== 'delivery' && project && hasClips && (
+              <UpperTitles key={revision} project={project} session={workflow.session}
+                variant={workflow.variant} busy={blocked} cursor={playerTimeMs} />
             )}
             {hasClips && !playable && (
               <div className={`wf-review-step-row ${approved ? '' : 'is-current'}`}>
