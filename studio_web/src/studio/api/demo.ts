@@ -6,6 +6,8 @@
 // Loaded only with ?demo=1 through a dynamic import (separate chunk).
 import fixture from '../mock/demoProject.json';
 import { ApiError, type ProductionApi, type StatusChange } from './client';
+import { applyDemoEdit, DemoEditError, fieldError, payloadClips, prepareDemoDetail, validateDemoEdit, type DerivedContent } from './demoEditing';
+import type { DeriveEdit, FieldError } from './v3';
 import type { DemoControls, DirectorAccessApi, PrepareKind, StudioApi, TakesApi } from './extras';
 import {
   CHILD_STAGE,
@@ -467,6 +469,7 @@ export class DemoProductionApi implements ProductionApi {
       const node = this.node(project, nodeId);
       const content = project.details.get(nodeId) ?? this.synthesizeDetail(project, node);
       if (!project.details.has(nodeId)) project.details.set(nodeId, content);
+      this.prepareForEditors(project, node, content);
       const allSections: NodeDetail['sections'] = { ...clone(content.sections), metrics: clone(node.metrics), preview: clone(node.preview) };
       const picked: NodeDetail['sections'] = {};
       const wanted = sections && sections.length ? sections : (Object.keys(allSections) as NodeSection[]);
@@ -607,9 +610,114 @@ export class DemoProductionApi implements ProductionApi {
     });
   }
 
-  derive(): Promise<ProposeResult> {
-    // Editors (track G) are not part of the prototype: no UI calls derive yet.
-    return this.wait(() => fail('not_implemented', 'Le modifiche manuali arrivano con gli editor.'));
+  /**
+   * Same rules as production_tree_ops.derive: one derived sibling per node
+   * (same parent, `derived_from` set, origin author, original untouched); the
+   * parent must be kept; `dry_run` returns the indexed errors without writing.
+   * The creation is recorded like a status event so `undo` discards it.
+   */
+  derive(session: string, nodeIds: string[], edit: DeriveEdit, title?: string, dryRun?: boolean): Promise<ProposeResult> {
+    return this.wait(() => {
+      const project = this.project(session);
+      if (!Array.isArray(nodeIds) || nodeIds.length < 1 || nodeIds.length > 16 || new Set(nodeIds).size !== nodeIds.length) {
+        fail('invalid_argument', 'node_ids: da 1 a 16 proposte distinte.');
+      }
+      const shapeError = validateDemoEdit(edit);
+      if (shapeError) fail('invalid_argument', shapeError);
+      const cleanTitle = title === undefined ? undefined : title.trim();
+      if (cleanTitle !== undefined && (!cleanTitle || cleanTitle.length > 120 || /[\n\r\t]/.test(cleanTitle))) {
+        fail('invalid_argument', 'title: da 1 a 120 caratteri su una riga.');
+      }
+      const errors: FieldError[] = [];
+      const built: { node: NodeLight; derived: DerivedContent }[] = [];
+      nodeIds.forEach((nodeId, index) => {
+        const node = project.tree.nodes.find((n) => n.node_id === nodeId);
+        if (!node) {
+          errors.push({ index, field: `node_ids[${index}]`, message: 'Proposta non trovata.' });
+          return;
+        }
+        const parent = node.parent_id ? project.tree.nodes.find((n) => n.node_id === node.parent_id) : null;
+        if (node.parent_id && (!parent || parent.status !== 'kept')) {
+          errors.push({ index, field: `node_ids[${index}]`, message: 'Porta avanti prima la proposta di partenza.' });
+          return;
+        }
+        try {
+          const derived = applyDemoEdit({
+            node,
+            content: this.editableContent(project, node),
+            parentPayload: parent ? this.editableContent(project, parent).payload : null,
+            edit,
+            takes: project.tree.takes,
+            pathDurationMs: parent?.metrics.duration_ms ?? node.metrics.duration_ms,
+          });
+          built.push({ node, derived });
+        } catch (error) {
+          if (error instanceof DemoEditError) errors.push(fieldError(index, error));
+          else throw error;
+        }
+      });
+      if (errors.length > 0) {
+        if (dryRun) return { dry_run: true, created: [], errors: errors.slice(0, 32), tree_version: project.tree.tree_version };
+        const more = errors.length > 1 ? ` (+${errors.length - 1} altri problemi)` : '';
+        throw new ApiError(400, { error: `${errors[0].message}${more}`.slice(0, 480), code: 'validation', details: errors.slice(0, 32) });
+      }
+      if (dryRun) return { dry_run: true, created: [], errors: [], tree_version: project.tree.tree_version };
+      const created: string[] = [];
+      for (const { node, derived } of built) {
+        const siblings = project.tree.nodes.filter((n) => n.parent_id === node.parent_id && n.stage === node.stage);
+        const nodeId = `${node.stage.slice(0, 2)}-a${++this.seq}`;
+        project.tree.nodes.push({
+          node_id: nodeId,
+          stage: node.stage,
+          parent_id: node.parent_id,
+          derived_from: node.node_id,
+          origin: 'author',
+          actor: 'studio',
+          title: cleanTitle ?? derived.title,
+          summary: derived.summary,
+          rank: siblings.reduce((max, n) => Math.max(max, n.rank), 0) + 1,
+          recommended: false,
+          status: 'proposed',
+          status_version: 0,
+          created_at: this.nowSec(),
+          metrics: derived.metrics,
+          warnings: derived.warnings,
+          stale: { ...node.stale },
+          preview: { status: 'none' },
+          answers_request_id: null,
+        });
+        project.details.set(nodeId, derived.content);
+        created.push(nodeId);
+      }
+      this.bump(project);
+      // Undo of a derivation discards the new nodes (production_tree_ops.undo);
+      // `expected_event_seq` is the tree_version returned here, as on the server.
+      project.events.push({
+        seq: project.tree.tree_version,
+        changes: created.map((id) => ({ node_id: id, from: 'discarded' as const, to: 'proposed' as const })),
+        createdRequests: [],
+        cancelledRequests: [],
+      });
+      return { dry_run: false, created, errors: [], tree_version: project.tree.tree_version };
+    });
+  }
+
+  /** Detail content of a node, completed with what the editors read (demo only). */
+  private editableContent(project: DemoProject, node: NodeLight): DetailContent {
+    let content = project.details.get(node.node_id);
+    if (!content) {
+      content = this.synthesizeDetail(project, node);
+      project.details.set(node.node_id, content);
+    }
+    this.prepareForEditors(project, node, content);
+    return content;
+  }
+
+  private prepareForEditors(project: DemoProject, node: NodeLight, content: DetailContent): void {
+    prepareDemoDetail(content, node, project.tree.takes, () => {
+      const clipNode = [node, ...this.ancestorsOf(project, node).reverse()].find((n) => n.stage === 'cut' || n.stage === 'story');
+      return clipNode && clipNode !== node ? payloadClips(this.editableContent(project, clipNode)) : [];
+    });
   }
 
   setStatus(session: string, changes: StatusChange[], _reason?: string): Promise<TreeProjection> {

@@ -81,6 +81,12 @@
 }
 .ps-detail__ask {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ps-detail__player-off {
+  width: min(100%, 248px);
+  aspect-ratio: 9 / 16;
 }
 @media (max-width: 520px) {
   .ps-detail__ask > .ps-btn {

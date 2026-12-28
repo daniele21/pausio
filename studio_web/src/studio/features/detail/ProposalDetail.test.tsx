@@ -11,9 +11,9 @@ describe('Dettaglio proposta (L2)', () => {
     expect(within(sheet).getAllByRole('button', { name: /Ascolta il raccordo/ })).toHaveLength(2);
     // One player only, with the proposal/original switch when both exist.
     expect(within(sheet).getAllByText('Anteprima simulata · demo')).toHaveLength(1);
-    // L3 stays collapsed; no edit button before the editors exist.
+    // L3 stays collapsed until asked: «Dettagli tecnici» closed, «Modifica…» opens the editor.
     expect(within(sheet).getByRole('button', { name: 'Dettagli tecnici' }).getAttribute('aria-expanded')).toBe('false');
-    expect(within(sheet).queryByRole('button', { name: /Modifica/ })).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Modifica…' })).toBeTruthy();
   });
 
   it('«Confronta con…» calls compare and shows the deltas', async () => {
