@@ -91,6 +91,37 @@ class SoundDirectionTests(unittest.TestCase):
         self.assertEqual(tape.as_dict(), before)
         self.assertEqual(self.profile, original)
 
+    def test_three_mixes_preserve_headline_caption_config_and_both_endings(self):
+        from dataclasses import replace
+        from pausio import sound_quality
+        from pausio.style_profiles import request_payload
+
+        for template in ("A", "B"):
+            style = request_payload({
+                "profile_id": "ibrida_avorio", "version": 1, "overrides": {},
+                "outro": {"template": template, "text": "Verifica prima di pubblicare.", "topic": "AI"},
+            })
+            base = draft().append("style.profile.apply", style).append("graphic.overlay.add", {
+                "graphic": {
+                    "id": "d" * 32, "segment_id": CID, "start_ms": 4500, "end_ms": 6500,
+                    "kind": "headline", "text": "Controlla il risultato", "animation": "fade",
+                    "x_pct": 50, "y_pct": 12, "font_size": 54, "color": "#FFFAEE",
+                }
+            })
+            self.assertEqual(base.view.style_profile["outro"]["template"], template)
+            tape = base
+            for intensity in ("minimal", "balanced", "expressive"):
+                with self.subTest(template=template, intensity=intensity):
+                    self.settings["intensity"] = intensity
+                    tape = apply(tape, director.plan(tape, self.profile, ALL))
+                    replay = ProjectTape.from_dict(tape.as_dict())
+                    self.assertTrue(replay.view.audio_clips)
+                    metrics = sound_quality.report(replay, self.profile, ALL)["metrics"]
+                    self.assertEqual((metrics["missing_cues"], metrics["extra_cues"]), (0, 0))
+                    self.assertFalse(metrics["preview_measured"])
+                    self.assertEqual(replace(replay.view, audio_clips=base.view.audio_clips,
+                                             audio_mix=base.view.audio_mix), base.view)
+
     def test_rise_and_visual_clock(self):
         self.settings["slots"]["riser"]["sound"] = "R12-I"
         tape = draft().append("clip.speed.set", {"clip_id": CID, "speed_pct": 200})
