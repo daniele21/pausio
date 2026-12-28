@@ -1,5 +1,18 @@
-"""One volatile, scoped Studio grant. Call under SessionStudio.lock."""
-from collections import deque
+"""One volatile, scoped Studio grant. Call under SessionStudio.lock.
+
+Two families share this object (only one grant is active at a time; a new
+grant replaces the previous one):
+
+* legacy grants (proposal-only, restricted Director, full Director) bound to
+  selected takes and one variant, unchanged until the v3 switch;
+* the v3 **project** grant: ``{session, assets: <every take>, text: true,
+  prepare: true, director: "full", project: true}`` from the exact-Origin
+  Studio action. It covers the whole project (all proposals and final videos
+  of the session), lives until revocation, replacement or Studio shutdown,
+  is never persisted, and is the only grant accepted by the v3 tools
+  (``production_access.py``). Approving a final video does not end it.
+"""
+from collections import defaultdict, deque
 import time
 import uuid
 
@@ -12,10 +25,16 @@ from . import montage_variants
 
 class SessionAccess:
     DIRECTOR_LIMITS = {"frames": 120, "audio": 40, "batches": 60}
+    PROJECT_KEYS = ("session", "assets", "text", "prepare", "director", "project")
 
     def __init__(self):
         self.scope = None
         self.until = None
+        self.session = None
+        self.project = False
+        # Unix seconds of the last MCP call that presented the active scope.
+        self.last_seen_at = None
+        self.v3_calls = defaultdict(deque)
         self.reads = deque()
         self.starts = deque()
         self.stages = deque()
@@ -29,6 +48,8 @@ class SessionAccess:
         self.agent_variants = set()
 
     def grant(self, studio, body):
+        if isinstance(body, dict) and "project" in body:
+            return self.grant_project(studio, body)
         extended = isinstance(body, dict) and ("variant" in body or "edit" in body)
         studio._keys(body, ("session", "assets", "text", "prepare", "variant", "edit", *(k for k in ("composition", "asset_upload", "director", "director_until_revoked") if k in body)) if extended else
                      ("session", "assets", "text", "prepare"))
@@ -72,6 +93,7 @@ class SessionAccess:
                         c["sha256"] not in selected for c in tape.view.source_captions):
                     raise LibraryError("Includi tutti i take del montaggio e dei sottotitoli.")
         self.montage.clear()
+        self.project = False
         self.edit = extended
         self.director = director
         self.full_director = full
@@ -96,7 +118,64 @@ class SessionAccess:
         self.stages.clear()
         self.uploads.clear()
         self.variant_writes.clear()
+        self.last_seen_at = None
+        self.v3_calls.clear()
         return self.summary()
+
+    def grant_project(self, studio, body):
+        """Project-scoped full AI Director grant (v3). Exact keys, every take.
+
+        A partial take list is refused: the grant covers the whole project or
+        nothing. No variant, edit or separate permission flags are accepted;
+        nothing can be widened later from MCP.
+        """
+        studio._keys(body, self.PROJECT_KEYS)
+        if (studio.closed or not isinstance(body["session"], str) or body["project"] is not True
+                or body["director"] != "full" or body["text"] is not True or body["prepare"] is not True):
+            raise LibraryError("Consenso AI Director di progetto non valido.")
+        with studio.library() as lib:
+            studio._assets(lib, body["session"], body["assets"])
+            takes = {take["asset_id"] for take in lib.list_media(body["session"])}
+        if set(body["assets"]) != takes:
+            raise LibraryError("L'AI Director di progetto copre tutti i take: includili tutti.")
+        self.montage.clear()
+        self.project = True
+        self.edit = False
+        self.director = {"frames": True, "audio": True}
+        self.full_director = True
+        self.director_reads = {"frames": 0, "audio": 0}
+        self.director_batches = 0
+        self.director_usage = {k: deque() for k in self.DIRECTOR_LIMITS}
+        self.variant = None
+        self.variants = set()
+        self.agent_variants = set()
+        # No v3 import tool yet: no catalog access or uploads under this grant.
+        self.composition = frozenset()
+        self.asset_upload = False
+        self.assets = frozenset(body["assets"])
+        self.session = body["session"]
+        self.text = True
+        self.prepare = True
+        self.scope = uuid.uuid4().hex
+        self.until = None
+        for queue in (self.reads, self.starts, self.stages, self.uploads, self.variant_writes):
+            queue.clear()
+        self.last_seen_at = None
+        self.v3_calls.clear()
+        return self.summary()
+
+    def touch(self):
+        """Record Director activity; call only after the scope was verified."""
+        self.last_seen_at = int(time.time())
+
+    def director_status(self, session):
+        """``TreeProjection.director`` fields for ``session`` (without open_requests).
+
+        Active only for an unexpired project grant on this very session; a
+        legacy variant grant is never reported as the v3 Director.
+        """
+        active = bool(self.summary().get("active")) and self.project and self.session == session
+        return {"active": active, "last_seen_at": self.last_seen_at if active else None}
 
     def revoke(self):
         self.scope = None
@@ -109,13 +188,14 @@ class SessionAccess:
             return self.revoke()
         return {"active": True, "session": self.session, "count": len(self.assets),
                 "text": self.text, "prepare": self.prepare, "seconds": None if self.until is None else int(self.until-now),
+                "project": self.project, "last_seen_at": self.last_seen_at,
                 **({"edit": True, "variant": self.variant, "variants": sorted(self.variants), "composition_count": len(self.composition), "asset_upload": self.asset_upload} if self.edit else {}),
                 **({"director": dict(self.director), "director_batches": self.director_batches,
                     "director_reads": dict(self.director_reads), "until_revoked": self.until is None,
                     "full_director": self.full_director} if self.director is not None else {})}
 
     def refresh_composition(self, lib):
-        if self.full_director and self.scope:
+        if self.full_director and self.scope and not self.project:
             self.composition = frozenset(row["sha256"] for row in composition_assets.catalog(lib, self.session))
 
     def director_capacity(self, kind, count=1):
@@ -153,6 +233,10 @@ class SessionAccess:
     def handle(self, studio, body):
         studio._keys(body, ("operation", "arguments"))
         op, args = body["operation"], body["arguments"]
+        from . import production_access
+        if op in production_access.OPERATIONS:
+            # v3 tools: project grant only, own validation and error envelope.
+            return production_access.handle(studio, self, op, args)
         info = self.summary()
         if op == "pausio_list_sessions":
             studio._keys(args, ())
@@ -166,8 +250,12 @@ class SessionAccess:
             return {"sessions": [{**info, "scope": self.scope}]}
         if not self.scope or not isinstance(args, dict) or args.get("scope") != self.scope:
             raise LibraryError("Autorizza i take in Studio.")
+        self.touch()
         self.limit(self.reads, 60)
         if op in montage_variants.VARIANT_OPERATIONS:
+            if self.project and op != "pausio_list_variants":
+                # The project grant authors v3 proposals, never legacy montages.
+                raise LibraryError("Con l'accesso di progetto usa pausio_propose o pausio_derive_proposal.")
             return montage_variants.handle(self, studio, op, args)
         if op in MONTAGE_OPERATIONS:
             montage_variants.select(self, args)
