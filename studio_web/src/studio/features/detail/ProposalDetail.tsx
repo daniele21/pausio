@@ -1,7 +1,8 @@
 // L2 «Capire» (plan §3.2): one player (Proposta / Originale / Confronto),
 // the Director's reasons, step-specific content, «Confronta con…», a request
-// for a new version, and «Dettagli tecnici» (L3) collapsed. The status comes
-// from the tree projection so it always matches the board.
+// for a new version, «Modifica…» (L3 editor, only where one applies) and
+// «Dettagli tecnici» (L3) collapsed. The status comes from the tree projection
+// so it always matches the board.
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
@@ -16,6 +17,7 @@ import { STEP_LABEL } from '../../domain/copy';
 import { formatDuration, relativeTime } from '../../domain/format';
 import { cardMetrics } from '../../domain/metrics';
 import { pathLabel } from '../../domain/tree';
+import { NodeEditor, editorFor, type EditorKind } from '../../editors';
 import { Player9x16, type PlayerSource, type SeekRequest } from '../../media/Player9x16';
 import { ComparePanel } from './ComparePanel';
 import { StageContent } from './StageContent';
@@ -46,16 +48,18 @@ export function ProposalDetail({ nodeId, onClose }: { nodeId: string | null; onC
 }
 
 function DetailSheet({ node, onClose }: { node: NodeLight; onClose: () => void }) {
-  const { session, index, askDirector, markSeen } = useProject();
+  const { session, index, askDirector, markSeen, goToStep } = useProject();
   const api = useApi();
   const actions = useTreeActions(session);
   const detail = useNodeDetail(session, node.node_id, SECTIONS_FOR[node.stage]);
   const [seek, setSeek] = useState<SeekRequest | null>(null);
   const [compareWith, setCompareWith] = useState<string>('');
+  const [editing, setEditing] = useState<EditorKind | null>(null);
   const parent = node.parent_id ? index.byId.get(node.parent_id) : undefined;
   const derivedFrom = node.derived_from ? index.byId.get(node.derived_from) : undefined;
   const other = compareWith ? index.byId.get(compareWith) : undefined;
   const kept = node.status === 'kept';
+  const editor = editorFor(node, parent, detail.data);
 
   useEffect(() => {
     markSeen([node.node_id]);
@@ -158,7 +162,8 @@ function DetailSheet({ node, onClose }: { node: NodeLight; onClose: () => void }
       )}
 
       <div className="ps-detail__media">
-        <Player9x16 sources={sources} title={node.title} seek={seek} />
+        {/* One active player: the editor brings its own while it is open. */}
+        {editing ? <div className="ps-detail__player-off" aria-hidden="true" /> : <Player9x16 sources={sources} title={node.title} seek={seek} />}
         <ul className="ps-detail__metrics ps-num" aria-label="Metriche">
           {cardMetrics(node).map((m) => (
             <li key={m}>{m}</li>
@@ -210,6 +215,11 @@ function DetailSheet({ node, onClose }: { node: NodeLight; onClose: () => void }
       <ComparePanel node={node} value={compareWith} onChange={setCompareWith} />
 
       <div className="ps-detail__ask">
+        {editor.kind && (
+          <Button variant="secondary" onClick={() => setEditing(editor.kind)} aria-haspopup="dialog">
+            Modifica…
+          </Button>
+        )}
         <Button
           variant="secondary"
           icon="chat"
@@ -218,6 +228,19 @@ function DetailSheet({ node, onClose }: { node: NodeLight; onClose: () => void }
           Chiedi una nuova versione al Director
         </Button>
       </div>
+      {!editor.kind && editor.reason && <p className="ps-detail__note">{editor.reason}</p>}
+      {editing && (
+        <NodeEditor
+          kind={editing}
+          node={node}
+          onClose={() => setEditing(null)}
+          onCreated={({ newNodeId }) => {
+            setEditing(null);
+            // Close the sheet and select the new proposal on its board.
+            goToStep(node.stage, newNodeId);
+          }}
+        />
+      )}
 
       {detail.data && (
         <Disclosure summary="Dettagli tecnici">

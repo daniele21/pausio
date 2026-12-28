@@ -1,0 +1,696 @@
+/* L3 editors (TextCutEditor, LookEditor, SoundEditor) inside the shared
+   FullDrawer. The drawer body becomes a column: scrolling content + a fixed
+   action bar, so «Crea nuova proposta» is always visible (also at 320 px). */
+
+.ps-drawer__body:has(> .ps-editor) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ps-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ps-editor__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 20px var(--gutter) 28px;
+}
+.ps-editor__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  gap: 24px;
+  align-items: start;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.ps-editor__main {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.ps-editor__aside {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  position: sticky;
+  top: 0;
+}
+@media (max-width: 960px) {
+  .ps-editor__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ps-editor__aside {
+    position: static;
+  }
+  /* What changes and its verification first, then the player. */
+  .ps-editor__aside > .ps-editor__panel {
+    order: -1;
+  }
+}
+.ps-editor__panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+.ps-editor__panel-title {
+  font-size: 14px;
+  font-weight: 700;
+}
+.ps-editor__hint {
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.ps-editor__status:empty {
+  display: none;
+}
+.ps-editor__ok {
+  color: var(--keep-strong);
+  font-weight: 620;
+  font-size: 13.5px;
+}
+.ps-editor__errors {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.ps-editor__field {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ps-editor__name {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-soft);
+}
+.ps-editor__name > label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  padding-top: 8px;
+}
+.ps-input {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--canvas);
+  color: var(--ink);
+  line-height: 1.4;
+  min-width: 0;
+}
+.ps-input::placeholder {
+  color: var(--faint);
+}
+.ps-input:hover {
+  border-color: #4b5a6c;
+}
+.ps-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.ps-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.ps-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Before → after list in «Cosa cambia». */
+.ps-change {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 13.5px;
+}
+.ps-change > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.ps-change__label {
+  color: var(--muted);
+  min-width: 72px;
+}
+.ps-change__value {
+  font-weight: 650;
+  min-width: 0;
+}
+.ps-change__quote {
+  font-family: var(--display);
+  font-size: 15px;
+}
+.ps-change__removed {
+  text-decoration: line-through;
+  text-decoration-color: var(--accent);
+  color: var(--ink-secondary);
+}
+
+.ps-editor__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px var(--gutter);
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+.ps-editor__footer-summary {
+  min-width: 0;
+  flex: 1 1 240px;
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.ps-editor__footer-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+@media (max-width: 520px) {
+  .ps-editor__footer-summary {
+    flex-basis: 100%;
+  }
+  .ps-editor__footer-actions {
+    width: 100%;
+  }
+  .ps-editor__footer-actions > .ps-btn {
+    flex: 1;
+  }
+}
+
+/* Section headers inside an editor. */
+.ps-editor__section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.ps-editor__heading {
+  font-size: 15px;
+  font-weight: 700;
+}
+.ps-editor__lead {
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.ps-editor__keys {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.ps-editor__keys kbd {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
+/* ── TextCutEditor: transcript ─────────────────────────── */
+.ps-transcript {
+  padding: 14px 16px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--border);
+  background: var(--canvas);
+  line-height: 2.1;
+  font-size: 16px;
+  font-family: var(--display);
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-wrap: anywhere;
+}
+.ps-transcript:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ps-transcript__clip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 6px 0 0;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-family: var(--font);
+  font-size: 11.5px;
+  line-height: 1.8;
+  color: var(--muted);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-soft);
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+.ps-transcript__clip:not(:first-child) {
+  margin-left: 6px;
+}
+.ps-tok {
+  border-radius: 5px;
+  padding: 1px 2px;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.ps-tok:hover {
+  background: var(--surface-hover);
+}
+.ps-tok--pause,
+.ps-tok--cut,
+.ps-tok--unaligned {
+  display: inline-block;
+  font-family: var(--font);
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 0 6px;
+  margin: 0 2px;
+  vertical-align: 2px;
+  border: 1px dashed var(--border-strong);
+  color: var(--muted);
+}
+.ps-tok--cut {
+  border-style: solid;
+  border-color: var(--removed);
+  color: var(--ink-secondary);
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 171, 168, 0.7);
+  background: rgba(118, 84, 93, 0.18);
+}
+.ps-tok--unaligned {
+  border-color: rgba(242, 207, 122, 0.5);
+  color: var(--warning);
+  cursor: pointer;
+}
+.ps-tok.is-selected {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px rgba(244, 173, 123, 0.55);
+  color: var(--ink);
+}
+.ps-tok.is-active {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.ps-tok.is-pending-cut {
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+  text-decoration-color: var(--accent);
+  color: var(--muted);
+  background: rgba(244, 173, 123, 0.08);
+}
+.ps-tok.is-pending-speed {
+  text-decoration: underline wavy;
+  text-decoration-color: var(--info);
+  text-underline-offset: 4px;
+}
+.ps-tok--cut.is-pending-restore {
+  text-decoration: none;
+  border-color: var(--keep);
+  color: var(--keep-strong);
+  background: var(--keep-tint);
+}
+
+.ps-selbar {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+.ps-selbar__what {
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+}
+.ps-selbar__what strong {
+  font-family: var(--display);
+  font-size: 15px;
+  font-weight: 600;
+}
+.ps-selbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.ps-selbar__speed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+.ps-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ps-check > input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+/* Time strip: word clock of the take around the selection. */
+.ps-strip {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.ps-strip__track {
+  position: relative;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+}
+.ps-strip__word {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  border-radius: 3px;
+  background: rgba(186, 196, 205, 0.42);
+}
+.ps-strip__sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(244, 173, 123, 0.2);
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+}
+.ps-strip__pending {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, rgba(244, 173, 123, 0.28) 0 6px, transparent 6px 12px);
+}
+.ps-strip__scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ── LookEditor ───────────────────────────────────────── */
+.ps-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.ps-tabs > button {
+  position: relative;
+  min-height: var(--touch);
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 650;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.ps-tabs > button:hover {
+  color: var(--ink);
+}
+.ps-tabs > button[aria-selected='true'] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.ps-tabs__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 2px;
+}
+.ps-tabpanel {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.ps-tabpanel:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.ps-cues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.ps-cue {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface);
+}
+.ps-cue.is-changed {
+  border-color: rgba(244, 173, 123, 0.55);
+  background: var(--accent-tint);
+}
+.ps-cue__index {
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 28px;
+}
+.ps-cue__meta {
+  grid-column: 2 / 4;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .ps-cue {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .ps-cue__index {
+    grid-column: 1 / 3;
+  }
+  .ps-cue__meta {
+    grid-column: 1 / 3;
+  }
+}
+
+.ps-styles {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 8px;
+}
+.ps-styles > legend {
+  margin-bottom: 8px;
+  padding: 0;
+}
+.ps-style {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  min-width: 0;
+}
+.ps-style:has(input:checked) {
+  border-color: rgba(244, 173, 123, 0.6);
+  background: var(--accent-tint);
+}
+.ps-style:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.ps-style > input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  flex: none;
+}
+.ps-style__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ps-style__label {
+  font-weight: 650;
+}
+.ps-style__desc {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.ps-style__swatch {
+  display: inline-flex;
+  gap: 3px;
+  margin-top: 4px;
+}
+.ps-style__swatch > span {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+/* Elements and sound events: one row per item with its own actions. */
+.ps-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.ps-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface);
+  min-width: 0;
+}
+.ps-item.is-removed {
+  border-style: dashed;
+  background: transparent;
+}
+.ps-item.is-removed .ps-item__title {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.ps-item.is-changed {
+  border-color: rgba(244, 173, 123, 0.55);
+}
+.ps-item__time {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  min-width: 52px;
+}
+.ps-item__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ps-item__title {
+  font-weight: 650;
+}
+.ps-item__sub {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.ps-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.ps-item__gain {
+  grid-column: 2 / 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+@media (max-width: 520px) {
+  .ps-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ps-item__time,
+  .ps-item__gain {
+    grid-column: 1;
+  }
+  .ps-item__actions {
+    justify-content: flex-start;
+  }
+}
+.ps-range {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 13px;
+}
+.ps-range > input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+  min-height: 32px;
+}
+.ps-range__value {
+  min-width: 56px;
+  text-align: right;
+  font-weight: 650;
+}
+
+.ps-music {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+.ps-music__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.ps-unaligned {
+  color: var(--warning);
+  font-weight: 620;
+}
+.ps-field-error {
+  color: var(--danger);
+  font-weight: 620;
+}
