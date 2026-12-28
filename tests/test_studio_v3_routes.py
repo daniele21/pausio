@@ -104,7 +104,8 @@ class V3RoutesHttp(unittest.TestCase):
         status, payload = self._json("POST", "/api/v3/finals/approve", body)
         self.assertEqual((status, payload["code"]), (403, "forbidden"))
         status, payload = self._json("POST", "/api/v3/finals/approve", body, {"Origin": self.origin})
-        self.assertEqual((status, payload["code"]), (501, "not_implemented"))
+        # Past the Origin gate the request reaches approve_finals (track B), which rejects the empty list.
+        self.assertEqual((status, payload["code"]), (400, "invalid_argument"))
         status, _ = self._http("POST", "/api/v3/finals/approve", body,
                                {"Origin": "http://localhost.evil:1"})
         self.assertGreaterEqual(status, 400)
