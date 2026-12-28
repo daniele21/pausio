@@ -203,7 +203,13 @@ class SoundStudioTest(unittest.TestCase):
             player = monitor.locator("video")
             monitor.get_by_role("button", name="Riproduci").click()
             expect(monitor.get_by_role("status")).to_have_text("Monitor in riproduzione", timeout=25000)
-            page.wait_for_function("document.querySelector('.std-monitor video').currentTime > 0.1")
+            # Playwright's wait_for_function uses eval, blocked by Studio's CSP.
+            import time
+            deadline = time.monotonic() + 25
+            while player.evaluate("video => video.currentTime") <= 0.1:
+                if time.monotonic() >= deadline:
+                    self.fail("Monitor playback did not advance beyond 100 ms")
+                page.wait_for_timeout(50)
             monitor.get_by_role("button", name="Pausa").click()
             expect(player).to_have_js_property("paused", True)
             monitor.locator("summary").click()
