@@ -13,13 +13,20 @@ from pausio.studio import StudioWorkspace, create_server
 from pausio.media import probe
 
 ARTIFACTS=Path(os.environ.get("PAUSIO_UI_ARTIFACTS","/tmp/pausio-ui-audit"))
+TREE_JS = """(session) => fetch('/api/v3/tree?session=' + encodeURIComponent(session),
+    {headers: {'X-Pausio-Client': 'studio'}}).then(r => r.json())"""
+CREATE_JS = """(title) => fetch('/api/v3/projects', {method: 'POST',
+    headers: {'X-Pausio-Client': 'studio', 'Content-Type': 'application/json'},
+    body: JSON.stringify({title})}).then(r => r.json())"""
 
 
 class MobileCapturePlaywrightTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.workspace = StudioWorkspace()
-        self.server = create_server(port=0, workspace=self.workspace)
+        # A private temporary library: the take import must never reach the user's library.
+        self.server = create_server(port=0, workspace=self.workspace,
+                                    library_directory=Path(self.temp.name) / "library")
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.pw = sync_playwright().start()
@@ -80,6 +87,27 @@ class MobileCapturePlaywrightTests(unittest.TestCase):
         self.assertGreater(info.height, 0)
         self.assertTrue(page.locator("#result-video").is_visible())
         self.assertFalse(page.locator("#prompter").is_visible())
+        self.assertEqual(self.errors, [])
+
+    def test_not_served_by_local_studio_keeps_download_only(self):
+        # Same rule as GitHub Pages: any origin other than 127.0.0.1 hides the
+        # Studio import and never calls the local API.
+        page = self.page
+        api_calls = []
+        page.on("request", lambda request: api_calls.append(request.url) if "/api/" in request.url else None)
+        page.goto(f"http://localhost:{self.server.server_port}/capture", wait_until="networkidle")
+        page.locator("#activate-camera").click()
+        page.locator("#record-start").wait_for(state="visible", timeout=15000)
+        page.locator("#record-start").click()
+        page.locator("#record-stop").wait_for(state="visible", timeout=15000)
+        page.wait_for_timeout(1200)
+        page.locator("#record-stop").click()
+        page.locator("#download-panel").wait_for(state="visible", timeout=20000)
+        page.wait_for_timeout(300)
+        self.assertTrue(page.locator("#download-video").is_visible())
+        self.assertTrue(page.locator("#studio-import").is_hidden())
+        self.assertTrue(page.locator("#open-in-studio").is_hidden())
+        self.assertEqual(api_calls, [])
         self.assertEqual(self.errors, [])
 
     def test_rehearsal_without_camera_on_small_screen(self):
@@ -228,7 +256,9 @@ class DesktopCapturePlaywrightTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.workspace=StudioWorkspace()
-        self.server=create_server(port=0,workspace=self.workspace)
+        # Private temporary library: projects and takes never reach the user's library.
+        self.server=create_server(port=0,workspace=self.workspace,
+                                  library_directory=Path(self.temp.name)/"library")
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
         self.thread.start()
         self.pw=sync_playwright().start()
@@ -383,12 +413,49 @@ class DesktopCapturePlaywrightTests(unittest.TestCase):
         self.assertTrue(media.has_audio,
                         "Canvas video must be muxed with the original microphone")
         self.assertGreater(media.duration_ms,1000)
+        # v3: no project yet → «+ Nuovo progetto» with an editable title, then Girato.
+        self.assertTrue(page.locator("#studio-import").is_visible())
+        page.locator("#open-in-studio:not([disabled])").wait_for(timeout=10000)
+        self.assertEqual(page.locator("#studio-project").input_value(),"__new__")
+        self.assertTrue(page.locator("#studio-new-title").is_visible())
+        self.assertEqual(page.locator("#open-in-studio").inner_text(),"Crea il progetto e aggiungi il take")
+        page.locator("#studio-new-title").fill("Capture desktop")
+        page.screenshot(path=str(ARTIFACTS/"capture-desktop-studio-project-1440.png"),full_page=True)
         page.locator("#open-in-studio").click()
-        page.wait_for_url(f"http://127.0.0.1:{self.server.server_port}/",timeout=25000)
-        state=page.evaluate("() => fetch('/api/state').then(r=>r.json())")
-        self.assertIn("pausio-take-",state["file"])
-        self.assertEqual((state["media"]["width"],state["media"]["height"]),
-                         (720,1280)) if "width" in state.get("media",{}) else None
+        page.wait_for_url("**/studio?project=*&step=takes",timeout=25000)
+        session=page.evaluate("() => new URLSearchParams(location.search).get('project')")
+        tree=page.evaluate(TREE_JS,session)
+        self.assertEqual(tree["project_title"],"Capture desktop")
+        self.assertEqual(len(tree["takes"]),1)
+        self.assertTrue(tree["takes"][0]["label"].startswith("pausio-take-"))
+        self.assertEqual(tree["takes"][0]["duration_ms"]//1000,media.duration_ms//1000)
+        self.assertEqual(self.errors,[])
+
+    def test_second_take_goes_into_an_existing_project(self):
+        page=self.page
+        base=f"http://127.0.0.1:{self.server.server_port}"
+        created=page.evaluate(CREATE_JS,"Progetto esistente")
+        page.set_viewport_size({"width":390,"height":844})
+        page.goto(base+"/capture",wait_until="networkidle")
+        page.locator("#activate-camera").click()
+        page.locator("#record-start").wait_for(state="visible",timeout=20000)
+        page.locator("#record-start").click()
+        page.locator("#record-stop").wait_for(state="visible",timeout=15000)
+        page.wait_for_timeout(1200)
+        page.locator("#record-stop").click()
+        page.locator("#download-panel").wait_for(state="visible",timeout=20000)
+        page.locator("#open-in-studio:not([disabled])").wait_for(timeout=10000)
+        self.assertEqual(page.locator("#studio-project").input_value(),created["session"])
+        self.assertTrue(page.locator("#studio-new-field").is_hidden())
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),390)
+        ARTIFACTS.mkdir(parents=True,exist_ok=True)
+        page.screenshot(path=str(ARTIFACTS/"capture-studio-project-390.png"),full_page=True)
+        # Not downloaded first: the explicit confirmation is required.
+        page.once("dialog",lambda dialog: dialog.accept())
+        page.locator("#open-in-studio").click()
+        page.wait_for_url(f"**/studio?project={created['session']}&step=takes",timeout=25000)
+        tree=page.evaluate(TREE_JS,created["session"])
+        self.assertEqual(len(tree["takes"]),1)
         self.assertEqual(self.errors,[])
 
     def test_desktop_capture_layout_responsive_tablet(self):

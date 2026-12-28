@@ -48,13 +48,34 @@ con ritaglio default, usa la traccia nativa per evitare CPU aggiuntiva.
 Un input 16:9 può perdere risoluzione orizzontale: le dimensioni
 dell'output non implicano qualità superiore al sorgente.
 
-**Dalla pagina locale 127.0.0.1**, dopo la registrazione il pulsante
-`Usa questo take in Pausio Studio` invia il Blob con conferma esplicita
-a `POST /api/import` usando lo stesso protocollo sicuro dell'import
-manuale. Il backend conserva la copia privata nella sessione; sostituire
-un video precedente richiede conferma. Sulla pagina Pages, questo pulsante
-è assente e rimane il download manuale. Mai inoltrare video a servizi
-esterni o esporre il backend locale su Internet/LAN.
+**Dalla pagina locale 127.0.0.1**, dopo la registrazione il pannello
+«Take pronto» mostra **Progetto in Pausio Studio**: un elenco dei progetti
+(`GET /api/v3/projects`, il più recente preselezionato) più la voce
+**+ Nuovo progetto** con un nome modificabile. Il pulsante
+**Aggiungi il take al progetto** (o **Crea il progetto e aggiungi il take**):
+
+1. chiede conferma se il take non è stato ancora scaricato o condiviso;
+2. per un progetto nuovo chiama `POST /api/v3/projects` `{title}`: è
+   un'azione solo umana e Studio la accetta solo con l'`Origin` esatto
+   della pagina locale (Capture è servita dallo stesso Studio, quindi la
+   richiesta è same-origin);
+3. carica il Blob con lo stesso importer e gli stessi header dell'app v3
+   (`POST /api/library/upload`, `Content-Type: application/octet-stream`,
+   `X-Pausio-Client: studio`, `X-Pausio-Session`, `X-Filename`): nessun
+   secondo importer, stessi limiti di dimensione e tempo, copia privata
+   nella libreria con SHA-256;
+4. apre `/studio?project=<progetto>&step=takes` (Girato), dove il take va
+   preparato come gli altri.
+
+Se il progetto è stato creato ma il caricamento fallisce, il progetto
+resta e viene selezionato per riprovare; il messaggio invita a scaricare
+il take prima di uscire. Il vecchio import v10 (`POST /api/import` con
+ritorno a `/`) non è più usato da Capture.
+
+Su qualunque origine diversa da `127.0.0.1` (GitHub Pages compresa) il
+pannello e il pulsante restano nascosti come prima, Capture non chiama
+alcuna API locale e rimane solo il download manuale. Mai inoltrare video a
+servizi esterni o esporre il backend locale su Internet/LAN.
 
 ### QA desktop
 
@@ -62,7 +83,11 @@ esterni o esporre il backend locale su Internet/LAN.
   `MediaRecorder` verificare **con FFprobe** le effettive dimensioni
   720×1280 e la presenza di traccia audio, oltre al download non vuoto.
 - Layout 1440, 1100, 950, 860, 768, 390, 320px senza overflow.
-- Import locale diretto della registrazione fino al ritorno allo Studio.
+- Take aggiunto a un progetto v3 nuovo e a uno esistente fino all'apertura
+  di Girato (`tests/browser/test_mobile_capture_playwright.py`), richieste
+  esatte di Capture su Studio reale con libreria privata temporanea e
+  rifiuto senza `Origin` esatto (`tests/test_mobile_capture.py`), nessuna
+  chiamata API e pannello nascosto fuori da `127.0.0.1`.
 - Test hardware da completare: Safari/macOS, webcam 1080p, microfono
   esterno, A/V sync, continuità della traccia, temperatura/CPU e browser
   mobili reali. Il frame rate canvas può essere inferiore su dispositivi
@@ -82,7 +107,7 @@ Il video che scarichi sullo smartphone è il **take registrato originale** con a
 4. Dopo il countdown leggi il gobbo, premi **Termina registrazione**.
 5. Guarda l'anteprima, premi **Scarica video**; su Safari usa anche **Condividi / Salva su File**, se disponibile.
 6. **Verifica** che il video sia presente nell'app File/Download prima di chiudere la pagina; trasferiscilo sul PC con il metodo che preferisci (USB, AirDrop, Files/Drive, ecc.).
-7. In Pausio Studio premi **Importa video** e seleziona il file MP4/WebM scaricato. La webapp non trasferisce automaticamente il take al Mac.
+7. In Pausio Studio apri il progetto, vai in **Girato** e aggiungi il file MP4/WebM scaricato. La webapp non trasferisce automaticamente il take al Mac.
 
 ## Distribuzione HTTPS
 
