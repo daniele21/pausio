@@ -25,7 +25,7 @@ def exercise(page, screenshot_dir):
     apply = panel.get_by_role("button", name="Applica piano")
     if apply.is_visible():
         expect(apply).to_be_disabled()
-        panel.get_by_label("Zoom", exact=True).check()
+        panel.get_by_role("checkbox", name="Zoom", exact=True).check()
         expect(apply).to_be_enabled()
     for width in (320, 390, 1280):
         page.set_viewport_size({"width": width, "height": 900})
