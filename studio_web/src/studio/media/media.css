@@ -1,0 +1,134 @@
+.ps-player {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.ps-player__frame {
+  position: relative;
+  width: min(100%, 248px);
+  aspect-ratio: 9 / 16;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+}
+@media (max-width: 520px) {
+  .ps-player__frame {
+    width: min(62vw, 220px);
+  }
+}
+.ps-player__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.ps-player__state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  text-align: center;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+.ps-player__state > strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.ps-player__state .ps-progress {
+  max-width: 150px;
+}
+.ps-player__link {
+  font-weight: 600;
+}
+
+.ps-player__sim {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background:
+    radial-gradient(120% 70% at 50% 28%, rgba(244, 173, 123, 0.22), transparent 62%),
+    linear-gradient(180deg, #1c2634 0%, #0d131c 100%);
+}
+.ps-player__sim::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  width: 34%;
+  aspect-ratio: 3 / 4;
+  transform: translateX(-50%);
+  border-radius: 50% 50% 44% 44%;
+  background: rgba(241, 240, 238, 0.08);
+  border: 1px solid rgba(241, 240, 238, 0.1);
+}
+.ps-player__sim-tag {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--accent-bright);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.ps-player__sim-title {
+  margin-top: auto;
+  position: relative;
+  z-index: 1;
+  font-weight: 650;
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.ps-player__sim-source {
+  position: relative;
+  z-index: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ps-player__sim-controls {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ps-player__sim-play {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  border: 0;
+  background: var(--ink);
+  color: var(--bg);
+}
+.ps-player__sim-bar {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(241, 240, 238, 0.2);
+  overflow: hidden;
+}
+.ps-player__sim-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent);
+}
+.ps-player__sim-time {
+  font-size: 11px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
