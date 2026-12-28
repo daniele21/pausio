@@ -4,7 +4,9 @@ on:
     branches: [main, "daniele/**"]
     paths:
       - "src/pausio/**"
+      - "studio_web/**"
       - "tests/browser/**"
+      - "tests/fixtures/**"
       - ".github/workflows/playwright-ui.yml"
   pull_request:
     branches: [main, "daniele/**"]
@@ -39,5 +41,46 @@ jobs:
         with:
           name: pausio-playwright-ui-audit
           path: /tmp/pausio-ui-audit/
+          retention-days: 14
+          if-no-files-found: warn
+
+  # Production tree v3 end to end (track H): the built /studio app, the author
+  # in a real browser and the scripted AI Director over the real MCP bridge.
+  # tests/browser/v3 is not a package, so the job above does not collect it.
+  playwright-studio-v3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PAUSIO_UI_ARTIFACTS: /tmp/pausio-ui-audit-v3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: studio_web/package-lock.json
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Build the Studio frontend (/studio)
+        working-directory: studio_web
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: Install Pausio and Playwright
+        run: |
+          python -m pip install -e .
+          python -m pip install "playwright>=1.55,<2"
+          python -m playwright install --with-deps chromium
+      - name: Run the v3 end-to-end browser flow
+        run: python -m unittest discover -s tests/browser/v3 -v
+      - name: Save v3 screenshots and layout diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pausio-playwright-ui-audit-v3
+          path: /tmp/pausio-ui-audit-v3/
           retention-days: 14
           if-no-files-found: warn
