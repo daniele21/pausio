@@ -5,6 +5,80 @@ reasoning through MCP. The creator and agent operate on the same saved project,
 not two versions of the timeline. UI/MCP parity means the action has equivalent
 effects and validation, not that remote clients can bypass user consent.
 
+## Production tree v3 (proposal tree, project-scoped Director) — in progress
+
+Plan: [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md); frozen contract:
+[PRODUCTION_TREE_API.md](PRODUCTION_TREE_API.md). Roles differ on purpose: the
+Director authors every proposal; the author chooses, refines and approves;
+Pausio validates, measures, renders and stores. Studio (`/api/v3/*`) and MCP
+(`/api/library/session-tools` → `production_access.py`) call the **same**
+`production_tree_service` function; the service assigns `actor`/`origin`
+server-side and refuses `HUMAN_ONLY` functions whenever `access` is set.
+
+Status legend: **D** = MCP side implemented in track D (catalog, schema,
+grant, dispatcher, adversarial tests); the service column is implemented by
+tracks A/B/C and may still answer `not_implemented`
+(`pausio_get_capabilities` → `production_tree_v3.pending`). No real ChatGPT or
+Claude client has exercised this surface yet.
+
+| Studio action (v3 UI) | MCP tool | Service | Notes / gate |
+|---|---|---|---|
+| Start AI Director on the project (header pill) | — | `POST /api/library/grant-session {…, director:"full", project:true}` | **Human-only**, exact Origin; every take or refused; volatile; no MCP path can grant, widen or renew |
+| Revoke (pill menu) | — | `POST /api/library/revoke-session` | **Human-only**; also on replacement and Studio shutdown; final approval does **not** revoke |
+| "Director active 40 s ago" | (any authorized v3 call) | `SessionAccess.last_seen_at`, `director_status(session)` → `get_tree.director` | Updated only after the project scope is verified; never by `pausio_list_sessions`, wrong scopes or legacy grants |
+| Projects home, create project | `pausio_list_sessions` (granted project only) | `list_projects` / `create_project` | Creating projects is **human-only** (no tool) |
+| Girato: import takes | — | existing library upload | Studio only; a take imported after the grant is not covered until the author restarts the Director |
+| Girato: prepare takes | `pausio_prepare_takes` (legacy, stays) | existing library jobs | Works under the project grant on every take |
+| Brief | `pausio_save_brief` | `save_brief` | `expected_tree_version`; 12 writes/min |
+| Stage board (L1), "tocca a te / al Director" | `pausio_get_overview` | `get_tree` | Requests, finals, queue, `next_actions`; `since_version` polling |
+| Proposal detail (L2) | `pausio_get_proposal` | `get_node` | Sections on demand; transcript text is data |
+| Proposals appear ("3 nuove proposte") | `pausio_propose` | `propose` | **Director-only authoring** (no Pausio generator); `dry_run` 20/min; author's empty "Senza suoni" leaf uses the same service from Studio |
+| Porta avanti / Scarta / Ripristina | `pausio_set_proposal_status` | `set_status` | Per-node `expected_status_version`; the author decides, the Director keeps only when asked |
+| Toast "Annulla" | — | `undo` | **Human-only** |
+| Ask the Director (dialog), cancel request | — (reads `requests` in the overview, answers with `answers_request_id`) | `create_request` / `cancel_request` | **Human-only** to create/cancel; the request closes when answered |
+| Edit… (L3 editors) | `pausio_derive_proposal` | `derive` | Derived node, original unchanged; same typed edit kinds |
+| Compare A/B | `pausio_compare_proposals` | `compare` | Any two nodes of one stage, also across branches; `record`; 12/min |
+| Create preview / excerpts, queue indicator | `pausio_render_proposals`, `pausio_get_job` | `render`, `get_queue` | Excerpts 500–8000 ms on the output clock; 4 render calls/min |
+| Cancel a queued render | — | `cancel_render` | Not human-only in the contract but **no MCP tool yet** (gap) |
+| Player 9:16, waveform | `pausio_get_proposal_frame`, `pausio_get_proposal_audio` | `media_target` + existing JPEG/WAV extraction and `montage_contact` | Output clock; 12 frames + 4 audio/min shared with legacy observation, 120/40 per rolling hour; contact sheet = one unit per thumbnail |
+| Technical details / evidence | `pausio_get_evidence` | `get_evidence` | Read-only; never becomes an edit; 12/min (analysis class) |
+| Quality check (Esporta) | `pausio_get_readiness` | `get_readiness` | Rendered node or final leaf |
+| Confirm / Confirm selected (n) | — | `approve_finals` | **Human-only**, exact Origin, bound to `composed_digest` |
+| Export confirmed videos | `pausio_export_final_videos` | `export_finals` | Only approved and unchanged finals (service check); output stays local; 4/min |
+| Download | — | `GET /api/v3/media` (Studio) | **Studio only**; no bytes to the client |
+| Brand kit (Risorse) | `pausio_get_brand_kit` | `editorial_workflow_service.list_brand_profiles` | Read-only, ≤64 profiles / 256 KiB; create/edit/delete brands **human-only** |
+| Sound library, asset import, HyperFrames, take frames/audio | legacy tools (stay) | existing services | Still **variant-bound**: not usable under the project grant yet (gap) |
+
+Grant and trust-boundary contract (tested in `tests/test_production_grant.py`
+on live loopback HTTP and in `tests/test_production_mcp.py`):
+
+- One project grant at a time per Studio process; a new grant (project or
+  legacy) replaces the previous one and invalidates its scope.
+- v3 tools require `project: true`, the exact current `scope` and an active
+  grant; legacy variant/restricted/proposal grants receive `forbidden`.
+- Every argument object is closed and bounded (bridge **and** Studio check
+  the same schema); every `asset_id` must be a take of the grant.
+- Allowlisted projection: `pausio_get_overview` replaces take labels (the
+  author's original file names) with `Take N`, as the legacy take tools never
+  return file names; Studio shows the real labels.
+- The project grant does not unlock legacy variant tools: montage tools need a
+  variant edit grant (`bound`), and legacy `create/duplicate_variant` are
+  refused; `pausio_list_variants`, take listing, take evidence and take
+  preparation work on every take.
+- Forged human-only operation names through `/api/library/session-tools` are
+  refused, and the service refuses `HUMAN_ONLY` functions for any `access`.
+- Errors: `{tool_error: {error ≤300, code ∈ ERROR_CODES, details ≤32, latest ≤4 KiB}}`
+  → MCP `isError` with `"<code>: <message>"`; unexpected failures are
+  `internal` without paths or stack traces.
+- Capability non-regression: `LEGACY_TOOL_DESTINATIONS` maps all 69 legacy
+  tools to "stays" or v3 tools; the test fails on an unmapped or dangling tool.
+
+Known gaps (track D): no v3 tool for `cancel_render`; source take frames/audio,
+asset import, sound library, face/pause analysis and HyperFrames remain
+variant-bound; the excerpt's effective window is not in the contract
+(frame/audio on an excerpt fail closed with `conflict` when the rendered
+duration differs from the requested window); real-client smoke not done.
+
 ## Current development surface (v11 multi-take)
 
 | Capability | Studio /library | Local MCP | Shared service / status |
