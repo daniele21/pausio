@@ -12,10 +12,10 @@ video.mp4 → inspect → analyze → propose **editable** timeline → review �
 - local_asr.py: standalone on-device MLX Whisper adapter with explicit model download opt-in; normalized source-time transcript sidecar (independent of edit planning).
 - cli.py: CLI entrypoint, including `pausio studio`.
 - project_commands.py: pure deterministic event reducer, versioned `.pausio.json` v2 tape with active history cursor, monotonic revision, v1 import migration, media fingerprint binding and state reconstruction. **Canonical source of truth** for UI edits.
-- studio_persistence.py: private persistent local workspace, media fingerprint verification, process lock, atomic checkpoint with previous-state fallback and explicit privacy cleanup (separate from portable project JSON).
-- studio.py: local HTTP server, private autosaved workspace, restart recovery and asynchronous jobs; every edit and Undo/Redo is a validated command or cursor transition, not an untracked UI state mutation. Delegates to existing modules.
+- studio_persistence.py: Studio data-folder process lock and the read-only parser of v10 autosave folders used by `pausio migrate-legacy` (the v10 editor itself was removed at the switch to v3).
+- studio.py: loopback HTTP server (host/CSRF/exact-Origin checks, bounded connections) serving Studio v3 at `/` (alias `/studio`) and `/assets/*`, `/capture`, the `/api/v3/*` routes (`studio_v3_routes.py` → `production_tree_service.py`) and the kept `/api/library/*` actions (upload, grant, MCP `session-tools`).
 - mobile capture: `studio_static/capture.{html,css,js}` for a standalone HTTPS teleprompter / browser MediaRecorder; downloads on-device, never calls Studio's private endpoints, no automatic upload. GitHub Pages copies these same source assets without Python, and the local Studio serves them via `/capture`. The captured take is a raw media input, not a typed edited output; editing on desktop remains entirely project-command driven.
-- studio_static/: offline HTML/CSS/JS workspace with extracted audio waveform, source-time timeline zoom/trim handles (typed commands), simulated or FFmpeg-rendered preview, Pausio local transcript, and MP4 download. Python remains the plan's source of truth.
+- studio_web/ → studio_static/app/: Studio v3, a React/TypeScript single-page app (proposal tree: Girato, Storie, Tagli, Grafica, Suono, Esporta, Mappa) built by Vite and committed at milestones. Python and the proposal tree remain the source of truth.
 
 ## Future boundaries
 
@@ -57,13 +57,17 @@ V0.1 has one local source video, one audio track at most, and a sequence of kept
 `library_cli.py` invokes `media_library.py` (private SQLite registry, original/derived stores)
 and `library_media.py` (bounded source probe and real proxy encoder). Registry metadata is not
 an edit plan; optional ASR cache reuses the existing MLX adapter and private transcript validator.
-A chosen take can open the same Studio with an independent v10 workspace and a local hardlink
-to the original asset. Future multi-source projects must evolve ProjectTape and the existing
-FFmpeg compiler, not create a second editor. See [multi-take workflow](MULTI_TAKE_MEDIA_WORKFLOW.md).
+(Until the switch to v3 a chosen take could open an independent v10 workspace; that path and
+the v10 editor were removed.) Multi-source projects evolve ProjectTape and the existing
+FFmpeg compiler, not a second editor. See [multi-take workflow](MULTI_TAKE_MEDIA_WORKFLOW.md).
 
-### Multi-source Studio workbench (v11)
+### Multi-source Studio workbench (v11) — historical
 
-`studio_library.py` is the application-service adapter for `/library` in the
+> The `/library` UI and its HTTP actions were removed at the switch to v3;
+> `studio_library.py` remains the session/library service that the proposal
+> tree composes with (uploads, batches, jobs, composition catalog, grant).
+
+`studio_library.py` was the application-service adapter for `/library` in the
 same loopback Studio server. It persists canonical `ProjectTape` v11 documents
 in the existing private media registry (SQLite schema v2); the pure reducer owns
 ordered source clips and derived output intervals. `media.render` shares its

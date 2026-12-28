@@ -1,5 +1,7 @@
 # Caption grouping, readability and proposals (v11, SP-02)
 
+> **Since the switch to v3** the variant-bound montage tools were removed (Appendix A of docs/PRODUCTION_TREE_PLAN.md): `pausio_validate_montage_edits` → `dry_run` of `pausio_propose`/`pausio_derive_proposal`; `pausio_get_montage_readiness` → `pausio_get_readiness` (node); `pausio_prepare_montage_preview` → `pausio_render_proposals` (kind `preview`/`excerpt`); `pausio_get_montage_frame`/`_audio` → `pausio_get_proposal_frame`/`_audio`; `pausio_get_montage_job` → `pausio_get_job`; `pausio_get_montage` → `pausio_get_proposal`/`pausio_get_overview`. Arguments are `scope` plus `node_id`(s), never `variant`/`revision`. Check that `pausio_get_readiness` of a look proposal returns `caption_grouping` before relying on it.
+
 Implemented in `captions.split_caption` / `merge_captions` (reducer helpers),
 `project_commands._group_captions` (v11 reducer), `caption_grouping.py`
 (line estimate + proposal) and `montage_readiness` (checks). Descriptors:

@@ -1,5 +1,7 @@
 # Pausio Studio vNext — regia AI sequenziale e frontend strutturato
 
+> **Archiviato (2026-12-28, switch a v3).** Questo documento descrive il workflow editoriale sequenziale v2 e la sua UI React su `/workflow`, rimosso quando Studio v3 è diventato l'unica UI su `/` (ADR «Switch to v3 at `/`» in [DECISIONS.md](DECISIONS.md)). Resta come storico delle decisioni e del formato dei dati; per il comportamento attuale vedi [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md), [PRODUCTION_TREE_API.md](PRODUCTION_TREE_API.md) e [PRODUCTION_TREE_PARITY_CHECKLIST.md](PRODUCTION_TREE_PARITY_CHECKLIST.md). Gli strumenti MCP `pausio_*editorial*` e le azioni `workflow-*` sono stati rimossi; i dati v2 si convertono con `pausio migrate-v3`.
+
 > **Superato** per modello di selezione e UI da [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md) (albero delle proposte v3). Il v2 resta in funzione fino allo switch.
 
 **Stato:** proposta architetturale da approvare; non descrive funzionalità già implementate.  

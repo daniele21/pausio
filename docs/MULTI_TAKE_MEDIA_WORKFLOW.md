@@ -1,5 +1,7 @@
 # Multi-take media foundation (increment 1)
 
+> **Archiviato (2026-12-28, switch a v3).** Questo documento descrive il banco multi-take `/library` (varianti, grant per variante, comandi, evidence pack) e `pausio library open --variant`, rimosso quando Studio v3 è diventato l'unica UI su `/` (ADR «Switch to v3 at `/`» in [DECISIONS.md](DECISIONS.md)). Resta come storico delle decisioni e del formato dei dati; per il comportamento attuale vedi [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md), [PRODUCTION_TREE_API.md](PRODUCTION_TREE_API.md) e [PRODUCTION_TREE_PARITY_CHECKLIST.md](PRODUCTION_TREE_PARITY_CHECKLIST.md). La libreria media privata (`media_library.py`, `pausio library create|add|prepare|clear-proxies`) resta ed è la base dei progetti v3; i montaggi v11 si convertono con `pausio migrate-v3`.
+
 ## Increment 1 — initial scope (historical)
 
 Implements the first local CLI vertical slice of the Social production workflow: sessions, multi-take import, original identity, explicit proxy/ASR preparation, reusable local caches and isolated **single-source** Studio workspaces. This is not yet a multi-source editor, a new timeline format, automatic A/B assembly or a background-job system. The existing v10 project format, typed edits, approval, render pipeline and MCP permissions stay unchanged.

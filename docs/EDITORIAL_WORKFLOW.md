@@ -1,4 +1,6 @@
 # Pausio | Dal girato alla pubblicazione
+
+> **Archiviato (2026-12-28, switch a v3).** Questo documento descrive il notebook editoriale v1 e i trial di ritmo natural/balanced/tight del banco `/library`, rimosso quando Studio v3 è diventato l'unica UI su `/` (ADR «Switch to v3 at `/`» in [DECISIONS.md](DECISIONS.md)). Resta come storico delle decisioni e del formato dei dati; per il comportamento attuale vedi [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md), [PRODUCTION_TREE_API.md](PRODUCTION_TREE_API.md) e [PRODUCTION_TREE_PARITY_CHECKLIST.md](PRODUCTION_TREE_PARITY_CHECKLIST.md). Storie e Tagli sono ora proposte del Director; le evidenze VAD e di protezione delle parole sono in `pausio_get_evidence` (kind cut).
 Guida operativa per autore e AI Director · Versione 1
 
 > **Evoluzione proposta (non ancora implementata):** [Pausio Studio vNext — processo sequenziale e frontend React](SEQUENTIAL_EDITORIAL_STUDIO_PLAN.md). Separa Contenuto, Audio e Video in tre analisi con alternative e selezioni persistenti. La guida di seguito continua a descrivere il processo v1 fino al rilascio verificato del nuovo workflow.

@@ -9,7 +9,7 @@ description: Use when implementing or reviewing Pausio Studio visual hierarchy, 
 A focused **cinematic workbench** for a human voice—not a sales dashboard or generic SaaS template. Dark ink surfaces reduce glare around footage; warm amber signals creator action; quiet mint means media **kept**. Color never carries meaning by itself.
 
 ## Implementation rules
-1. Inspect the semantic CSS tokens in `src/pausio/studio_static/styles.css` before adding styles. Reuse ink, surfaces, borders, accent, keep, removed, focus and typography variables; do not create an ad-hoc parallel palette.
+1. Inspect the semantic CSS tokens in `studio_web/src/studio/design/tokens.css` before adding styles. Reuse ink, surfaces, borders, accent, keep, removed, focus and typography variables; do not create an ad-hoc parallel palette.
 2. Establish hierarchy through spacing and type scale before adding effects. Media preview and the next workflow decision get prominence; inspector supports the task, not the reverse.
 3. Use legible system fonts offline; no network-loaded design assets or bloated icon library. Prefer a few consistent SVG strokes.
 4. All buttons/inputs must have visible hover, focus-visible, disabled, busy and error states. Accessible names and semantic labels are mandatory; no clickable div when a button works.

@@ -1,5 +1,7 @@
 # Pausio Studio — local UX testing guide
 
+> **Archiviato (2026-12-28, switch a v3).** Questo documento descrive l'editor web v10 a sorgente singola (`index.html`, `app.js`), rimosso quando Studio v3 è diventato l'unica UI su `/` (ADR «Switch to v3 at `/`» in [DECISIONS.md](DECISIONS.md)). Resta come storico delle decisioni e del formato dei dati; per il comportamento attuale vedi [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md), [PRODUCTION_TREE_API.md](PRODUCTION_TREE_API.md) e [PRODUCTION_TREE_PARITY_CHECKLIST.md](PRODUCTION_TREE_PARITY_CHECKLIST.md). Le sessioni v10 esistenti si convertono con `pausio migrate-legacy`.
+
 ## Start in one command
 
 With Python 3.11+, FFmpeg and FFprobe on PATH, install once (`pip install -e .`) and launch `pausio studio`. A browser opens `http://127.0.0.1:8765` if available. When occupied, Pausio binds the next free loopback port (`8766`, `8767`, ...), prints the actual URL and opens that URL. `--port 8877` changes the starting port; `--no-open` disables browser launch. Port fallback does not bypass the one-process-per-workspace lock: stop an existing Pausio instance using the same saved session or explicitly select another data directory. Stop with Ctrl+C. The session remains privately stored on disk until explicitly deleted. No Node.js, internet, account, CDN or app-server framework is required.

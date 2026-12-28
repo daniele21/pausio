@@ -4,28 +4,28 @@ Pausio is a local-first, reviewable editor for natural talking-head videos. Read
 
 ## Non-negotiable product contracts
 
-- **Scene-template v8 discipline:** for full-screen explanatory cards use `scene_templates.py` and canonical `scene.template.add/update/remove` commands; keep output timestamps explicit, validate strict template fields, preserve narration, and use the same ASS path in preview/export. When editing the registry also update the Studio form, MCP tool catalog and `schemas/pausio-project-v8.schema.json`; read `docs/SCENE_TEMPLATES_V1.md`.
+- **Scene-template v8 discipline:** for full-screen explanatory cards use `scene_templates.py` and canonical `scene.template.add/update/remove` commands; keep output timestamps explicit, validate strict template fields, preserve narration, and use the same ASS path in preview/export. When editing the registry also update the v3 look editor (if it exposes the field), the MCP tool catalog and `schemas/pausio-project-v8.schema.json`; read `docs/SCENE_TEMPLATES_V1.md`.
 - **Social composition implementation:** follow `docs/SOCIAL_COMPOSITION_COMPONENTS.md` for component ownership, timebase, render ordering and first thin-slice tickets. Maintain one FFmpeg compiler and typed commands, avoid huge new files or a second editor. Components in this document are PROPOSED until implemented and tested.
-- **B-roll UX follows one timeline:** images are stored in output milliseconds but source ruler marks must project over KEEP segments without duplicating the command. Use the focused `studio_static/image_overlay_ui.js` + `image_overlay_ui.css`; never simulate a rendered image falsely or create a second renderer.
-- **Asset MCP is a bounded write included in full Director's explicit start (separate opt-in only for proposal/restricted grants):** use `mcp_assets.py` for <=512 KiB base64 media only and the validated Studio importer. For existing files resolve SHA/ID from the active project, never accept local paths or arbitrary URLs. License provenance is a declaration, not verification. See `docs/SOCIAL_EDITOR_RESEARCH.md`; avoid another renderer.
-- **MCP parity is explicit, never assumed:** update `src/pausio/mcp_tool_catalog.py`, `docs/CHATGPT_EDITOR_TRIAL.md` and `tests/test_local_mcp.py` when exposing an existing feature. No ChatGPT client can directly reach the Studio loopback port; never silently approve/export or grant arbitrary file access. Studio remains canonical. Read `pausio-mcp-trust-boundary` and `pausio-network-abuse-defense` skills.
-- **Keep frontend code focused:** new audio monitor/mixer functionality belongs in `studio_static/audio_monitor_ui.js`, not the existing `app.js`. Load classic deferred scripts in the declared HTML order; no npm, bundler, global duplicate controllers or second edit state. See `docs/STUDIO_FRONTEND_MODULES.md`.
-- **UI tests must exercise real behavior:** import, analyze, edit KEEP spans, approve explicitly, render and download—never decorative mock controls. For UI changes, run `tests/browser/` via Playwright; review generated screenshots and 320px/390px layout measurements, not merely Python unit tests.
-- **Undo/Redo are typed history operations with an exported active cursor and monotonic revision**; a new edit after Undo must truncate the redo tail, with v1 import compatibility. Tests must cover crash-safe disk writes and session recovery.
+- **B-roll follows one timeline:** images and video inserts are typed commands in output milliseconds inside look proposals (authored by the Director or derived in Grafica › Modifica › Inserti); never simulate a rendered image falsely or create a second renderer.
+- **Asset MCP is a bounded write included in the project AI Director grant:** use `mcp_assets.decode_media` for <=512 KiB base64 media only and the validated composition importer (`pausio_import_montage_asset`). Resolve existing files by SHA/ID from the project, never accept local paths or arbitrary URLs. License provenance is a declaration, not verification. See `docs/SOCIAL_EDITOR_RESEARCH.md`; avoid another renderer.
+- **MCP parity is explicit, never assumed:** update `src/pausio/mcp_tool_catalog.py` (and `LEGACY_TOOL_DESTINATIONS` when removing a capability), `docs/PRODUCTION_TREE_API.md`, `docs/CHATGPT_EDITOR_TRIAL.md` and `tests/test_production_mcp.py` / `tests/test_local_mcp.py` when exposing an existing feature. No ChatGPT client can directly reach the Studio loopback port; never silently approve or grant arbitrary file access. Studio remains canonical. Read `pausio-mcp-trust-boundary` and `pausio-network-abuse-defense` skills.
+- **Keep frontend code focused:** the only UI is Studio v3 in `studio_web/` (React/TypeScript, entry `studio.html`, sources in `studio_web/src/studio/`, owned folders per track in the plan). The legacy classic scripts of `studio_static` were removed; only `capture.*` stays there as a static page. Built bundles live in `src/pausio/studio_static/app/` and are committed only at milestones. No new runtime dependency without documented license approval; one client state per screen, no second edit state.
+- **UI tests must exercise real behavior:** create a project, upload takes, review real proposals, derive, approve explicitly, export and download—never decorative mock controls. For UI changes run Vitest (`npm test` in `studio_web`) and the Playwright suites in `tests/browser/v3/` (plus `tests/browser/test_mobile_capture_playwright.py` for Capture); review screenshots and 320px/390px layout measurements, not merely Python unit tests.
+- **Undo is typed and versioned:** in the proposal tree every author write is one event batch (`TreeProjection.undo`); in v11 tapes Undo/Redo remain typed history operations with an exported cursor and monotonic revision. Tests must cover crash-safe disk writes.
 - **Every output-affecting UI edit MUST be a typed, deterministic, importable/exportable command** in `project_commands.py`, with stable IDs, integer millisecond units, strict schema validation and replay tests. The UI cannot own an untracked authoritative timeline; unknown command versions must fail closed. Read `docs/PROJECT_FORMAT.md`.
-- **Models direct, deterministic rendering executes, humans approve final output.** In proposal-only mode require human acceptance of each staged batch. In explicitly granted AI Director mode allow reversible, validated draft editing and review previews without per-batch approval; never automate final approval or export. See [AI Director](docs/AI_DIRECTOR.md).
+- **Models direct, deterministic rendering executes, humans approve final output.** The AI Director authors immutable proposals under the explicit project grant; the author keeps, discards, derives and approves. Final approval is human-only; the Director may start the export only of final videos already approved and unchanged. See [AI Director](docs/AI_DIRECTOR.md) and the ADR in `docs/DECISIONS.md`.
 - Input media is immutable. Do not overwrite raw files; require explicit overwrite for outputs.
 - Keep `src/pausio/domain.py` and `src/pausio/planner.py` independent of FFmpeg, ML frameworks, and UI.
 - All edit-plan times are integer **milliseconds**. Intervals are half-open [start_ms, end_ms), sorted, non-overlapping, and validated. Preserve the versioned schema or write an explicit migration and tests.
 - **Pausio owns its own standalone local ASR.** Use `daniele21/closedroom` (`dev`) as a *design/reference source only*, not a running service or mandatory dependency. Pausio transcribes directly on-device with its optional MLX Whisper engine (`local_asr.py`) on Apple Silicon. Models are offline-cache-only by default and network weight downloads require explicit user opt-in. Preserve real segment/word timestamps, no fake alignments or speech-derived cuts without review.
-- Studio binds exclusively to loopback; browser imports are copied into a private persistent local workspace for autosave/recovery. Respect the explicit delete action, 0600/0700 permissions on POSIX, atomic checkpoints, source-hash verification, single-process lock, CSRF safeguards and keyboard accessibility.
+- Studio binds exclusively to loopback; uploaded takes are copied into the private persistent media library. Respect explicit delete actions, 0600/0700 permissions on POSIX, atomic writes, source-hash verification, single-process lock, CSRF/exact-Origin safeguards and keyboard accessibility.
 - Local-first means no implicit upload, telemetry, remote models or auto-downloading weights. Any network-dependent feature needs user opt-in.
 - Do not vendor third-party media/editor code or distribute binaries/weights without documented licensing approval.
 - Reject destructive changes, unstated fallback behaviors, silent speech removal and unreviewed AI decisions.
 
-## Production tree v3 (in progress on `feature/production-tree`)
+## Production tree v3 (the only editor since the switch)
 
-New work on the creation process follows [docs/PRODUCTION_TREE_PLAN.md](docs/PRODUCTION_TREE_PLAN.md) and its ADR in `docs/DECISIONS.md`: one immutable proposal tree per project (Storie → Tagli → Grafica → Suono → Esporta) whose proposals are authored only by the AI Director over MCP (Pausio serves evidence, validates, measures, renders and records author requests, never generates proposals), project-scoped AI Director grant, human-only approval of one or many final videos (the Director may then start the export of already-approved, unchanged final videos), and removal of `/` (v10) and `/library` after the parity checklist. For v3 code, the ADR supersedes the variant-bound grant, the agent ban on starting export of human-approved videos, "final approval terminates the grant", "one variant selector" and `studio_static` classic-script rules below; legacy code keeps them until the switch. Respect the track file ownership and the frozen contracts in §7 of the plan.
+Pausio Studio v3 is the only UI, served at `/` (alias `/studio`); `/capture` stays. The v10 single-source editor, the `/library` workbench and the workflow v2 React app were removed (ADR «Switch to v3 at `/`» in `docs/DECISIONS.md`); their data are converted by `pausio migrate-legacy` (v10) and `pausio migrate-v3` (v11/v2). Work on the creation process follows [docs/PRODUCTION_TREE_PLAN.md](docs/PRODUCTION_TREE_PLAN.md), the frozen contract [docs/PRODUCTION_TREE_API.md](docs/PRODUCTION_TREE_API.md) and the parity checklist [docs/PRODUCTION_TREE_PARITY_CHECKLIST.md](docs/PRODUCTION_TREE_PARITY_CHECKLIST.md): one immutable proposal tree per project (Storie → Tagli → Grafica → Suono → Esporta) whose proposals are authored by the AI Director over MCP or derived by the author (Pausio serves evidence, validates, measures, renders and records author requests, never generates proposals), one project-scoped AI Director grant, human-only approval of one or many final videos (the Director may then start the export of already-approved, unchanged final videos). Contract changes go in one PR that updates schema, Python/TypeScript types and the demo fixture together. Do not reintroduce variant-bound grants, a variant selector or a second editor.
 
 ## Relevant local agent skills
 
@@ -37,7 +37,7 @@ Skills follow the [Agent Skills specification](https://agentskills.io/specificat
 | Plan and test a clear opening and takeaway for short social videos. | `pausio-social-retention` |
 | Inspect rendered Pausio graphics, mobile captions, measured black/frozen frames, layout collisions and contact sheets before recommending a draft. | `pausio-visual-qa` |
 | Design restrained graphics and motion for vertical talking-head explainers. | `pausio-social-motion-design` |
-| Compare reversible Pausio draft trials and inspect actual previews under one active Director grant. | `pausio-ai-director` |
+| Direct a project as the AI Director: read evidence, propose, render and observe, answer author requests under the project grant. | `pausio-ai-director` |
 | Python modules, domain contracts, refactoring or CLI | `pausio-python-architecture` |
 | FFmpeg, FFprobe, encoding, timestamps or A/V sync | `pausio-media-ffmpeg` |
 | Silence policies, jump cuts, creator pacing, human approval | `pausio-natural-editing` |
@@ -97,11 +97,11 @@ When changing any video zoom/crop/keyframe, jump-cut transition, automatic visua
 
 `configs/visual_fx_presets_v1.json` and `schemas/pausio-visual-fx-presets-v1.schema.json` are currently **configuration designs**, not working editing features. Read `docs/VISUAL_FX_AUTOMATION_RESEARCH.md` and use `pausio-visual-motion-effects` before adding/modifying profile fields or the suggestion engine; run `python scripts/validate_visual_fx_presets.py`. Default Naturale; preserve manual edits; no silent effect application, permission escalation, raw FFmpeg expression or remote model API. Stage candidate generation and review separately from project mutation and output export.
 
-- **Frame-observation consent (v1):** before exposing video pixels via MCP, require a user-clicked, volatile Studio checkbox; bind requests to exact media ID and revision, enforce source/edited timebase and per-minute budgets, return real bounded JPEG image blocks (not guessed captions). Do not add general file/URL read, remote provider inferencing, implicit consent, or automatic full media sharing. See `docs/VISUAL_OBSERVATION_V1.md`.
+- **Frame observation:** video pixels reach MCP only under the explicit project grant, bound to an exact take (`pausio_get_take_frame`, SOURCE time) or rendered proposal (`pausio_get_proposal_frame`, OUTPUT time), within per-minute and hourly budgets, as real bounded JPEG image blocks (not guessed captions). Do not add general file/URL read, remote provider inferencing, implicit consent, or automatic full media sharing. See `docs/VISUAL_OBSERVATION_V1.md`.
 
-- **Audio MCP observation v1:** reuse `audio_observation.py` (real FFmpeg/stdlib 16kHz mono WAV <=6s), `mcp_audio_observation.py` (typed parameters, MCP audio content, RMS/peak dBFS), and Studio separate session-only consent. The user must click a distinct local audio checkbox; frame consent is not enough. Bind media/revision and fresh preview; rate limit 4 excerpts/min, no arbitrary file/URL or PII logging. See `docs/AUDIO_OBSERVATION_V1.md`.
+- **Audio observation:** reuse `audio_observation.py` (real FFmpeg/stdlib 16kHz mono WAV <=6s) and `mcp_audio_observation.py` (MCP audio content, RMS/peak dBFS) under the project grant (`pausio_get_take_audio`, `pausio_get_proposal_audio`); 4 excerpts/min and 40/hour, no arbitrary file/URL or PII logging. See `docs/AUDIO_OBSERVATION_V1.md`.
 
-- **Split dashboard v9:** use `split_dashboard.py` for canonical speaker crop/overlay and ASS dashboard animations; no separate browser-only rendering or arbitrary filters. Validate scene content, source/output time, original audio, v8 migration, actual FFmpeg pixels (upper dark/lower speaker), range previews and Playwright UI. Read `docs/SPLIT_DASHBOARD_V1.md` and `schemas/pausio-project-v9.schema.json`.
+- **Split dashboard v9:** use `split_dashboard.py` for canonical speaker crop/overlay and ASS dashboard animations; no separate browser-only rendering or arbitrary filters. Validate scene content, source/output time, original audio, v8 migration, actual FFmpeg pixels (upper dark/lower speaker) and excerpt renders. Read `docs/SPLIT_DASHBOARD_V1.md` and `schemas/pausio-project-v9.schema.json`.
 
 - **Editorial Motion v10:** No always-on split. Short upper-field product-like
   `floating_insight`, simulated `permission_mock`, local `code_inspector`,
@@ -122,25 +122,20 @@ acceptance. Read [docs/UI_MCP_PARITY.md](docs/UI_MCP_PARITY.md) and
 `.agents/skills/pausio-ui-mcp-parity/SKILL.md` before editing UI/MCP, media
 rendering, commands, observations, assets or preparation jobs.
 
-- Maintain an explicit capability matrix for each editor version. A feature
+- Maintain an explicit capability matrix (the parity checklist). A feature
   is not done until UI, MCP, schema/reducer, renderer (when relevant), exact
   permissions and executable tests agree. Document human-only safety gates and
   any remaining gaps, never claim an untested chat integration is operational.
-- All authoring operations must share a deterministic application service.
-  Agent proposals are revision- and variant-bound, validated atomically, clearly
-  reviewed in Studio in proposal-only mode. An explicit, volatile AI Director
-  grant authorizes direct atomic draft edits, never final approval/export.
-- Agent access is granted per selected take/variant. By explicit owner policy,
-  local loopback Studio (`/workflow`) auto-enables the v3 full AI Director
-  grant by default for the active unapproved variant until explicitly revoked
-  (`Revoca` disables auto-grant for that variant until manually restarted).
-  The v3 full AI Director action includes all bounded working capabilities:
-  text, preparation, source/preview frame/audio observations, composition
-  catalog and imports, edits and previews. No per-feature approval or renewal.
-  Full grants use process lifetime and rolling hourly resource caps, with
-  unchanged per-minute limits, local revocation, replacement, final approval
-  and shutdown. Legacy restricted and proposal grants retain their independent
-  permissions. Never share full source media.
+- All authoring operations share one deterministic application service
+  (`production_tree_service.py`) for HTTP and MCP. Writes are bound to tree,
+  node and status versions and validated atomically (`dry_run` reports indexed
+  errors).
+- Agent access is one volatile, project-scoped AI Director grant started by an
+  exact-Origin Studio action on every take of the project. It includes text,
+  preparation, source/proposal frame and audio observations, the composition
+  catalog and bounded imports; per-minute and rolling hourly caps apply; it
+  ends only on revocation, replacement or Studio shutdown (approving a final
+  video does not end it). Never share full source media.
 - An explicit agent edit allowlist and test must classify every v11 command.
   Do not auto-expose future commands or permit the agent to grant itself
   authorization, final approval, arbitrary paths or network access.
@@ -171,8 +166,8 @@ entry alone does not establish client support.
 - Composition files use the private bounded session catalog. Human file picker
   and explicitly opted-in MCP base64 upload (512 KiB, declared provenance,
   4 attempts/minute) use the same validated importer. Never pass filename paths, network assets or raw filter expressions
-  through MCP. Separate explicit consent grants the existing hash IDs/metadata; a further
-  explicit grant permits new small assets, not reads of original labels or bytes. UI and MCP placement share the v11
+  through MCP. The project grant exposes the catalog's hash IDs/metadata and permits new
+  small assets, never reads of original labels or bytes. UI and MCP placement share the v11
   reducer, asset validation and rendering/mastering pipeline. Audio buses, fades,
   source offsets and silent video B-roll have typed portable payloads. Optional
   face-aware framing proposes a static bounded transform, never identity or
@@ -181,8 +176,8 @@ entry alone does not establish client support.
 
 ## Director-first UX gate
 
-- In multi-take Studio use one primary Director card and one variant selector. Prefer a new-draft choice on the primary action instead of requiring a named variant beforehand. Show exact consent scope in plain language before activation; keep the primary action free of permission switches; proposal-only and technical controls stay in collapsed settings. New advanced tools must not add another primary panel.
-- Negotiate frontend/backend compatibility from the running service, not static assets or MCP bridge catalog. Mixed-version requests fail closed with an actionable restart instruction. Test first-run and upgrade paths, responsive primary CTA visibility, and preservation of legacy/manual functionality.
+- In Studio v3 the AI Director is one pill in the header (state, last activity, open requests) and the step board always says whose turn it is («tocca a te / tocca al Director»). Show the exact grant scope in plain language before activation; no permission switches on primary actions. Advanced editors live at L3 (Modifica) and must not add another primary panel.
+- Negotiate frontend/backend compatibility from the running service (`/api/v3/status`), not static assets or the MCP bridge catalog. Mixed-version requests fail closed with an actionable restart instruction. Test first-run and upgrade (migration) paths and responsive primary CTA visibility.
 
 
 ## Word-aware speech edits
@@ -236,7 +231,7 @@ and human-reviewed capabilities. Keep private benchmark inputs out of public fix
   browser check and silent verified PNG/MP4 before private asset ingestion.
   No reference-render fallback. Keep generation separate from typed timeline
   placement; final confirmation/export remain human-only.
-- Maintain six-template native smoke, HTTP/MCP parity, and reviewed exact-head
+- Maintain six-template native smoke, MCP project-grant tests, and reviewed exact-head
   private Mac CI. See docs/HYPERFRAMES_TEMPLATES.md.
 
 ### HyperFrames runtime provisioning
@@ -248,4 +243,4 @@ changes); Studio/MCP must never provision it or access the network. The owner
 may explicitly run the same installer for a separate persistent Studio runtime.
 Never alter the central runner trust policy to bypass native failures.
 
-For editorial work use pausio-ai-director and docs/EDITORIAL_WORKFLOW.md. Preserve Studio/MCP parity, validate source ranges and resume decisions from the current variant. Keep private media and transcripts outside the repository.
+For editorial work use pausio-ai-director and docs/PRODUCTION_TREE_PLAN.md. Preserve Studio/MCP parity, validate source ranges and resume decisions from the proposal tree (`pausio_get_overview`, open requests). Keep private media and transcripts outside the repository.

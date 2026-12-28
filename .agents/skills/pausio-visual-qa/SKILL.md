@@ -8,10 +8,10 @@ Use current preview frames at entry, midpoint and exit. Check the longest line a
 ## Measured checks first (SP-05)
 
 1. Render the full preview of the current revision
-   (`pausio_prepare_montage_preview({scope,variant,revision,kind:"preview"})`,
-   poll `pausio_get_montage_job`). Black/frozen frames and long silences are
+   (`pausio_render_proposals({scope,node_ids,kind:"preview"})`,
+   poll `pausio_get_job`). Black/frozen frames and long silences are
    measured only on that exact render; a range or an older render never counts.
-2. Read `pausio_get_montage_readiness({scope,variant,revision})`:
+2. Read `pausio_get_readiness({scope,node_id})`:
    - `black_frames` / `frozen_frames` with `measured.class`:
      `engineering` (severity error: touches a cut or the start/end, or a freeze
      that ends at a cut/end) -> fix with the hinted `clip.trim` or move the cut;
@@ -29,15 +29,15 @@ Use current preview frames at entry, midpoint and exit. Check the longest line a
    - `black_frames_not_measured`, `layout_geometry_unknown` and
      `face_clearance: "unknown"` are not passes: look at the frames.
 3. Take a contact sheet instead of guessing times:
-   `pausio_get_montage_frame({scope,variant,revision,contact_sheet:true})`
+   `pausio_get_proposal_frame({scope,node_id,contact_sheet:true})`
    returns at most 12 thumbnails (hook, ending, longest caption, flagged
    issues, before/after each cut) with `reasons`, `clip_id`, `asset_id`,
    `source_ms` and the tape `digest`. Each thumbnail uses one frame read
    (12/min) and one Director frame; if it does not fit the call is refused.
-4. Zoom in on a problem with a 2/5/8 s range (`kind:"range"`,
-   `start_ms = centre - duration/2`) and read frames with `render:"range"`.
-   If the range reports `loudness_approximate: true`
-   (`loudnorm: "dynamic_fallback"`), do not judge loudness on it.
+4. Zoom in on a problem with a 0.5–8 s excerpt
+   (`pausio_render_proposals({scope,node_ids,kind:"excerpt",excerpt:{start_ms,duration_ms}})`)
+   and read its frames with `pausio_get_proposal_frame`. Never judge loudness
+   on an excerpt: only the full preview is measured.
 
 Example readiness issue (IDs only, never caption text):
 

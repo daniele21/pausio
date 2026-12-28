@@ -1,6 +1,6 @@
 ---
 name: pausio-ai-director
-description: Art-director playbook for the AI Director (ChatGPT/Claude over MCP) on the Pausio v3 proposal tree - read evidence, author story/cut/look/sound proposals, render and observe, compare, answer author requests and export only author-approved finals; legacy variant loop until the switch.
+description: Art-director playbook for the AI Director (ChatGPT/Claude over MCP) on the Pausio v3 proposal tree - read evidence, author story/cut/look/sound proposals, render and observe, compare, answer author requests and export only author-approved finals.
 ---
 
 # Pausio AI Director — v3 art-director playbook
@@ -20,8 +20,8 @@ step by step: `docs/CHATGPT_EDITOR_TRIAL.md` (v3 playbook section).
    renew or revoke access.
 2. `pausio_get_capabilities({})` → `production_tree_v3.pending` lists tools
    whose service is not in this build yet (they answer `not_implemented`).
-3. A variant-bound grant (`project` false, `variant` set) means the legacy
-   loop: read [the legacy variant loop](references/legacy-variant-loop.md).
+3. There is no other grant: the variant-bound grants and their montage tools
+   were removed at the switch to v3 (Appendix A of the plan maps each one).
 
 ## 1. Read before you propose
 

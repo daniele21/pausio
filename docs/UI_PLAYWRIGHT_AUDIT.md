@@ -1,5 +1,7 @@
 # Pausio Studio — Playwright UX/UI audit
 
+> **Archiviato (2026-12-28, switch a v3).** Questo documento descrive l'audit Playwright dell'editor v10 e di `/library` (`tests/browser/test_studio_playwright.py` e affini, eliminati), rimosso quando Studio v3 è diventato l'unica UI su `/` (ADR «Switch to v3 at `/`» in [DECISIONS.md](DECISIONS.md)). Resta come storico delle decisioni e del formato dei dati; per il comportamento attuale vedi [PRODUCTION_TREE_PLAN.md](PRODUCTION_TREE_PLAN.md), [PRODUCTION_TREE_API.md](PRODUCTION_TREE_API.md) e [PRODUCTION_TREE_PARITY_CHECKLIST.md](PRODUCTION_TREE_PARITY_CHECKLIST.md). I test browser attuali sono `tests/browser/test_mobile_capture_playwright.py` e la suite v3 in `tests/browser/v3/`.
+
 **Test setup:** actual headless Chromium on GitHub Actions Ubuntu with FFmpeg and the Pausio Python localhost server. A generated 360×640, 4-second H.264/AAC portrait clip contains audible signal, a 1.1-second silence, then signal. The tests use no user media, cloud ASR or paid models.
 
 **Implementation:** `tests/browser/test_studio_playwright.py` with workflow `.github/workflows/playwright-ui.yml`. Screenshots and JSON layout metrics are stored under the `pausio-playwright-ui-audit` Actions artifact. Run locally with:
