@@ -18,7 +18,7 @@ from . import avorio
 from . import cut_review
 from . import style_profiles
 from . import timeline_remap
-from .project_commands import ProjectFormatError, multi_output_captions
+from .project_commands import ProjectFormatError, multi_output_captions, multi_output_graphics
 from .speech_integrity import load_evidence
 from typing import Any
 
@@ -1068,13 +1068,25 @@ def _materialize_alt(
             for clip_id in managed_clips(proposed.view):
                 _apply_cmd("audio.remove", {"clip_id": clip_id})
                 removals.append({"type": "audio.remove", "payload": {"clip_id": clip_id}})
-        applied_cmds = inherited_audio_cmds + _video_commands(alt)
+        video_cmds = _video_commands(alt)
+        # Clear previously applied scenes/graphics when a Video proposal supplies
+        # replacements, so re-applying or previewing never collides with old ones.
+        if any(c["type"] == "scene.template.add" for c in video_cmds):
+            for existing in list(proposed.view.scene_templates):
+                _apply_cmd("scene.template.remove", {"scene_id": existing["id"]})
+                removals.append({"type": "scene.template.remove", "payload": {"scene_id": existing["id"]}})
+        if any(c["type"] == "graphic.overlay.add" for c in video_cmds):
+            for existing in list(proposed.view.graphic_overlays):
+                _apply_cmd("graphic.overlay.remove", {"graphic_id": existing["id"]})
+                removals.append({"type": "graphic.overlay.remove", "payload": {"graphic_id": existing["id"]}})
+        applied_cmds = inherited_audio_cmds + video_cmds
         _apply_cmd("clip.replace", {"clips": applied_clips})
         _apply_clip_speeds(_apply_cmd, proposed, effective_clips)
         for cmd in applied_cmds:
             _apply_cmd(cmd["type"], cmd["payload"])
-        if automatic:
+        if removals:
             applied_cmds = removals + applied_cmds
+        if automatic:
             plan = for_variant(lib, proposed, sound, sound["profile_id"])
             if plan["missing"]:
                 raise LibraryError("Sincronizza i suoni o disattiva la regia automatica: " +
@@ -1119,7 +1131,7 @@ def build_candidate_tape(
     base_digest = chain(tape)[tape.history_cursor]
     key_payload = json.dumps(
         {
-            "v": 1,
+            "v": 3 if (proposed.view.style_profile or {}).get("profile_id") == "ibrida_avorio" else 1,
             "size": [360, 640],
             "base": base_digest,
             "clips": applied_clips,
@@ -1210,6 +1222,10 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                 if (
                     analysis["phase"] == "video"
                     and (candidate.view.style_profile or {}).get("profile_id") == "ibrida_avorio"
+                    and candidate.view.style_profile.get("version") == 1
+                    and (candidate.view.caption_config or {}).get(
+                        "behavior", candidate.view.caption_style
+                    ) == "compact_vivo"
                 ):
                     cues = multi_output_captions(candidate)
                     rendered_visuals = [
@@ -1228,8 +1244,20 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                                 else f"Intestazione animata ({tag}) generata dal profilo ibrida_avorio"
                             ),
                         }
-                        for start, stop, tag, title in avorio.plan(cues)
+                        for start, stop, tag, title in avorio.visible_plan(
+                            cues, scenes=candidate.view.scene_templates,
+                            graphics=multi_output_graphics(candidate),
+                            images=candidate.view.image_overlays, videos=candidate.view.video_overlays,
+                        )
                     ]
+                if analysis["phase"] == "video":
+                    rendered_visuals.extend(
+                        {"output_start_ms": g["start_ms"], "duration_ms": g["end_ms"] - g["start_ms"],
+                         "kind": "titolo superiore", "label": g["text"], "reason": "Grafica indipendente"}
+                        for g in multi_output_graphics(candidate)
+                        if g["kind"] == "tip" and g["y_pct"] <= 35
+                    )
+                    rendered_visuals.sort(key=lambda row: row["output_start_ms"])
             except (LibraryError, ProjectFormatError, OSError):
                 preview_token = None
                 rendered_visuals = []

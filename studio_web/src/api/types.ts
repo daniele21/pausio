@@ -476,6 +476,7 @@ export interface TakeItem {
 }
 
 export interface AudioClipPlacement {
+  outro_music?: boolean;
   id: string;
   asset_sha256: string;
   filename: string;
@@ -489,7 +490,22 @@ export interface AudioClipPlacement {
   fade_out_ms?: number;
 }
 
+export interface TitleGraphic {
+  id: string;
+  segment_id: string;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  x_pct: number;
+  y_pct: number;
+  kind: string;
+  animation: string;
+  color: string;
+  font_size: number;
+}
+
 export interface ProjectSummary {
+  graphic_overlays?: TitleGraphic[];
   revision: number;
   clips: Array<{
     clip_id?: string;
@@ -511,10 +527,15 @@ export interface ProjectSummary {
   export_ready: boolean;
   review_ready?: boolean;
   caption_count?: number;
-  style_profile?: string | null;
+  style_profile?: {profile_id?: string; outro?: {template?: string}} | null;
+  audio_mix?: { voice_muted?: boolean; fx_muted?: boolean };
+  monitor_key?: string;
 }
 
 export interface JobState {
+  session?: string;
+  variant?: string;
+  revision?: number;
   status: 'idle' | 'running' | 'queued' | 'done' | 'error';
   kind: string | null;
   done: number;
@@ -532,6 +553,7 @@ export interface PreviewQueueEntry {
   analysis_id: string;
   alternative_id: string;
   revision: number;
+  label?: string | null;
   status: 'queued' | 'running' | 'done' | 'error';
   position?: number;
   error?: string | null;

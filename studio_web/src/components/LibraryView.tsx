@@ -3,6 +3,7 @@ import type { SessionItem, TakeItem } from '../api/types';
 import { formatMs } from '../utils/format';
 
 interface LibraryViewProps {
+  classic?: boolean;
   sessions: SessionItem[];
   session: string;
   variant: string;
@@ -43,6 +44,8 @@ function slugify(value: string): string {
 }
 
 export function LibraryView({
+  classic = false,
+  sessions,
   session,
   variant,
   variants,
@@ -72,6 +75,7 @@ export function LibraryView({
     );
   }, [session, takes]);
 
+  const projectName = sessions.find((item) => item.id === session)?.title || session;
   const activeTake = takes.find((t) => t.asset_id === selectedId) ?? takes[0] ?? null;
   const totalBytes = takes.reduce((acc, t) => acc + (t.size_bytes || 0), 0);
   const totalDurationMs = takes.reduce(
@@ -106,13 +110,15 @@ export function LibraryView({
     <div className="wf-workspace wf-lib-view">
       <div className="wf-lib-header">
         <div className="wf-phase-head">
-          <p className="wf-eyebrow">Libreria sessione</p>
+          <p className="wf-eyebrow">{classic ? 'Libreria sessione' : 'Progetti'}</p>
           <h1 className="wf-page-title">
-            I tuoi <em>video sorgente</em>
+            {classic ? <>I tuoi <em>video sorgente</em></> : projectName}
           </h1>
           <p className="wf-secondary wf-phase-summary tabular">
-            {takes.length} take · {formatMs(totalDurationMs)} · {formatBytes(totalBytes)}
-            {variants.length ? ` · ${variants.length} varianti` : ''}
+            {takes.length} {classic ? 'take' : 'video'} · {formatMs(totalDurationMs)} · {formatBytes(totalBytes)}
+            {classic
+              ? (variants.length ? ` · ${variants.length} varianti` : '')
+              : variant ? ` · Bozza attiva · ${variant}` : ' · Crea o scegli una bozza'}
           </p>
         </div>
 
@@ -125,26 +131,26 @@ export function LibraryView({
             hidden
             onChange={(e) => {
               if (e.target.files?.length) {
-                onUploadFiles(e.target.files);
+                onUploadFiles(Array.from(e.target.files));
                 e.target.value = '';
               }
             }}
           />
-          <button
+          {(classic || takes.length > 0) && <button
             type="button"
             className="btn btn-outline btn-sm"
             disabled={!session || uploading || busy}
             onClick={() => fileInputRef.current?.click()}
           >
             {uploading ? 'Caricamento…' : '+ Importa video'}
-          </button>
+          </button>}
           <button
             type="button"
-            className="btn btn-primary btn-sm"
-            disabled={!session || !variant}
+            className={!classic && !takes.length ? 'btn btn-outline btn-sm' : 'btn btn-primary btn-sm'}
+            disabled={!session || !variant || (!classic && uploading)}
             onClick={onOpenWorkflow}
           >
-            Apri Workflow
+            {classic ? 'Apri Workflow' : 'Apri Studio'}
           </button>
         </div>
       </div>
@@ -165,20 +171,21 @@ export function LibraryView({
         </div>
       ) : null}
 
-      <details className="wf-lib-manage">
-        <summary>Nuova sessione o variante</summary>
+      <details className="wf-lib-manage" open={!classic && !variant ? true : undefined}>
+        <summary>{classic ? 'Nuova sessione o variante' : 'Gestisci progetti e bozze'}</summary>
         <div className="wf-lib-manage-grid">
           <form className="wf-lib-inline-form" onSubmit={handleCreateSession}>
             <input
               type="text"
               className="wf-input"
-              placeholder="Nome nuova sessione…"
+              aria-label={classic ? 'Nome nuova sessione' : 'Nome nuovo progetto'}
+              placeholder={classic ? 'Nome nuova sessione…' : 'Nome nuovo progetto…'}
               value={newSessionTitle}
               onChange={(e) => setNewSessionTitle(e.target.value)}
               maxLength={120}
             />
             <button type="submit" className="btn btn-outline btn-sm" disabled={busy || !newSessionTitle.trim()}>
-              Crea sessione
+              {classic ? 'Crea sessione' : 'Crea progetto'}
             </button>
           </form>
 
@@ -186,24 +193,27 @@ export function LibraryView({
             <input
               type="text"
               className="wf-input"
-              placeholder="es. versione-b"
+              aria-label={classic ? 'Nome variante' : 'Nome bozza'}
+              placeholder={classic ? 'es. versione-b' : 'Nome nuova bozza…'}
               value={newVariantName}
               onChange={(e) => setNewVariantName(e.target.value)}
               maxLength={60}
               disabled={!session}
             />
-            <button type="submit" className="btn btn-outline btn-sm" disabled={busy || !session || !newVariantName.trim()}>
-              Crea variante
+            <button type="submit" className="btn btn-outline btn-sm" disabled={busy || !session || !slugify(newVariantName)}>
+              {classic ? 'Crea variante' : 'Crea bozza'}
             </button>
           </form>
 
-          {variants.length > 1 ? (
-            <div className="wf-lib-variants" aria-label="Varianti sessione">
+          {variants.length > (classic || variant ? 1 : 0) ? (
+            <div className="wf-lib-variants" aria-label={classic ? 'Varianti sessione' : 'Bozze'}>
               {variants.map((v) => (
                 <button
                   key={v}
                   type="button"
                   className={`wf-source-pill${v === variant ? ' is-active' : ''}`}
+                  aria-pressed={v === variant}
+                  disabled={busy || uploading}
                   onClick={() => onSelectVariant(v)}
                 >
                   {v}
@@ -216,18 +226,19 @@ export function LibraryView({
 
       {!takes.length ? (
         <div className="wf-empty">
-          <h2>Nessun video in questa sessione</h2>
+          <h2>{classic ? 'Nessun video in questa sessione' : 'Importa i tuoi video'}</h2>
           <p>
-            Importa una o più registrazioni MP4/MOV locali. Rimangono sul tuo Mac
-            e non vengono mai caricate automaticamente.
+            {classic
+              ? 'Importa una o più registrazioni MP4/MOV locali. Rimangono sul tuo Mac e non vengono mai caricate automaticamente.'
+              : 'Scegli uno o più file MP4 o MOV, poi apri Studio. Gli originali restano sul tuo Mac.'}
           </p>
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!session || uploading}
+            disabled={!session || uploading || busy}
             onClick={() => fileInputRef.current?.click()}
           >
-            + Importa video
+            {uploading ? 'Caricamento…' : '+ Importa video'}
           </button>
         </div>
       ) : (
@@ -261,7 +272,7 @@ export function LibraryView({
                     <span>{formatBytes(take.size_bytes)}</span>
                     {take.metadata?.has_audio ? <span>Audio</span> : <span>Muto</span>}
                     {hasTranscript ? (
-                      <span className="pill pill-keep">ASR ✓</span>
+                      <span className="pill pill-keep">{classic ? 'ASR ✓' : 'Trascrizione ✓'}</span>
                     ) : null}
                     {hasProxy ? (
                       <span className="pill pill-muted">Proxy</span>
@@ -296,7 +307,7 @@ export function LibraryView({
                   </div>
                   {activeProxy ? (
                     <span className="wf-muted" style={{ fontSize: '11.5px' }}>
-                      Riproduzione da proxy leggero
+                      {classic ? 'Riproduzione da proxy leggero' : 'Riproduzione da copia leggera'}
                     </span>
                   ) : null}
                 </div>

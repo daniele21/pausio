@@ -75,10 +75,10 @@ class SceneTemplateContractTests(unittest.TestCase):
         self.assertEqual(base.view.scene_templates,())
         first = base.append("scene.template.add",
                             {"scene":scene("stat_reveal", 0)})
-        with self.assertRaises(ProjectFormatError):
+        with self.assertRaisesRegex(ProjectFormatError, r"intervalli visivi sovrapposti \(2000 ms < 2500 ms\)"):
             first.append("scene.template.add", {
                 "scene":scene("permission_dialog",2000,ident="b"*32)})
-        with self.assertRaises(ProjectFormatError):
+        with self.assertRaisesRegex(ProjectFormatError, r"ID duplicato"):
             first.append("scene.template.add", {
                 "scene":scene("permission_dialog",5000,ident="a"*32)})
         with self.assertRaises(ProjectFormatError):

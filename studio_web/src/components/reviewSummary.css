@@ -1,0 +1,43 @@
+.pr-review .pr-summary,.pr-review .pr-trial,.pr-review .pr-options {
+  min-width:0; display:grid; gap:10px; align-content:start; overflow-wrap:anywhere;
+}
+.pr-review .pr-summary p,.pr-review .pr-trial p { margin:0 }
+.pr-review .pr-summary p:not(.wf-eyebrow),.pr-review .pr-info {color:var(--ink-secondary);font-size:13px;line-height:1.55;margin:0}
+.pr-review .pr-summary h2 {margin:0}
+.pr-review .pr-summary .btn {justify-self:start}
+.pr-review .pr-choice { border-top:1px solid var(--border); padding-top:12px; display:grid; gap:6px; }
+.pr-review .pr-fold {min-width:0; border-top:1px solid var(--border);padding:12px 0}
+.pr-review .pr-fold > summary {cursor:pointer;color:var(--ink-secondary);line-height:1.45;font-weight:650;font-size:14px}
+.pr-review .pr-fold[open] > summary { margin-bottom:12px }
+.pr-review .pr-options .wf-source-pill {white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:100%;height:auto;min-height:44px}
+.pr-review .pr-options .btn,.pr-review .wf-review-checklist .btn {max-width:100%;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:40px}
+.pr-review .pr-options .wf-review-multichoice-pills {flex-wrap:wrap;overflow:visible}
+.pr-review .pr-options .wf-review-multichoice-head {flex-wrap:wrap}
+.pr-review .pr-options .wf-review-summary-strip {grid-template-columns:1fr}
+.pr-review .pr-trial .wf-alt-preview {position:static;width:100%;max-width:100%}
+.pr-review .pr-trial .wf-alt-preview-box {width:100%;margin-inline:auto;max-height:56vh}
+.pr-review .pr-trial video {object-fit:contain;max-height:56vh}
+.pr-review .pr-step-title {margin:0 0 4px;font-size:16px}
+.pr-review .wf-review-monitor .wf-card-header {flex-wrap:wrap;gap:12px}
+.pr-review .wf-review-monitor .wf-alt-badges {flex-wrap:wrap;max-width:100%}
+.pr-review .pr-summary strong,.pr-review .wf-review-monitor h2 {overflow-wrap:anywhere}
+.pr-review .pr-actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+@media(min-width:861px){
+ .pr-review.pr-guided .wf-review-split {grid-template-columns:minmax(0,1.3fr) minmax(330px,1fr);max-width:1160px;margin:0 auto;width:100%;gap:20px}
+ .pr-guided .wf-review-monitor {position:sticky;top:10px}
+ .pr-guided .wf-review-monitor .wf-video-frame video {max-height:56vh;object-fit:contain}
+}
+@media(max-width:560px){
+ .pr-review .wf-review-monitor .wf-alt-badges {gap:5px}
+ .pr-review .wf-review-monitor .btn {white-space:normal;min-height:44px}
+ .pr-review .pr-options .wf-review-chip-label {font-size:10px}
+ .pr-review .pr-options .wf-review-chip {min-height:44px}
+}
+
+.pr-title-form fieldset {
+  display:grid; gap:12px; min-width:0; border:0; padding:8px 0;
+  grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));
+}
+.pr-title-form label {display:grid; gap:6px; min-width:0; font-size:13px}
+.pr-title-form label:first-child {grid-column:1/-1}
+.pr-title-form :is(input,select) {box-sizing:border-box; width:100%; min-width:0; min-height:40px}

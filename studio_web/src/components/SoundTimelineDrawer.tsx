@@ -97,12 +97,18 @@ function laneForBus(bus?: string): LaneKey {
   return 'sfx';
 }
 
+const themes: Record<string, string> = {
+  '15f7c36196eaca95009e221d5b8ced5170c3f692d9e8de3bc8aa8eab423b5e5d': 'Forward Thinking',
+  '25e201d7a41b6cf3435e532c8854554e39e06d6255a0430c9042ce40bed9963a': 'Human Intelligence',
+  'f5a112fe0670b3cb091839e6c0993cd977ebdcfd3968e1a2d21d60b89cc60dad': 'Strategic Vision',
+};
+
 function formatClipLabel(clip: AudioClipPlacement, info?: CatalogSound): string {
   if (info) return `${info.id} · ${info.name}`;
   const raw = clip.filename || clip.id;
   if (/^[0-9a-f]{20,}(\.[a-z0-9]+)?$/i.test(raw)) {
     const busName = BUS_LABELS[normalizeBus(clip.bus)] ?? 'Audio';
-    return `${busName} · ${raw.slice(0, 8)}`;
+    return `${busName} · ${formatMs(clip.start_ms)}`;
   }
   return raw;
 }
@@ -158,12 +164,16 @@ export function SoundTimelineDrawer({
   const [zoom, setZoom] = useState<1 | 2 | 4>(1);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [hoverSound, setHoverSound] = useState<CatalogSound | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState<ClipDraft | null>(null);
+  const [selectedId, setEditingId] = useState<string | null>(null);
+  const [showEmpty, setShowEmpty] = useState(false);
+  const [pending, setPending] = useState<{ scope: string; value: ClipDraft } | null>(null);
   const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const dragMovedRef = useRef(false);
+  const cancelDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelDrag.current?.(),
+    [open, workflow.session, workflow.variant, project.revision, project.approved]);
 
   // Non-blocking audition preview
   const [loadingSoundId, setLoadingSoundId] = useState<string | null>(null);
@@ -178,12 +188,38 @@ export function SoundTimelineDrawer({
     [project.audio_clips],
   );
 
+  const selected = clips.find((clip) => clip.id === selectedId) ?? clips[0];
+  const editingId = selected?.id ?? null;
+  const saved = useMemo<ClipDraft | null>(() => selected && !project.approved ? {
+    start_ms: selected.start_ms,
+    source_start_ms: selected.source_start_ms ?? 0,
+    duration_ms: selected.duration_ms,
+    fade_in_ms: selected.fade_in_ms ?? 0,
+    fade_out_ms: selected.fade_out_ms ?? 0,
+    gain_db: selected.gain_db,
+    bus: normalizeBus(selected.bus),
+  } : null, [selected, project.approved]);
+  // An incoming revision must never inherit local fields from a different placement.
+  const scope = JSON.stringify([workflow.session, workflow.variant, project.revision, editingId]);
+  const draft = pending?.scope === scope ? pending.value : null;
+  const setEditDraft = (value: ClipDraft | null) => setPending(value ? { scope, value } : null);
+  const editDraft = saved && (draft ?? saved);
+  const dirty = !!draft && !!saved && JSON.stringify(draft) !== JSON.stringify(saved);
   const visibleLanes = useMemo(() => {
-    const hasVoice = clips.some((c) => normalizeBus(c.bus) === 'voiceover');
-    return hasVoice
-      ? [{ key: 'voiceover' as LaneKey, label: 'Voce' }, ...BASE_AUDIO_LANES]
-      : BASE_AUDIO_LANES;
-  }, [clips]);
+    const lanes = [{ key: 'voiceover' as LaneKey, label: 'Voce' }, ...BASE_AUDIO_LANES];
+    return lanes.filter(({ key }) => showEmpty || (pickerOpen && key !== 'voiceover') ||
+      clips.some((clip) => laneForBus(clip.bus) === key));
+  }, [clips, showEmpty, pickerOpen]);
+
+  useEffect(() => {
+    setEditingId(null);
+    setEditDraft(null);
+    setPickerOpen(false);
+  }, [open, workflow.session, workflow.variant]);
+
+  function requestClose() {
+    if (!saving && (!dirty || window.confirm('Chiudere e scartare le modifiche alla clip?'))) onClose();
+  }
 
   // Video reference segments on the output clock
   const videoSpans = useMemo(() => {
@@ -268,11 +304,11 @@ export function SoundTimelineDrawer({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') requestClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, saving, dirty]);
 
   const bySha = useMemo(() => {
     const map = new Map<string, CatalogSound>();
@@ -393,6 +429,8 @@ export function SoundTimelineDrawer({
         },
       );
       await refreshState();
+      setEditingId(clip.id);
+      setEditDraft(null);
       onChanged(`Clip aggiornata (${formatMs(start_ms)} → ${formatMs(start_ms + duration_ms)}).`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Spostamento non riuscito.');
@@ -406,7 +444,12 @@ export function SoundTimelineDrawer({
     clip: AudioClipPlacement,
     mode: 'move' | 'resize-l' | 'resize-r',
   ) => {
-    if (e.button !== 0 || busy) return;
+    if (e.button !== 0 || saving || cancelDrag.current) return;
+    if (project.approved || dirty) {
+      e.stopPropagation();
+      startEdit(clip);
+      return;
+    }
     e.stopPropagation();
     const el = canvasRef.current;
     if (!el) return;
@@ -484,10 +527,7 @@ export function SoundTimelineDrawer({
 
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      setDragPreview(null);
+      cancelDrag.current?.();
       if (ev.type === 'pointercancel') {
         dragMovedRef.current = false;
         return;
@@ -499,6 +539,16 @@ export function SoundTimelineDrawer({
       }
     };
 
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', cleanup);
+      cancelDrag.current = null;
+      setDragPreview(null);
+    };
+    cancelDrag.current = cleanup;
+    window.addEventListener('blur', cleanup);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -578,8 +628,9 @@ export function SoundTimelineDrawer({
       const fade_in_ms = bus === 'music' ? Math.min(250, Math.floor(duration_ms / 4)) : 0;
       const fade_out_ms = bus === 'music' ? Math.min(600, Math.floor(duration_ms / 3)) : 0;
       const gain_db = bus === 'music' ? -20 : bus === 'riser' ? -15 : -10;
-      const safeCode = item.id.toLowerCase().replace(/[^a-z0-9_-]/g, '');
-      const id = `snd-${safeCode}-${Date.now().toString(36).slice(-5)}`;
+      // audio.add expects a 32-character lowercase hexadecimal placement ID.
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        (byte) => byte.toString(16).padStart(2, '0')).join('');
       await sendProjectCommand(workflow.session, workflow.variant, project.revision, 'audio.add', {
         clip: {
           id,
@@ -595,7 +646,11 @@ export function SoundTimelineDrawer({
         },
       });
       await refreshState();
+      clearAudio();
       setHoverSound(null);
+      setEditingId(id);
+      setEditDraft(null);
+      setPickerOpen(false);
       onChanged(`Aggiunto ${item.id} · ${item.name} a ${formatMs(start_ms)}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Inserimento suono non riuscito.');
@@ -605,22 +660,12 @@ export function SoundTimelineDrawer({
   }
 
   function startEdit(clip: AudioClipPlacement) {
-    if (editingId === clip.id) {
-      setEditingId(null);
-      setEditDraft(null);
-      return;
-    }
+    if (clip.id === editingId) return true;
+    if (saving || (dirty && !window.confirm('Scartare le modifiche alla clip corrente?'))) return false;
     setEditingId(clip.id);
-    setEditDraft({
-      start_ms: clip.start_ms,
-      source_start_ms: clip.source_start_ms ?? 0,
-      duration_ms: clip.duration_ms,
-      fade_in_ms: clip.fade_in_ms ?? 0,
-      fade_out_ms: clip.fade_out_ms ?? 0,
-      gain_db: clip.gain_db,
-      bus: normalizeBus(clip.bus),
-    });
+    setEditDraft(null);
     setError('');
+    return true;
   }
 
   async function saveEdit(clip: AudioClipPlacement) {
@@ -662,14 +707,32 @@ export function SoundTimelineDrawer({
           fade_out_ms,
           gain_db,
           bus: editDraft.bus,
+          ...(clip.outro_music && editDraft.bus !== 'music' ? { outro_music: false } : {}),
         },
       );
       await refreshState();
-      setEditingId(null);
+      setEditingId(clip.id);
       setEditDraft(null);
       onChanged('Clip sonora aggiornata sulla timeline.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Aggiornamento clip non riuscito.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleOutro(clip: AudioClipPlacement) {
+    setBusy(true);
+    setError('');
+    try {
+      await sendProjectCommand(workflow.session, workflow.variant, project.revision, 'audio.update', {
+        clip_id: clip.id, start_ms: clip.start_ms, duration_ms: clip.duration_ms,
+        gain_db: clip.gain_db, outro_music: !clip.outro_music,
+      });
+      await refreshState();
+      onChanged('Musica aggiornata. Rigenera l’anteprima completa.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Errore durante la scelta del tema.');
     } finally {
       setBusy(false);
     }
@@ -735,15 +798,15 @@ export function SoundTimelineDrawer({
       aria-modal="true"
       aria-label="Suoni e mix sulla timeline"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
-      <div className="wf-drawer qcd-drawer std-drawer">
-        <div className="wf-drawer-header">
+      <div className="wf-drawer std-drawer">
+        <div className="wf-drawer-head">
           <div>
-            <p className="wf-eyebrow">Fase 4 · Suoni e mix</p>
+            <p className="wf-eyebrow">Rifinitura audio</p>
             <h2 className="wf-card-title" style={{ margin: 0 }}>
-              Timeline audio multi-corsia
+              Suoni e mix
             </h2>
             <p className="wf-muted" style={{ margin: '2px 0 0', fontSize: '12px' }}>
               <span className="tabular">{clips.length}/16 clip</span> ·{' '}
@@ -755,12 +818,16 @@ export function SoundTimelineDrawer({
             <button
               type="button"
               className={`btn btn-sm ${pickerOpen ? 'btn-outline' : 'btn-primary'}`}
-              disabled={busy || clips.length >= 16}
-              onClick={() => setPickerOpen((prev) => !prev)}
+              disabled={busy || dirty || clips.length >= 16}
+              aria-expanded={pickerOpen}
+              onClick={() => {
+                if (pickerOpen) clearAudio();
+                setPickerOpen(!pickerOpen);
+              }}
             >
               {pickerOpen ? 'Chiudi catalogo' : '+ Aggiungi suono'}
             </button>
-            <button type="button" className="btn btn-outline btn-sm" onClick={onClose}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={requestClose} disabled={saving}>
               Chiudi
             </button>
           </div>
@@ -779,10 +846,16 @@ export function SoundTimelineDrawer({
               bubbles: true,
               detail: {
                 session: workflow.session, variant: workflow.variant, project, cursorMs,
-                editingId, editDraft, setCursorMs, busy: saving,
+                editingId, editDraft: dirty ? editDraft : null, setCursorMs, busy: saving,
+                clips, bySha,
+                onSelectClip: (id: string) => {
+                  const clip = clips.find((item) => item.id === id);
+                  return clip && startEdit(clip);
+                },
               },
             }));
           }} />
+          <div className="std-workbench">
           {error && (
             <div className="wf-banner wf-banner-warn wf-banner-compact" role="alert">
               <span className="wf-banner-text">{error}</span>
@@ -796,6 +869,11 @@ export function SoundTimelineDrawer({
                 Cursore: <strong>{formatMs(cursorMs)}</strong>
               </span>
               <div className="std-mt-tools">
+                <label className="std-snap-toggle">
+                  <input type="checkbox" checked={showEmpty}
+                    onChange={(e) => setShowEmpty(e.target.checked)} />
+                  Mostra corsie vuote
+                </label>
                 <label className="std-snap-toggle">
                   <input
                     type="checkbox"
@@ -938,10 +1016,11 @@ export function SoundTimelineDrawer({
                             <div
                               key={clip.id}
                               role="button"
+                              aria-pressed={editingId === clip.id}
                               tabIndex={0}
                               className={`std-mt-clip std-mt-clip-${lane.key}${editingId === clip.id ? ' is-selected' : ''}${clip.muted ? ' is-muted' : ''}${live ? ' is-dragging' : ''}`}
                               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                              title={`${label} · ${formatMs(s)} → ${formatMs(s + d)} (trascina per spostare o ridimensiona dai bordi)`}
+                              title={`${label} · ${formatMs(s)} → ${formatMs(s + d)}`}
                               onPointerDown={(e) => startClipPointerDrag(e, clip, 'move')}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || e.key === ' ') {
@@ -951,12 +1030,14 @@ export function SoundTimelineDrawer({
                               }}
                             >
                               <span
+                                hidden={project.approved || dirty}
                                 className="std-mt-handle std-mt-handle-l"
                                 title="Trascina per tagliare l'inizio"
                                 onPointerDown={(e) => startClipPointerDrag(e, clip, 'resize-l')}
                               />
                               <span className="std-mt-clip-label">{label}</span>
                               <span
+                                hidden={project.approved || dirty}
                                 className="std-mt-handle std-mt-handle-r"
                                 title="Trascina per tagliare la fine"
                                 onPointerDown={(e) => startClipPointerDrag(e, clip, 'resize-r')}
@@ -971,8 +1052,10 @@ export function SoundTimelineDrawer({
               </div>
             </div>
             <p className="std-mt-hint">
-              Clicca sul righello o su una clip Video per posizionare il cursore; trascina un
-              blocco audio per spostarlo o usa i bordi per tagliarlo.
+              Scegli un punto sul righello o sul video. Seleziona un suono per ascoltarlo.
+              {!project.approved && (dirty
+                ? ' Applica o annulla le modifiche prima di trascinare una clip.'
+                : ' Spostamenti e tagli con il mouse si salvano subito.')}
             </p>
           </section>
 
@@ -992,7 +1075,7 @@ export function SoundTimelineDrawer({
                 </label>
                 <input
                   type="search"
-                  className="std-picker-search"
+                  className="std-picker-search" autoFocus
                   aria-label="Cerca suono da inserire"
                   placeholder="Cerca codice, nome o uso…"
                   value={search}
@@ -1021,7 +1104,7 @@ export function SoundTimelineDrawer({
               </div>
 
               <div className="std-picker-list" onMouseLeave={() => setHoverSound(null)}>
-                {filteredCatalog.slice(0, 32).map((item) => {
+                {filteredCatalog.map((item) => {
                   const isPlaying = playingId === item.id;
                   const targetBus = busForRole(item.role);
                   return (
@@ -1071,17 +1154,19 @@ export function SoundTimelineDrawer({
             </section>
           )}
 
-          {/* Placed clips list with progressive-disclosure numeric trim & fade editor */}
-          <section className="std-clips" aria-label="Clip sonore posizionate">
+          {/* The inspector follows the monitor and timeline selection. */}
+          <section className="std-clips" hidden={pickerOpen} aria-label="Suono selezionato">
             {clips.length === 0 ? (
               <div className="sp-empty">
                 <p>Nessuna clip sonora sulla bozza attuale.</p>
                 <p className="sp-card-hint">
-                  Posiziona il cursore sulla timeline qui sopra e clicca «+ Aggiungi suono».
+                  {project.approved
+                    ? 'Montaggio confermato. Puoi ascoltare il video.'
+                    : 'Posiziona il cursore sulla timeline e clicca «+ Aggiungi suono».'}
                 </p>
               </div>
             ) : (
-              clips.map((clip) => {
+              clips.filter((clip) => clip.id === editingId).map((clip) => {
                 const info = bySha.get(clip.asset_sha256);
                 const bus = normalizeBus(clip.bus);
                 const isEditing = editingId === clip.id && editDraft !== null;
@@ -1091,6 +1176,7 @@ export function SoundTimelineDrawer({
                     key={clip.id}
                     className={`std-clip-card${isEditing ? ' is-editing' : ''}${clip.muted ? ' is-muted' : ''}`}
                   >
+                    <p className="wf-eyebrow">{project.approved ? 'Solo ascolto' : 'Nel montaggio'} · Clip {clips.indexOf(clip) + 1} di {clips.length}</p>
                     <div className="std-clip-head">
                       <div className="std-clip-meta">
                         <span className={`pill std-bus-${bus}`}>{BUS_LABELS[bus] ?? bus}</span>
@@ -1110,30 +1196,30 @@ export function SoundTimelineDrawer({
                         <span className="sp-dur">
                           {clip.gain_db > 0 ? `+${clip.gain_db}` : clip.gain_db} dB
                         </span>
+                        {clip.bus === 'music' && themes[clip.asset_sha256] &&
+                          (project.style_profile?.outro?.template === 'A' || clip.outro_music) && (
+                          <button type="button" className="btn btn-outline btn-sm"
+                            disabled={busy || dirty || project.approved} aria-pressed={!!clip.outro_music}
+                            onClick={() => void toggleOutro(clip)}>
+                            {clip.outro_music ? 'Ripristina audio originale' : 'Usa per outro A'} · {themes[clip.asset_sha256]}
+                          </button>
+                        )}
                         {clip.muted && <span className="pill pill-muted">Muto</span>}
                       </div>
 
-                      <div className="std-clip-actions">
+                      <div className="std-clip-actions" hidden={project.approved}>
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
-                          disabled={busy}
+                          disabled={busy || dirty}
                           onClick={() => void toggleMute(clip)}
                         >
-                          {clip.muted ? 'Attiva' : 'Muto'}
+                          {clip.muted ? 'Riattiva clip' : 'Silenzia clip'}
                         </button>
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
-                          disabled={busy}
-                          onClick={() => startEdit(clip)}
-                        >
-                          {isEditing ? 'Chiudi' : 'Taglia / Adatta'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          disabled={busy}
+                          disabled={busy || dirty}
                           onClick={() => void removeClip(clip)}
                         >
                           Rimuovi
@@ -1142,10 +1228,24 @@ export function SoundTimelineDrawer({
                     </div>
 
                     {isEditing && editDraft && (
-                      <div className="std-trim-form">
+                      <fieldset className="std-trim-form" disabled={saving}>
+                          <label>
+                            Volume · {editDraft.gain_db} dB
+                            <input
+                              type="range"
+                              min={-36}
+                              max={12}
+                              value={editDraft.gain_db}
+                              onChange={(e) =>
+                                setEditDraft({ ...editDraft, gain_db: Number(e.target.value) })
+                              }
+                            />
+                          </label>
+                        <details>
+                          <summary>Taglio, dissolvenze e canale</summary>
                         <div className="sound-grid">
                           <label>
-                            Ingresso in uscita (ms)
+                            Inizio sulla timeline (ms)
                             <div className="std-field-with-btn">
                               <input
                                 type="number"
@@ -1255,7 +1355,7 @@ export function SoundTimelineDrawer({
                           </label>
 
                           <label>
-                            Bus
+                            Canale
                             <select
                               value={editDraft.bus}
                               onChange={(e) =>
@@ -1272,21 +1372,8 @@ export function SoundTimelineDrawer({
                             </select>
                           </label>
 
-                          <label>
-                            Volume · {editDraft.gain_db} dB
-                            <input
-                              type="range"
-                              min={-36}
-                              max={12}
-                              value={editDraft.gain_db}
-                              onChange={(e) =>
-                                setEditDraft({ ...editDraft, gain_db: Number(e.target.value) })
-                              }
-                            />
-                          </label>
                         </div>
 
-                        <div className="std-trim-footer">
                           <div className="std-fade-presets">
                             <span className="sp-card-hint">Fade rapidi:</span>
                             {[0, 150, 500].map((ms) => (
@@ -1307,16 +1394,21 @@ export function SoundTimelineDrawer({
                               </button>
                             ))}
                           </div>
+                        </details>
+                        <div className="std-trim-footer">
+                          {dirty && <span className="sp-card-hint" role="status">Modifiche da salvare</span>}
+                          {dirty && <button className="btn btn-outline btn-sm" type="button"
+                            disabled={busy} onClick={() => { setEditDraft(null); setError(''); }}>Annulla</button>}
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            disabled={busy}
+                            disabled={busy || !dirty}
                             onClick={() => void saveEdit(clip)}
                           >
-                            Applica taglio
+                            Applica modifiche
                           </button>
                         </div>
-                      </div>
+                      </fieldset>
                     )}
                   </article>
                 );
@@ -1358,6 +1450,7 @@ export function SoundTimelineDrawer({
               )}
             </section>
           )}
+          </div>
         </div>
       </div>
     </div>

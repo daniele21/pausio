@@ -1,3 +1,5 @@
+import { GuidedNav, type Destination } from './components/GuidedNav';
+import { apiPost } from './api/client';
 import { SoundPanel } from './components/SoundPanel';
 import type { AudioChoice, VideoChoice } from './api/types';
 import { useEffect, useRef, useState } from 'react';
@@ -27,6 +29,7 @@ import { ContentWorkspace } from './components/ContentWorkspace';
 import { HistoryDrawer } from './components/HistoryDrawer';
 import { LibraryView } from './components/LibraryView';
 import { PhaseNav } from './components/PhaseNav';
+import { PreviewQueueDrawer } from './components/PreviewQueueDrawer';
 import { ProjectsEmpty } from './components/ProjectsEmpty';
 import { ReviewWorkspace } from './components/ReviewWorkspace';
 import { TopBar, type StudioArea } from './components/TopBar';
@@ -57,6 +60,18 @@ export function App() {
   const queryClient = useQueryClient();
   const initial = readUrlSelection();
 
+  const [classic, setClassic] = useState(() => {
+    try { return localStorage.getItem('pausio:layout') === 'classic'; }
+    catch { return false; }
+  });
+  const [finishing, setFinishing] = useState(false);
+  const [tool, setTool] = useState<'sound' | 'cut' | null>(null);
+  function go(to: Destination) {
+    const finish = to === 'finish' || to === 'sound' || to === 'cut';
+    setTool(to === 'sound' || to === 'cut' ? to : null);
+    setFinishing(finish);
+    setViewingPhase(finish ? 'review' : to);
+  }
   const [session, setSession] = useState(initial.session);
   const [variant, setVariant] = useState(initial.variant);
   const [viewingPhase, setViewingPhase] = useState<PhaseKey>('content');
@@ -73,6 +88,7 @@ export function App() {
   const [syncedVariantKey, setSyncedVariantKey] = useState('');
   const [briefOpen, setBriefOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
   const [notice, setNotice] = useState<{
     kind: 'info' | 'success' | 'error';
     text: string;
@@ -80,8 +96,7 @@ export function App() {
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const autoGrantedRef = useRef<Set<string>>(new Set());
-  const userRevokedRef = useRef<Set<string>>(new Set());
+  const consent = useRef<HTMLDialogElement>(null);
   const legacyDismissKey = `pausio:dismiss-v1:${session}:${variant}`;
   const [legacyDismissed, setLegacyDismissed] = useState(false);
 
@@ -108,6 +123,7 @@ export function App() {
 
   const libraryQuery = useQuery({
     queryKey: ['library-state', session, variant],
+    refetchOnWindowFocus: 'always',
     queryFn: () => fetchLibraryState(session, variant),
     refetchInterval: (query) => {
       const data = query.state.data;
@@ -115,7 +131,7 @@ export function App() {
         data?.preview_queue?.active ||
           (data?.preview_queue?.queued?.length ?? 0) > 0,
       );
-      return data?.job?.status === 'running' || queueBusy ? 1200 : false;
+      return data?.job?.status === 'running' || data?.job?.status === 'queued' || queueBusy ? 1200 : false;
     },
   });
 
@@ -137,17 +153,38 @@ export function App() {
 
   const workflowQuery = useQuery({
     queryKey: ['workflow-state', session, variant],
+    refetchOnWindowFocus: 'always',
     queryFn: () => fetchWorkflowState(session, variant),
     enabled: Boolean(session && variant && (variants.includes(variant) || project)),
     retry: 1,
   });
 
   const workflow = workflowQuery.data ?? null;
+  const unsynced = Boolean(project && workflow && workflow.revision !== project.revision);
+  useEffect(() => {
+    if (unsynced) {
+      void queryClient.invalidateQueries({queryKey: ['workflow-state', session, variant]});
+      void queryClient.invalidateQueries({queryKey: ['library-state', session, variant]});
+    }
+  }, [unsynced, session, variant, queryClient]);
+  useEffect(() => {
+    if (job.status === 'done' || job.status === 'error') {
+      void queryClient.invalidateQueries({ queryKey: ['workflow-state', session, variant] });
+    }
+  }, [session, variant, job.status, queryClient]);
+  useEffect(() => {
+    setBriefOpen(false);
+    setHistoryOpen(false);
+    consent.current?.close();
+    setTool(null);
+  }, [session, variant]);
+
 
   useEffect(() => {
     const key = `${session}::${variant}`;
     if (workflow && key !== syncedVariantKey) {
-      setViewingPhase(workflow.active_phase);
+      const resume = !classic && project?.clips.length && (project.approved || !workflow.phases.content.selection);
+      go(resume ? project.approved ? 'review' : 'finish' : workflow.active_phase);
       setSyncedVariantKey(key);
     }
   }, [workflow, session, variant, syncedVariantKey]);
@@ -180,7 +217,22 @@ export function App() {
   const createSessionMutation = useMutation({
     mutationFn: ({ id, title }: { id: string; title: string }) =>
       createSession(id, title),
-    onSuccess: (_data, vars) => {
+    onSuccess: async (_data, vars) => {
+      if (!classic) {
+        try {
+          await createVariant(vars.id, 'bozza-1');
+          setVariant('bozza-1');
+          setNotice({ kind: 'success', text: 'Progetto creato. Importa i video per iniziare.' });
+        } catch (error) {
+          setVariant('');
+          setNotice({ kind: 'error', text: 'Progetto creato. Crea una bozza per continuare. ' + (error instanceof Error ? error.message : '') });
+        }
+        setSession(vars.id);
+        setSyncedVariantKey('');
+        setActiveArea('library');
+        invalidateAll();
+        return;
+      }
       setSession(vars.id);
       setVariant('');
       setSyncedVariantKey('');
@@ -206,8 +258,7 @@ export function App() {
   });
 
   const grantDirectorMutation = useMutation({
-    mutationFn: ({ silent = false }: { silent?: boolean } = {}) => {
-      void silent;
+    mutationFn: () => {
       const assets = takes.filter((t) => t.present).map((t) => t.asset_id);
       if (!assets.length) {
         throw new Error('Carica almeno un video disponibile prima di avviare AI Director.');
@@ -215,28 +266,17 @@ export function App() {
       if (assets.length > 32) {
         throw new Error('Seleziona fino a 32 video per sessione.');
       }
-      userRevokedRef.current.delete(`${session}:${variant}`);
       return grantFullDirector(session, variant, assets);
     },
-    onSuccess: (_data, vars) => {
-      if (!vars?.silent) {
-        setNotice({
-          kind: 'success',
-          text: 'AI Director attivo su questa variante.',
-        });
-      }
+    onSuccess: () => {
+      setNotice({ kind: 'success', text: 'AI Director autorizzato. Chiedi le proposte nella chat collegata.' });
       invalidateAll();
     },
-    onError: (err: Error, vars) => {
-      if (!vars?.silent) {
-        setNotice({ kind: 'error', text: err.message });
-      }
-    },
+    onError: (err: Error) => setNotice({ kind: 'error', text: err.message }),
   });
 
   const revokeDirectorMutation = useMutation({
     mutationFn: () => {
-      userRevokedRef.current.add(`${session}:${variant}`);
       return revokeSessionGrant();
     },
     onSuccess: () => {
@@ -300,10 +340,10 @@ export function App() {
         reason,
         decision_mode: 'human',
       }),
-    onSuccess: (nextWorkflow) => {
+    onSuccess: (nextWorkflow, vars) => {
       setWorkflowCache(nextWorkflow);
-      setViewingPhase(nextWorkflow.active_phase);
-      setNotice({ kind: 'success', text: 'Scelta salvata e fase bloccata.' });
+      go(!classic && vars.phase === 'video' && nextWorkflow.active_phase === 'review' ? 'finish' : nextWorkflow.active_phase);
+      setNotice({ kind: 'success', text: 'Scelta salvata. Puoi cambiarla dallo storico.' });
       void queryClient.invalidateQueries({ queryKey: ['library-state'] });
     },
     onError: (err: Error) => {
@@ -331,13 +371,19 @@ export function App() {
           : {}),
       });
     },
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       setWorkflowCache(result.workflow);
-      setNotice({
-        kind: 'success',
-        text: `Montaggio aggiornato (${result.applied_commands.length} comandi applicati, rev. ${result.revision}).`,
-      });
       invalidateAll();
+      if (classic) {
+        setNotice({kind: 'success', text: 'Montaggio aggiornato.'});
+        return;
+      }
+      try {
+        await startMediaJob('preview', result.workflow.session, result.workflow.variant, result.revision);
+        setNotice(null);
+      } catch (err) {
+        setNotice({kind: 'error', text: 'Montaggio salvato. Riprova a generare l’anteprima. ' + (err instanceof Error ? err.message : '')});
+      } finally { invalidateAll(); }
     },
     onError: (err: Error) => {
       setNotice({ kind: 'error', text: err.message });
@@ -412,14 +458,9 @@ export function App() {
   const jobMutation = useMutation({
     mutationFn: (kind: 'preview' | 'export') =>
       startMediaJob(kind, session, variant, project?.revision ?? workflow?.revision ?? 0),
-    onSuccess: (_data, kind) => {
-      setNotice({
-        kind: 'info',
-        text:
-          kind === 'preview'
-            ? 'Generazione anteprima avviata…'
-            : 'Esportazione MP4 avviata…',
-      });
+    onSuccess: () => {
+      // The job status and its result belong to the review pane.
+      setNotice(null);
       invalidateAll();
     },
     onError: (err: Error) => {
@@ -499,33 +540,6 @@ export function App() {
       mcpAccess.director,
   );
 
-  // Auto-enable full AI Director grant by default on the active unapproved variant
-  // (unless explicitly revoked by the user for this session:variant).
-  const activeKey = session && variant ? `${session}:${variant}` : '';
-  useEffect(() => {
-    if (
-      !activeKey ||
-      !hasValidVariant ||
-      !readyAssetsCount ||
-      readyAssetsCount > 32 ||
-      project?.approved ||
-      directorActiveHere ||
-      grantDirectorMutation.isPending ||
-      userRevokedRef.current.has(activeKey) ||
-      autoGrantedRef.current.has(activeKey)
-    ) {
-      return;
-    }
-    autoGrantedRef.current.add(activeKey);
-    grantDirectorMutation.mutate({ silent: true });
-  }, [
-    activeKey,
-    hasValidVariant,
-    readyAssetsCount,
-    project?.approved,
-    directorActiveHere,
-    grantDirectorMutation.isPending,
-  ]);
   const canStartDirector = Boolean(
     hasValidVariant &&
       readyAssetsCount >= 1 &&
@@ -540,7 +554,27 @@ export function App() {
         ? 'Carica almeno un take video disponibile'
         : undefined;
 
+  const edit = useMutation({
+    mutationFn: (command: { name: string } | { action: 'undo' | 'redo' }) => {
+      if (!project || unsynced) throw new Error('Aggiorna il montaggio prima di procedere.');
+      if ('name' in command) return apiPost('/api/library/duplicate-variant', {
+        session, source: variant, variant: command.name, history: 'active',
+        editorial_notebook: true, brand: true, revision: project.revision,
+      });
+      return sendProjectCommand(session, variant, project.revision, 'history.' + command.action);
+    },
+    onSuccess: (_, command) => {
+      if ('name' in command) {
+        handleVariantChange(command.name);
+        setNotice({ kind: 'success', text: 'Copia modificabile creata. L’originale resta invariato.' });
+      } else setNotice({kind:'success', text:'Montaggio aggiornato.'});
+    },
+    onError: (err: Error) => setNotice({kind:'error', text:err.message}),
+    onSettled: invalidateAll,
+  });
+
   const anyBusy =
+    unsynced || edit.isPending || restoreMutation.isPending || branchChoicesMutation.isPending ||
     createSessionMutation.isPending ||
     createVariantMutation.isPending ||
     grantDirectorMutation.isPending ||
@@ -553,8 +587,25 @@ export function App() {
     uploading;
 
   return (
-    <div className="wf-shell">
+    <div className={classic ? 'wf-shell' : 'wf-shell guided-shell'}>
+      <dialog className="director-consent" ref={consent} aria-label="Autorizza AI Director">
+        <h2>Autorizza AI Director</h2>
+        <p>Consenti alla chat collegata di preparare e leggere le trascrizioni di {readyAssetsCount} video
+          del progetto «{session}» e di aggiungere piccoli file multimediali, proporre modifiche e applicarle alla bozza «{variant}».
+          La conferma finale resta a te. Puoi revocare l’accesso dalla barra in alto.</p>
+        {mcpAccess?.active && <p>Questa autorizzazione sostituisce quella attiva.</p>}
+        <form method="dialog">
+          <button className="btn btn-ghost">Annulla</button>
+          <button className="btn btn-primary" disabled={!canStartDirector || grantDirectorMutation.isPending}
+            onClick={() => grantDirectorMutation.mutate()}>Autorizza</button>
+        </form>
+      </dialog>
       <TopBar
+        classic={classic}
+        toggle={() => {
+          try { localStorage.setItem('pausio:layout', classic ? 'guided' : 'classic'); } catch { /* in-memory only */ }
+          setClassic(!classic);
+        }}
         sessions={sessions}
         variants={variants}
         session={session}
@@ -569,15 +620,25 @@ export function App() {
         directorHint={directorHint}
         onSessionChange={handleSessionChange}
         onVariantChange={handleVariantChange}
-        onStartDirector={() => grantDirectorMutation.mutate({})}
+        onStartDirector={() => consent.current?.showModal()}
         onRevokeDirector={() => revokeDirectorMutation.mutate()}
       />
 
       {activeArea === 'workflow' && workflow ? (
+        !classic ? <GuidedNav key={session + '/' + variant}
+          project={project} workflow={workflow} phase={viewingPhase} finishing={finishing}
+          pending={(libraryData?.preview_queue?.active ? 1 : 0) + (libraryData?.preview_queue?.queued?.length ?? 0) + (job.status === 'running' || job.status === 'queued' ? 1 : 0)}
+          recentCount={libraryData?.preview_queue?.recent?.length ?? 0}
+          onOpenQueue={() => setQueueOpen(true)}
+          busy={anyBusy || job.status === 'running' || job.status === 'queued'} go={go}
+          brief={() => setBriefOpen(true)} history={() => setHistoryOpen(true)}
+          openSounds={() => setActiveArea('sound')} copy={name => edit.mutate({ name })}
+          undo={action => edit.mutate({ action })} /> :
         <PhaseNav
           workflow={workflow}
           viewingPhase={viewingPhase}
           previewQueue={libraryData?.preview_queue ?? null}
+          onOpenQueue={() => setQueueOpen(true)}
           onSelectPhase={setViewingPhase}
           onOpenBrief={() => setBriefOpen(true)}
           onOpenHistory={() => setHistoryOpen(true)}
@@ -585,6 +646,15 @@ export function App() {
       ) : null}
 
       <main className="wf-main">
+        {!classic && (activeArea === 'brand' || activeArea === 'sound') &&
+          <div className="guide-actions">
+            <button aria-pressed={activeArea === 'brand'} onClick={() => setActiveArea('brand')}>Identità visiva</button>
+            <button aria-pressed={activeArea === 'sound'} onClick={() => setActiveArea('sound')}>Identità sonora</button>
+          </div>}
+        {unsynced && !workflowQuery.isFetching && !libraryQuery.isFetching &&
+          <div className="wf-banner wf-banner-error" role="alert">Il montaggio è cambiato.
+            <button className="btn btn-outline btn-sm" onClick={invalidateAll}>Aggiorna</button>
+          </div>}
         {notice ? (
           <div
             className={`wf-banner wf-banner-${notice.kind}`}
@@ -639,7 +709,7 @@ export function App() {
             )}
           </div>
         ) : activeArea === 'library' && session ? (
-          <LibraryView
+          <LibraryView classic={classic}
             sessions={sessions}
             session={session}
             variant={variant}
@@ -666,7 +736,7 @@ export function App() {
             <p>Caricamento sessioni locali…</p>
           </div>
         ) : !session || !variant || (libraryData && !variants.includes(variant) && !project) ? (
-          <ProjectsEmpty
+          <ProjectsEmpty classic={classic}
             sessions={sessions}
             session={session}
             takes={takes}
@@ -741,14 +811,14 @@ export function App() {
 
             <PreviewQueueProvider value={libraryData?.preview_queue ?? null}>
               {viewingPhase === 'content' ? (
-              <ContentWorkspace
+              <ContentWorkspace classic={classic}
                 workflow={workflow}
                 takes={takes}
-                selecting={selectMutation.isPending}
+                selecting={selectMutation.isPending || unsynced || Boolean(project?.approved)}
                 directorActive={directorActiveHere}
                 onStartDirector={
                   canStartDirector
-                    ? () => grantDirectorMutation.mutate({})
+                    ? () => consent.current?.showModal()
                     : undefined
                 }
                 onSelectAlternative={(analysisId, alternativeId, reason, alternativeIds) =>
@@ -764,10 +834,10 @@ export function App() {
             ) : null}
 
             {viewingPhase === 'audio' ? (
-              <AudioWorkspace
+              <AudioWorkspace classic={classic}
                 workflow={workflow}
                 takes={takes}
-                selecting={selectMutation.isPending}
+                selecting={selectMutation.isPending || unsynced || Boolean(project?.approved)}
                 onGoToContent={() => setViewingPhase('content')}
                 onSelectAlternative={(analysisId, alternativeId, reason, audioChoices) =>
                   selectMutation.mutate({
@@ -782,10 +852,10 @@ export function App() {
             ) : null}
 
             {viewingPhase === 'video' ? (
-              <VideoWorkspace
+              <VideoWorkspace classic={classic}
                 workflow={workflow}
                 takes={takes}
-                selecting={selectMutation.isPending}
+                selecting={selectMutation.isPending || unsynced || Boolean(project?.approved)}
                 onGoToAudio={() => setViewingPhase('audio')}
                 onSelectAlternative={(analysisId, alternativeId, reason, videoChoices) =>
                   selectMutation.mutate({
@@ -801,6 +871,11 @@ export function App() {
 
             {viewingPhase === 'review' ? (
               <ReviewWorkspace
+                key={session + '/' + variant}
+                mode={classic ? 'classic' : finishing ? 'finish' : 'delivery'}
+                initialTool={tool}
+                onToolHandled={() => setTool(null)}
+                onGoToDelivery={() => go('review')}
                 workflow={workflow}
                 takes={takes}
                 project={project}
@@ -824,7 +899,7 @@ export function App() {
         <HistoryDrawer
           open={historyOpen}
           workflow={workflow}
-          restoring={restoreMutation.isPending}
+          restoring={restoreMutation.isPending || unsynced}
           error={
             restoreMutation.error instanceof Error
               ? restoreMutation.error.message
@@ -844,7 +919,7 @@ export function App() {
         <BriefDrawer
           open={briefOpen}
           brief={workflow.brief}
-          saving={briefMutation.isPending}
+          saving={briefMutation.isPending || unsynced}
           error={
             briefMutation.error instanceof Error
               ? briefMutation.error.message
@@ -855,6 +930,21 @@ export function App() {
             setBriefOpen(false);
           }}
           onSave={(brief) => briefMutation.mutate(brief)}
+        />
+      ) : null}
+
+      {workflow ? (
+        <PreviewQueueDrawer
+          open={queueOpen}
+          onClose={() => setQueueOpen(false)}
+          session={workflow.session}
+          variant={workflow.variant}
+          queue={libraryData?.preview_queue ?? null}
+          job={job}
+          onGoToPhase={(nextPhase) => {
+            setActiveArea('workflow');
+            go(nextPhase);
+          }}
         />
       ) : null}
     </div>

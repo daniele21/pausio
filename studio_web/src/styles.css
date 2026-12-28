@@ -235,32 +235,11 @@ a {
   flex-shrink: 0;
 }
 
-.wf-brand-icon {
+.wf-brand-logo {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
-  background: #30271f;
-  border: 1px solid #59412f;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-}
-
-.wf-brand-icon span {
-  height: 13px;
-  width: 4px;
-  border-radius: 3px;
-  background: var(--accent);
-}
-
-.wf-brand-icon i {
-  width: 3px;
-  height: 5px;
-  border-radius: 2px;
-  background: var(--accent);
-  transform: translateY(3px);
-  opacity: 0.72;
+  display: block;
+  flex-shrink: 0;
 }
 
 .wf-brand-word {
@@ -2906,6 +2885,142 @@ a {
   width: 0;
   height: 100%;
   overflow: hidden;
+}
+
+.qcd-wave-stage {
+  position: relative;
+}
+
+/* Centralized preview queue drawer & batch trigger */
+.wf-alt-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pq-list-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pq-batch-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.pq-batch-note {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.pq-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.pq-nav-btn.is-active {
+  border-color: rgba(244, 173, 123, 0.5);
+  color: var(--accent-bright);
+}
+
+.pq-card-pill {
+  font-size: 10.5px;
+}
+
+.pq-drawer {
+  width: min(500px, 100vw);
+}
+
+.pq-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.pq-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pq-section-title {
+  margin: 0;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.pq-empty {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.pq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pq-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-raised);
+}
+
+.pq-row.is-running {
+  border-color: rgba(244, 173, 123, 0.42);
+}
+
+.pq-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pq-row-info strong {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pq-row-info .wf-muted {
+  font-size: 11.5px;
+}
+
+.pq-pos {
+  font-size: 12px;
+  color: var(--accent-bright);
+  font-weight: 600;
+}
+
+.qcd-wave-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #f1f0ee;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: 0 0 6px rgba(241, 240, 238, 0.45);
+  will-change: left;
 }
 
 .qcd-wave-canvas ::part(cursor) {

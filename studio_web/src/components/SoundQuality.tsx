@@ -4,7 +4,7 @@ import { apiPost } from '../api/client';
 
 type Status = 'pass' | 'review' | 'fail' | 'pending';
 type Scope = { session: string; variant: string; revision: number; version: number };
-type Report = {
+export type Report = {
   variant: string;
   intensity: string;
   brand: string;

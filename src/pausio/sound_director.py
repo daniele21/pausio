@@ -242,9 +242,11 @@ def plan(tape, profile, available):
 
 def compare_intensities(tape, profile, available):
     """Plan against one immutable draft and one snapshot of locally available assets."""
+    from .sound_comparison import LEVELS, describe
+
     current = plan(tape, profile, available)
     rows = []
-    for level in ("minimal", "balanced", "expressive"):
+    for level in LEVELS:
         selected = level == profile["settings"]["intensity"]
         settings = {**profile["settings"], "intensity": level}
         try:
@@ -257,7 +259,8 @@ def compare_intensities(tape, profile, available):
         summary = " / ".join(cues) or "Nessun evento automatico"
         if result["missing"]:
             summary += " · Da sincronizzare " + ", ".join(result["missing"])
-        rows.append({"level": level, "selected": selected, "summary": summary})
+        rows.append({"level": level, "selected": selected, "summary": summary,
+                     **describe(current, result)})
     return {**current, "comparison": rows}
 
 

@@ -1,3 +1,4 @@
+import { ProposalDetails, ChoiceBadge } from './ProposalDetails';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative } from '../api/client';
@@ -14,12 +15,14 @@ import {
   sumClipDurationMs,
 } from '../utils/format';
 import { AlternativePreview } from './AlternativePreview';
+import { BatchPreviewButton, QueueStatusPill } from './PreviewQueueDrawer';
 import { CutReview } from './CutReview';
 import { DetailTabs } from './DetailTabs';
 import { QuickCutDrawer } from './QuickCutDrawer';
 import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
 
 interface ContentWorkspaceProps {
+  classic?: boolean;
   workflow: WorkflowState;
   takes: TakeItem[];
   selecting: boolean;
@@ -48,6 +51,7 @@ function coveragePillClass(status: TakeCoverageStatus): string {
 }
 
 export function ContentWorkspace({
+  classic = false,
   workflow,
   takes,
   selecting,
@@ -66,6 +70,7 @@ export function ContentWorkspace({
   const pendingInspectId = useRef<string>('');
   const [noteOpen, setNoteOpen] = useState(false);
   const [reason, setReason] = useState<string>('');
+  const showNote = noteOpen || (classic && Boolean(reason));
   const [activeTab, setActiveTab] = useState<string>('transcript');
   const [quickCutOpen, setQuickCutOpen] = useState(false);
   const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
@@ -108,6 +113,9 @@ export function ContentWorkspace({
     setIds(lockedIds);
     setReason(selection?.reason ?? '');
   }, [analysis?.analysis_id, selection?.selection_id]);
+  const toggleChoice = (id: string) => {
+    setIds((prev) => prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]);
+  };
   const unchanged =
     ids.length === lockedIds.length &&
     ids.every((id) => lockedIds.includes(id));
@@ -162,15 +170,19 @@ export function ContentWorkspace({
   if (!analysis || alternatives.length === 0) {
     return (
       <div className="wf-empty">
-        <p className="wf-eyebrow">Fase 1 · Montaggio</p>
+        <p className="wf-eyebrow">{classic ? 'Fase 1 · Montaggio' : 'Montaggio · Racconto'}</p>
         <h2>Nessuna proposta narrativa disponibile</h2>
-        <p>
-          {directorActive
-            ? 'AI Director è attivo. Chiedi a ChatGPT o Claude di analizzare le trascrizioni dei take e salvare fino a 4 proposte narrative con '
-            : 'Avvia AI Director per collegare ChatGPT o Claude a questa variante, poi chiedi di analizzare le trascrizioni dei take con '}
-          <span className="wf-code-inline">pausio_save_editorial_analysis</span>
-          .
-        </p>
+        {classic ? (
+          <p>
+            {directorActive
+              ? 'AI Director è attivo. Chiedi a ChatGPT o Claude di analizzare le trascrizioni dei take e salvare fino a 4 proposte narrative con '
+              : 'Avvia AI Director per collegare ChatGPT o Claude a questa variante, poi chiedi di analizzare le trascrizioni dei take con '}
+            <span className="wf-code-inline">pausio_save_editorial_analysis</span>
+            .
+          </p>
+        ) : (
+          <p>{directorActive ? 'Chiedi a ChatGPT o Claude di creare fino a quattro proposte partendo dalle trascrizioni.' : 'Avvia AI Director e chiedi a ChatGPT o Claude di proporti un montaggio.'}</p>
+        )}
         {!directorActive && onStartDirector ? (
           <button
             type="button"
@@ -192,7 +204,7 @@ export function ContentWorkspace({
     <div className="wf-workspace">
       <div className="wf-phase-head-row">
         <div className="wf-phase-head">
-          <p className="wf-eyebrow">Fase 1 · Montaggio</p>
+          <p className="wf-eyebrow">{classic ? 'Fase 1 · Montaggio' : 'Montaggio · Racconto'}</p>
           <h1 className="wf-page-title">
             Scegli la <em>struttura narrativa</em>
           </h1>
@@ -221,7 +233,7 @@ export function ContentWorkspace({
         <div className="wf-selection-bar-main">
           <div className="wf-selection-bar-chips">
             <span className="wf-section-label wf-selection-label">
-              Porta in Audio:
+              {classic ? 'Porta in Audio:' : 'Quali vuoi confrontare?'}
             </span>
             <div
               className="wf-chip-group"
@@ -238,13 +250,7 @@ export function ContentWorkspace({
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() =>
-                        setIds((prev) =>
-                          prev.includes(id)
-                            ? prev.filter((value) => value !== id)
-                            : [...prev, id],
-                        )
-                      }
+                      onChange={() => toggleChoice(id)}
                     />
                     <span className="wf-select-chip-check" aria-hidden="true">
                       {checked ? '✓' : '+'}
@@ -272,7 +278,7 @@ export function ContentWorkspace({
           </div>
 
           <div className="wf-selection-bar-actions">
-            {noteOpen || reason ? (
+            {showNote ? (
               <input
                 className="wf-input wf-selection-note"
                 aria-label="Nota sulla scelta"
@@ -284,10 +290,10 @@ export function ContentWorkspace({
             <button
               type="button"
               className="btn btn-ghost btn-sm"
-              aria-expanded={noteOpen || Boolean(reason)}
+              aria-expanded={showNote}
               onClick={() => setNoteOpen((prev) => !prev)}
             >
-              {noteOpen || reason ? 'Nascondi nota' : '+ Nota'}
+              {showNote ? 'Nascondi nota' : reason ? 'Modifica nota' : '+ Nota'}
             </button>
             <button
               type="button"
@@ -304,24 +310,38 @@ export function ContentWorkspace({
             >
               {unchanged && ids.length
                 ? 'Selezione salvata ✓'
-                : `Porta in Audio (${ids.length})`}
+                : classic ? `Porta in Audio (${ids.length})` : `Salva e vai a Ritmo (${ids.length})`}
             </button>
           </div>
         </div>
         {hasDownstreamProgress && !unchanged ? (
           <p className="wf-selection-warn" role="alert">
-            Cambiando selezione dovrai ripetere le analisi Audio e Video.
+            {classic ? 'Cambiando selezione dovrai ripetere le analisi Audio e Video.' : 'Se salvi, dovrai aggiornare le proposte di ritmo e immagine.'}
           </p>
         ) : null}
       </fieldset>
 
       <div className="wf-split">
         {/* Layer 1: minimal scannable comparison list */}
-        <div
-          className="wf-alt-list"
-          role="listbox"
-          aria-label="Proposte narrative"
-        >
+        <div className="wf-alt-col">
+          <div className="pq-list-bar">
+            <BatchPreviewButton
+              session={workflow.session}
+              variant={workflow.variant}
+              revision={workflow.revision}
+              phase="content"
+              items={alternatives.map((a) => ({
+                analysisId: analysis.analysis_id,
+                alternativeId: a.alternative_id,
+              }))}
+              disabled={selecting}
+            />
+          </div>
+          <div
+            className="wf-alt-list"
+            role="listbox"
+            aria-label="Proposte narrative"
+          >
           {alternatives.map((alt) => {
             const isInspected = alt.alternative_id === inspectedId;
             const isLocked =
@@ -339,7 +359,7 @@ export function ContentWorkspace({
                 className={[
                   'wf-alt-card',
                   isInspected ? 'is-inspected' : '',
-                  isLocked ? 'is-locked' : '',
+                  (classic ? isLocked : ids.includes(alt.alternative_id)) ? 'is-locked' : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
@@ -353,9 +373,17 @@ export function ContentWorkspace({
                     ) : alt.rank === 1 ? (
                       <span className="pill pill-accent">Consigliata</span>
                     ) : null}
-                    {isLocked ? (
+                    {!classic ? (
+                      <ChoiceBadge picked={ids.includes(alt.alternative_id)} saved={isLocked} />
+                    ) : isLocked ? (
                       <span className="pill pill-selected">Scelta ✓</span>
                     ) : null}
+                    <QueueStatusPill
+                      phase="content"
+                      analysisId={analysis.analysis_id}
+                      alternativeId={alt.alternative_id}
+                      revision={workflow.revision}
+                    />
                   </div>
                   <span
                     className="mono"
@@ -388,6 +416,7 @@ export function ContentWorkspace({
               </button>
             );
           })}
+          </div>
         </div>
 
         {/* Layer 2 (Video-first hero stage + side inspector with tabs) */}
@@ -412,14 +441,25 @@ export function ContentWorkspace({
               <div className="wf-detail-body">
                 <div className="wf-card-header" style={{ marginBottom: 0 }}>
                   <div>
-                    <p className="wf-eyebrow">Proposta #{detail.rank}</p>
+                    <p className="wf-eyebrow">{!classic && 'Anteprima · '}Proposta #{detail.rank}</p>
                     <h2 className="wf-card-title">{detail.title}</h2>
                   </div>
                   <div className="wf-alt-badges">
                     {!detail.is_reference && detail.rank === 1 ? (
                       <span className="pill pill-accent">Consigliata</span>
                     ) : null}
-                    {altStatusBadge(isLockedSelection, detail.identical_to)}
+                    {altStatusBadge(classic && isLockedSelection, detail.identical_to)}
+                    {!classic && (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={selecting}
+                        aria-pressed={ids.includes(inspectedId)}
+                        onClick={() => toggleChoice(inspectedId)}
+                      >
+                        {ids.includes(inspectedId) ? 'Rimuovi dalla selezione' : '+ Aggiungi alla selezione'}
+                      </button>
+                    )}
                     {detail.clips?.length ? (
                       <button
                         type="button"
@@ -474,23 +514,7 @@ export function ContentWorkspace({
                   ) : null}
                 </div>
 
-                {detail.rationale ? (
-                  <div className="wf-detail-section">
-                    <h3 className="wf-section-label">Perché sceglierla</h3>
-                    <p className="wf-secondary" style={{ margin: 0 }}>
-                      {detail.rationale}
-                    </p>
-                  </div>
-                ) : null}
-
-                {detail.tradeoffs ? (
-                  <div className="wf-detail-section">
-                    <h3 className="wf-section-label">Compromessi</h3>
-                    <p className="wf-muted" style={{ margin: 0 }}>
-                      {detail.tradeoffs}
-                    </p>
-                  </div>
-                ) : null}
+                <ProposalDetails classic={classic} detail={detail} heading="Perché sceglierla" />
 
                 <DetailTabs
                   ariaLabel="Ispezione proposta narrativa"

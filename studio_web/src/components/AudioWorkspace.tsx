@@ -1,3 +1,4 @@
+import { ProposalDetails, ChoiceBadge } from './ProposalDetails';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchWorkflowAlternative } from '../api/client';
@@ -17,11 +18,13 @@ import {
 } from '../utils/format';
 import { useQuickAudio } from '../utils/quickAudio';
 import { AlternativePreview } from './AlternativePreview';
+import { BatchPreviewButton, QueueStatusPill } from './PreviewQueueDrawer';
 import { DetailTabs } from './DetailTabs';
 import { QuickCutDrawer } from './QuickCutDrawer';
 import { QuickCutBanner, type QuickCutUndoState } from './QuickCutBanner';
 
 interface AudioWorkspaceProps {
+  classic?: boolean;
   workflow: WorkflowState;
   takes: TakeItem[];
   selecting: boolean;
@@ -49,6 +52,7 @@ function edgePillClass(status: UncertainEdgeStatus): string {
 }
 
 export function AudioWorkspace({
+  classic = false,
   workflow,
   takes,
   selecting,
@@ -123,6 +127,7 @@ export function AudioWorkspace({
   const [picked, setPicked] = useState<Record<string, string>>(initialPicked);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState(phase.selection?.reason ?? '');
+  const showNote = noteOpen || (classic && Boolean(note));
   const [inspectedId, setInspectedId] = useState<string>('');
   const pendingInspectId = useRef<string>('');
   const [activeTab, setActiveTab] = useState<string>('edges');
@@ -211,18 +216,19 @@ export function AudioWorkspace({
   if (!contentSel) {
     return (
       <div className="wf-empty">
-        <p className="wf-eyebrow">Fase 2 · Audio</p>
-        <h2>Blocca prima il contenuto</h2>
+        <p className="wf-eyebrow">{classic ? 'Fase 2 · Audio' : 'Montaggio · Ritmo'}</p>
+        <h2>{classic ? 'Blocca prima il contenuto' : 'Scegli prima il racconto'}</h2>
         <p>
-          Per confrontare il ritmo e le pause serve una struttura narrativa
-          scelta nella fase Contenuto.
+          {classic
+            ? 'Per confrontare il ritmo e le pause serve una struttura narrativa scelta nella fase Contenuto.'
+            : 'Salva almeno una proposta per confrontare il ritmo e le pause.'}
         </p>
         <button
           type="button"
           className="btn btn-primary"
           onClick={onGoToContent}
         >
-          Vai a Contenuto
+          {classic ? 'Vai a Contenuto' : 'Vai a Racconto'}
         </button>
       </div>
     );
@@ -245,22 +251,27 @@ export function AudioWorkspace({
                 phase.selection?.video_sources?.some(
                   (s) => s.content_alternative_id === id,
                 ) || phase.selection?.content_alternative_id === id;
-              const statusLabel = isPickedHere || isChosen
-                ? 'Scelto'
-                : gAna
-                  ? 'Pronta'
-                  : 'Da analizzare';
+              const pending = !classic && gAna && (isPickedHere || isChosen) &&
+                picked[gAna.analysis_id] !== initialPicked[gAna.analysis_id];
+              const statusLabel = pending
+                ? 'Da salvare'
+                : isPickedHere || isChosen
+                  ? (classic ? 'Scelto' : 'Salvato')
+                  : gAna ? 'Pronta' : 'Da analizzare';
               return (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={isCurrent}
                   className={`wf-source-pill${isCurrent ? ' is-active' : ''}`}
-                  onClick={() => setTab(id)}
+                  onClick={() => {
+                    if (!isCurrent) quickAudio.stop();
+                    setTab(id);
+                  }}
                 >
                   <span className="wf-source-pill-title">{title}</span>
                   <span
-                    className={`pill ${isPickedHere || isChosen ? 'pill-selected' : gAna ? 'pill-accent' : 'pill-muted'}`}
+                    className={`pill ${!pending && (isPickedHere || isChosen) ? 'pill-selected' : gAna ? 'pill-accent' : 'pill-muted'}`}
                   >
                     {statusLabel}
                   </span>
@@ -274,7 +285,7 @@ export function AudioWorkspace({
 
         <div className="wf-context-meta">
           <span>
-            <strong>Contenuto bloccato ✓</strong> ·{' '}
+            <strong>{classic ? 'Contenuto bloccato ✓' : 'Racconto salvato ✓'}</strong> ·{' '}
             <span className="tabular">{contentClipsCount} clip</span> ·{' '}
             <span className="mono">{formatMs(contentDurationMs)}</span>
             {lockedContentAlt?.title ? ` · ${lockedContentAlt.title}` : ''}
@@ -284,13 +295,13 @@ export function AudioWorkspace({
             className="btn btn-ghost btn-sm"
             onClick={onGoToContent}
           >
-            Rivedi Contenuto
+            {classic ? 'Rivedi Contenuto' : 'Rivedi racconto'}
           </button>
         </div>
       </div>
 
       <div className="wf-phase-head">
-        <p className="wf-eyebrow">Fase 2 · Audio</p>
+        <p className="wf-eyebrow">{classic ? 'Fase 2 · Audio' : 'Montaggio · Ritmo'}</p>
         <h1 className="wf-page-title">
           Confronta <em>ritmo, pause e raccordi</em>
         </h1>
@@ -329,7 +340,7 @@ export function AudioWorkspace({
               <strong>Ascolta</strong> per valutare i raccordi senza effetti.
             </span>
             <div className="wf-selection-bar-actions">
-              {noteOpen || note ? (
+              {showNote ? (
                 <input
                   className="wf-input wf-selection-note"
                   aria-label="Nota sulla scelta audio"
@@ -341,10 +352,10 @@ export function AudioWorkspace({
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                aria-expanded={noteOpen || Boolean(note)}
+                aria-expanded={showNote}
                 onClick={() => setNoteOpen((prev) => !prev)}
               >
-                {noteOpen || note ? 'Nascondi nota' : '+ Nota'}
+                {showNote ? 'Nascondi nota' : note ? 'Modifica nota' : '+ Nota'}
               </button>
               <button
                 type="button"
@@ -361,13 +372,13 @@ export function AudioWorkspace({
               >
                 {unchanged && choices.length
                   ? 'Ritmi salvati ✓'
-                  : `Porta in Video (${choices.length})`}
+                  : classic ? `Porta in Video (${choices.length})` : `Salva e vai a Immagine (${choices.length})`}
               </button>
             </div>
           </div>
           {videoPhase.analysis && !unchanged ? (
             <p className="wf-selection-warn" role="alert">
-              Cambiando i ritmi dovrai aggiornare le direzioni Video.
+              {classic ? 'Cambiando i ritmi dovrai aggiornare le direzioni Video.' : 'Se salvi, dovrai aggiornare le proposte visive.'}
             </p>
           ) : null}
         </fieldset>
@@ -376,22 +387,42 @@ export function AudioWorkspace({
       {!analysis || alternatives.length === 0 ? (
         <div className="wf-empty">
           <h2>In attesa delle alternative di ritmo audio</h2>
-          <p>
-            Chiedi a ChatGPT o Claude di valutare le pause e la protezione delle
-            parole per ciascun montaggio selezionato e di salvare fino a 4
-            profili audio tramite{' '}
-            <span className="wf-code-inline">pausio_save_editorial_analysis</span>
-            .
-          </p>
+          {classic ? (
+            <p>
+              Chiedi a ChatGPT o Claude di valutare le pause e la protezione delle
+              parole per ciascun montaggio selezionato e di salvare fino a 4
+              profili audio tramite{' '}
+              <span className="wf-code-inline">pausio_save_editorial_analysis</span>
+              .
+            </p>
+          ) : (
+            <p>Chiedi a ChatGPT o Claude di proporre ritmi diversi per ogni montaggio, rispettando le parole e le pause.</p>
+          )}
         </div>
       ) : (
         <div className="wf-split">
           {/* Layer 1: unified card list with inline Pick + Quick Listen */}
-          <div
-            className="wf-alt-list"
-            role="listbox"
-            aria-label="Alternative audio"
-          >
+          <div className="wf-alt-col">
+            <div className="pq-list-bar">
+              <BatchPreviewButton
+                session={workflow.session}
+                variant={workflow.variant}
+                revision={workflow.revision}
+                phase="audio"
+                items={activeGroups.flatMap((g) =>
+                  (g.analysis?.alternatives ?? []).map((a) => ({
+                    analysisId: g.analysis!.analysis_id,
+                    alternativeId: a.alternative_id,
+                  })),
+                )}
+                disabled={selecting || phase.status === 'stale'}
+              />
+            </div>
+            <div
+              className="wf-alt-list"
+              role="listbox"
+              aria-label="Alternative audio"
+            >
             {alternatives.map((alt) => {
               const isInspected = alt.alternative_id === inspectedId;
               const isPicked =
@@ -416,6 +447,7 @@ export function AudioWorkspace({
                     .join(' ')}
                   onClick={() => setInspectedId(alt.alternative_id)}
                   onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       setInspectedId(alt.alternative_id);
@@ -425,14 +457,26 @@ export function AudioWorkspace({
                   <div className="wf-alt-top">
                     <div className="wf-alt-badges">
                       <span className="pill tabular">#{alt.rank}</span>
+                      {!classic && (
+                        <ChoiceBadge
+                          picked={isPicked}
+                          saved={initialPicked[analysis.analysis_id] === alt.alternative_id}
+                        />
+                      )}
                       {alt.rank === 1 ? (
                         <span className="pill pill-accent">Consigliata</span>
                       ) : null}
                       <span
                         className={`pill ${alt.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
                       >
-                        {alt.protected_words_ok ? 'ASR OK' : 'Da verificare'}
+                        {alt.protected_words_ok ? (classic ? 'ASR OK' : 'Parole rispettate') : 'Da verificare'}
                       </span>
+                      <QueueStatusPill
+                        phase="audio"
+                        analysisId={analysis.analysis_id}
+                        alternativeId={alt.alternative_id}
+                        revision={workflow.revision}
+                      />
                     </div>
                     <span
                       className="mono"
@@ -447,7 +491,7 @@ export function AudioWorkspace({
                   <div className="wf-alt-meta tabular">
                     <span>{formatRemovedSeconds(alt.pause_removed_ms)}</span>
                     <span>{alt.joins_count} raccordi</span>
-                    <span>VAD: {alt.vad_profile || '—'}</span>
+                    {classic && <span>VAD: {alt.vad_profile || '—'}</span>}
                   </div>
 
                   <div
@@ -460,6 +504,8 @@ export function AudioWorkspace({
                       <input
                         type="checkbox"
                         checked={isPicked}
+                        disabled={selecting}
+                        aria-label={classic ? undefined : `Scegli il ritmo ${alt.title}`}
                         onChange={() =>
                           setPicked((prev) => ({
                             ...prev,
@@ -516,6 +562,7 @@ export function AudioWorkspace({
                 </div>
               );
             })}
+            </div>
           </div>
 
           {/* Layer 2 (Video-first hero stage + side inspector with tabs) */}
@@ -540,14 +587,14 @@ export function AudioWorkspace({
                 <div className="wf-detail-body">
                   <div className="wf-card-header" style={{ marginBottom: 0 }}>
                     <div>
-                      <p className="wf-eyebrow">Alternativa #{detail.rank}</p>
+                      <p className="wf-eyebrow">{!classic && 'Anteprima · '}Alternativa #{detail.rank}</p>
                       <h2 className="wf-card-title">{detail.title}</h2>
                     </div>
                     <div className="wf-alt-badges">
                       <span
                         className={`pill ${detail.protected_words_ok ? 'pill-keep' : 'pill-danger'}`}
                       >
-                        {detail.protected_words_ok ? 'Tempi ASR OK' : 'Da verificare'}
+                        {detail.protected_words_ok ? (classic ? 'Tempi ASR OK' : 'Parole rispettate') : 'Da verificare'}
                       </span>
                       {detail.clips?.length ? (
                         <button
@@ -584,30 +631,14 @@ export function AudioWorkspace({
                       </div>
                     </div>
                     <div className="wf-metric-box">
-                      <div className="wf-metric-label">Profilo VAD</div>
+                      <div className="wf-metric-label">{classic ? 'Profilo VAD' : 'Rilevamento voce'}</div>
                       <div className="wf-metric-value" style={{ fontSize: '14px' }}>
                         {detail.vad_profile || '—'}
                       </div>
                     </div>
                   </div>
 
-                  {detail.rationale ? (
-                    <div className="wf-detail-section">
-                      <h3 className="wf-section-label">Perché sceglierlo</h3>
-                      <p className="wf-secondary" style={{ margin: 0 }}>
-                        {detail.rationale}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  {detail.tradeoffs ? (
-                    <div className="wf-detail-section">
-                      <h3 className="wf-section-label">Compromessi</h3>
-                      <p className="wf-muted" style={{ margin: 0 }}>
-                        {detail.tradeoffs}
-                      </p>
-                    </div>
-                  ) : null}
+                  <ProposalDetails classic={classic} detail={detail} heading="Perché sceglierlo" />
 
                   <DetailTabs
                     ariaLabel="Ispezione ritmo audio"

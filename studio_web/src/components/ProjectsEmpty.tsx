@@ -3,6 +3,7 @@ import type { SessionItem, TakeItem } from '../api/types';
 import { formatBytes, formatMs, slugifyId } from '../utils/format';
 
 interface ProjectsEmptyProps {
+  classic?: boolean;
   sessions: SessionItem[];
   session: string;
   takes: TakeItem[];
@@ -19,6 +20,7 @@ interface ProjectsEmptyProps {
 }
 
 export function ProjectsEmpty({
+  classic = false,
   sessions,
   session,
   takes,
@@ -36,6 +38,9 @@ export function ProjectsEmpty({
   const [newTitle, setNewTitle] = useState('');
   const [newSessionId, setNewSessionId] = useState('');
   const [newVariant, setNewVariant] = useState('bozza-1');
+
+  const projectName = sessions.find((item) => item.id === session)?.title || session;
+  const [customId, setCustomId] = useState(false);
 
   function handleCreateSession(event: FormEvent) {
     event.preventDefault();
@@ -62,33 +67,49 @@ export function ProjectsEmpty({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      <div style={{ maxWidth: '1120px', width: '100%', margin: '0 auto' }}>
-        <p className="wf-eyebrow">Workflow editoriale sequenziale</p>
-        <h1 className="wf-page-title">
-          Prepara una sessione e scegli <em>una fase alla volta</em>
-        </h1>
-        <p className="wf-secondary" style={{ maxWidth: '640px', marginTop: '8px' }}>
-          Prima si blocca la storia (Contenuto), poi il ritmo e le pause (Audio),
-          infine inquadrature e grafiche (Video). Ogni decisione è locale,
-          reversibile e approvata solo dall’autore.
-        </p>
+      <div style={{ maxWidth: !classic && !session ? '560px' : '1120px', width: '100%', margin: '0 auto' }}>
+        {classic ? (
+          <>
+            <p className="wf-eyebrow">Workflow editoriale sequenziale</p>
+            <h1 className="wf-page-title">
+              Prepara una sessione e scegli <em>una fase alla volta</em>
+            </h1>
+            <p className="wf-secondary" style={{ maxWidth: '640px', marginTop: '8px' }}>
+              Prima si blocca la storia (Contenuto), poi il ritmo e le pause (Audio),
+              infine inquadrature e grafiche (Video). Ogni decisione è locale,
+              reversibile e approvata solo dall’autore.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="wf-eyebrow">Progetti</p>
+            <h1 className="wf-page-title">
+              {session ? <>Continua con <em>{projectName}</em></> : <>Crea il tuo <em>progetto</em></>}
+            </h1>
+            <p className="wf-secondary" style={{ marginTop: '8px' }}>
+              {session
+                ? 'Importa i video e apri una bozza per iniziare il montaggio.'
+                : 'Scegli un titolo. Prepariamo la prima bozza e poi potrai importare i video.'}
+            </p>
+          </>
+        )}
       </div>
 
       {error ? (
         <div
           className="wf-banner wf-banner-error"
           role="alert"
-          style={{ maxWidth: '1120px', width: '100%', margin: '0 auto' }}
+          style={{ maxWidth: !classic && !session ? '560px' : '1120px', width: '100%', margin: '0 auto' }}
         >
           <span className="wf-banner-text">{error}</span>
         </div>
       ) : null}
 
-      <div className="wf-onboard-grid">
+      <div className="wf-onboard-grid" style={!classic && !session ? { maxWidth: '560px', marginInline: 'auto' } : undefined}>
         <section className="wf-card">
-          <p className="wf-eyebrow">Passo 1 · Sessione</p>
+          {classic && <p className="wf-eyebrow">Passo 1 · Sessione</p>}
           <h2 className="wf-card-title" style={{ marginBottom: '12px' }}>
-            Crea una nuova sessione
+            {classic ? 'Crea una nuova sessione' : 'Nuovo progetto'}
           </h2>
           <form
             onSubmit={handleCreateSession}
@@ -105,7 +126,13 @@ export function ProjectsEmpty({
                 required
               />
             </label>
-            <label className="wf-field">
+            {!classic && (
+              <button type="button" className="btn btn-ghost btn-sm"
+                aria-expanded={customId} onClick={() => setCustomId((open) => !open)}>
+                {customId ? 'Nascondi identificativo' : 'Personalizza identificativo'}
+              </button>
+            )}
+            <label className="wf-field" style={!classic && !customId ? { display: 'none' } : undefined}>
               <span className="wf-field-label">
                 Identificativo (opzionale)
               </span>
@@ -122,7 +149,7 @@ export function ProjectsEmpty({
               className="btn btn-primary"
               disabled={busy || !newTitle.trim()}
             >
-              Crea sessione
+              {classic ? 'Crea sessione' : 'Crea progetto'}
             </button>
           </form>
 
@@ -137,20 +164,22 @@ export function ProjectsEmpty({
                 gap: '8px',
               }}
             >
-              <span className="wf-section-label">Sessioni esistenti</span>
+              <span className="wf-section-label">{classic ? 'Sessioni esistenti' : 'Progetti esistenti'}</span>
               {sessions.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   className={`wf-alt-card ${item.id === session ? 'is-locked' : ''}`}
                   style={{ padding: '10px 12px' }}
+                  aria-pressed={item.id === session}
+                  disabled={busy}
                   onClick={() => onSelectSession(item.id)}
                 >
                   <div className="wf-alt-top">
                     <strong style={{ fontSize: '13.5px' }}>
                       {item.title || item.id}
                     </strong>
-                    <span className="pill tabular">{item.take_count} take</span>
+                    <span className="pill tabular">{item.take_count} {classic ? 'take' : 'video'}</span>
                   </div>
                   <span className="wf-muted mono" style={{ fontSize: '11px' }}>
                     {item.id}
@@ -161,8 +190,8 @@ export function ProjectsEmpty({
           ) : null}
         </section>
 
-        <section className="wf-card">
-          <p className="wf-eyebrow">Passo 2 · Take sorgente</p>
+        {(classic || session) && <section className="wf-card">
+          <p className="wf-eyebrow">{classic ? 'Passo 2 · Take sorgente' : 'Video'}</p>
           <h2 className="wf-card-title" style={{ marginBottom: '12px' }}>
             Carica i video originali
           </h2>
@@ -175,8 +204,7 @@ export function ProjectsEmpty({
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <p className="wf-secondary" style={{ margin: 0 }}>
-                Sessione attiva:{' '}
-                <strong className="mono">{session}</strong>
+                {classic ? 'Sessione attiva' : 'Progetto'} · <strong>{classic ? session : projectName}</strong>
               </p>
 
               <label className="wf-file-label" aria-disabled={busy}>
@@ -188,7 +216,7 @@ export function ProjectsEmpty({
                   className="wf-file-input"
                   onChange={handleFileChange}
                 />
-                Carica take video
+                {classic ? 'Carica take video' : '+ Importa video'}
               </label>
 
               {uploadProgress !== null ? (
@@ -209,7 +237,7 @@ export function ProjectsEmpty({
               {takes.length > 0 ? (
                 <div className="wf-item-list">
                   <span className="wf-section-label">
-                    Take importati ({takes.length})
+                    {classic ? 'Take importati' : 'Video importati'} ({takes.length})
                   </span>
                   {takes.map((take) => (
                     <div key={take.asset_id} className="wf-list-row">
@@ -230,17 +258,17 @@ export function ProjectsEmpty({
                 </div>
               ) : (
                 <p className="wf-muted" style={{ margin: 0 }}>
-                  Nessun take ancora caricato in questa sessione.
+                  {classic ? 'Nessun take ancora caricato in questa sessione.' : 'Nessun video importato.'}
                 </p>
               )}
             </div>
           )}
-        </section>
+        </section>}
 
-        <section className="wf-card">
-          <p className="wf-eyebrow">Passo 3 · Variante</p>
+        {(classic || session) && <section className="wf-card">
+          <p className="wf-eyebrow">{classic ? 'Passo 3 · Variante' : 'Bozze'}</p>
           <h2 className="wf-card-title" style={{ marginBottom: '12px' }}>
-            Crea o apri una variante
+            {classic ? 'Crea o apri una variante' : 'Crea o apri una bozza'}
           </h2>
 
           {!session ? (
@@ -255,7 +283,7 @@ export function ProjectsEmpty({
                 style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
               >
                 <label className="wf-field">
-                  <span className="wf-field-label">Nome variante</span>
+                  <span className="wf-field-label">{classic ? 'Nome variante' : 'Nome bozza'}</span>
                   <input
                     type="text"
                     className="wf-input mono"
@@ -270,30 +298,31 @@ export function ProjectsEmpty({
                   className="btn btn-primary"
                   disabled={busy || !slugifyId(newVariant)}
                 >
-                  Crea variante
+                  {classic ? 'Crea variante' : 'Crea bozza'}
                 </button>
               </form>
 
               {variants.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <span className="wf-section-label">Varianti esistenti</span>
+                  <span className="wf-section-label">{classic ? 'Varianti esistenti' : 'Bozze esistenti'}</span>
                   {variants.map((v) => (
                     <button
                       key={v}
                       type="button"
                       className="btn btn-outline"
                       style={{ justifyContent: 'space-between' }}
+                      disabled={busy}
                       onClick={() => onSelectVariant(v)}
                     >
                       <span className="mono">{v}</span>
-                      <span>Apri →</span>
+                      <span>{classic ? 'Apri →' : 'Apri Studio'}</span>
                     </button>
                   ))}
                 </div>
               ) : null}
             </div>
           )}
-        </section>
+        </section>}
       </div>
     </div>
   );

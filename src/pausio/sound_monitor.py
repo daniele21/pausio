@@ -3,7 +3,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from . import composition_assets, timeline_remap
+from . import composition_assets, sound_comparison, timeline_remap
 from .media import render, probe, require_binary, _run
 from .media_library import LibraryError
 
@@ -14,7 +14,9 @@ def monitor(studio, body):
     if not isinstance(body, dict):
         raise LibraryError("Richiesta non valida.")
     audio = "clip_id" in body
-    studio._keys(body, ["session", "variant", "revision"] + (["clip_id"] if audio else []))
+    comparison = "intensity" in body
+    extra = ["version", "intensity", "preview_key"] if comparison else ["clip_id"] if audio else []
+    studio._keys(body, ["session", "variant", "revision", *extra])
     session, variant = body["session"], body["variant"]
     if not _slot.acquire(blocking=False):
         raise LibraryError("Ascolto in corso. Riprova tra poco.")
@@ -26,6 +28,9 @@ def monitor(studio, body):
                     raise LibraryError("Versione cambiata. Ricarica il montaggio.")
                 if not tape.view.clips or studio.closed or studio.job["status"] == "running":
                     raise LibraryError("Attendi il completamento del montaggio.")
+                source = tape
+                if comparison:
+                    tape = sound_comparison.prepare(lib, source, body)
             if audio:
                 clip = next((c for c in tape.view.audio_clips if c["id"] == body["clip_id"]), None)
                 if not clip:
@@ -45,7 +50,8 @@ def monitor(studio, body):
                     raise LibraryError("Monitor disponibile fino a 10 minuti.")
                 paths = studio._check_sources(lib, session, tape, verify=True)
                 segments, inputs, options = studio._render_inputs(tape, paths)
-                options["audio_fx"] = []
+                if not comparison:
+                    options["audio_fx"] = []
                 result = Path(tmp) / "base.mp4"
                 render(inputs[0][0], result, segments, size=(360, 640), **options)
                 if probe(result).duration_ms < duration - max(150, len(segments)*50):
@@ -55,8 +61,10 @@ def monitor(studio, body):
                 raise LibraryError("Monitor oltre 64 MiB.")
             with studio.lock:
                 current = studio._tape(lib, session, variant)
-                if current.as_dict() != tape.as_dict():
+                if current.as_dict() != source.as_dict():
                     raise LibraryError("Versione cambiata durante la preparazione.")
+                if comparison:
+                    sound_comparison.prepare(lib, current, body, verify_only=True)
             return result.read_bytes(), mime
     finally:
         _slot.release()

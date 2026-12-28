@@ -12,6 +12,7 @@ interface PhaseNavProps {
   workflow: WorkflowState;
   viewingPhase: PhaseKey;
   previewQueue?: PreviewQueueState | null;
+  onOpenQueue?: () => void;
   onSelectPhase: (phase: PhaseKey) => void;
   onOpenBrief: () => void;
   onOpenHistory: () => void;
@@ -39,6 +40,7 @@ export function PhaseNav({
   workflow,
   viewingPhase,
   previewQueue,
+  onOpenQueue,
   onSelectPhase,
   onOpenBrief,
   onOpenHistory,
@@ -46,6 +48,7 @@ export function PhaseNav({
   const archivedCount = workflow.archived_analyses?.length ?? 0;
   const activeCount = previewQueue?.active ? 1 : 0;
   const queuedCount = previewQueue?.queued?.length ?? 0;
+  const recentCount = previewQueue?.recent?.length ?? 0;
   const totalPending = activeCount + queuedCount;
   const activePhase = workflow.active_phase;
   const hasBrief = Boolean(
@@ -94,19 +97,27 @@ export function PhaseNav({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {totalPending > 0 ? (
-            <span
-              className="wf-queue-pill"
+          {totalPending > 0 || recentCount > 0 ? (
+            <button
+              type="button"
+              className={`wf-queue-pill pq-nav-btn${totalPending > 0 ? ' is-active' : ''}`}
               role="status"
-              title={`${activeCount} anteprima in render, ${queuedCount} in coda`}
+              title="Apri la coda centralizzata delle anteprime"
+              onClick={onOpenQueue}
             >
-              <span className="wf-spinner wf-spinner-sm" aria-hidden="true" />
-              <span>
-                {queuedCount > 0
-                  ? `Anteprime: ${activeCount} attiva · ${queuedCount} in coda`
-                  : 'Anteprima in render'}
-              </span>
-            </span>
+              {totalPending > 0 ? (
+                <>
+                  <span className="wf-spinner wf-spinner-sm" aria-hidden="true" />
+                  <span>
+                    {queuedCount > 0
+                      ? `Coda anteprime: ${activeCount} attiva · ${queuedCount} in attesa`
+                      : 'Anteprima in render'}
+                  </span>
+                </>
+              ) : (
+                <span>Coda anteprime ({recentCount})</span>
+              )}
+            </button>
           ) : null}
           {viewingPhase !== activePhase ? (
             <button

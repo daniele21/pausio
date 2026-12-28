@@ -10,7 +10,7 @@ import type {
   PreviewQueueState,
 } from '../api/types';
 
-const PreviewQueueContext = createContext<PreviewQueueState | null>(null);
+export const PreviewQueueContext = createContext<PreviewQueueState | null>(null);
 
 export const PreviewQueueProvider = PreviewQueueContext.Provider;
 

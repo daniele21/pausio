@@ -148,7 +148,7 @@ MONTAGE_TOOLS = [
                   commands={"type":"array", "minItems":1, "maxItems":24, "items":
                             _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}),
           read_only=False),
-    _tool("pausio_apply_montage_edits", "C2 captions: caption.sources.generate defaults to compact_vivo; select emphasis with caption.emphasis.set. AI Director only: atomically execute 1–24 validated v11 draft edits under the initial Studio grant; no per-batch approval, final approval or export. Use current scope, variant and revision; same payloads as stage_montage_edits. Undo/redo remains available.",
+    _tool("pausio_apply_montage_edits", "C2 captions: caption.sources.generate defaults to compact_vivo; caption.emphasis.set changes subtitle ink only. Upper titles use graphic.overlay.add/update payload {graphic:{id,segment_id,start_ms,end_ms,text,kind:tip,animation:slide,x_pct:74,y_pct:13,font_size:64,color:#4BF6CB}} with source ms in one clip, segment_id=clip_id, 32 lowercase hex id, y_pct 8-35. Remove via graphic.overlay.remove {graphic_id}. AI Director only: atomically execute 1–24 validated v11 draft edits under the initial Studio grant; no per-batch approval, final approval or export. Use current scope, variant and revision; same payloads as stage_montage_edits. Undo/redo remains available.",
           _object(scope=_SCOPE, variant=_VARIANT, revision=_TIME,
                   commands={"type":"array", "minItems":1, "maxItems":24, "items":
                             _object(type={"type":"string","enum":sorted(MONTAGE_EDIT_TYPES)}, payload={"type":"object"})}), read_only=False),
@@ -666,7 +666,7 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
                        "project assets, repositioned and removed. PNG/JPG/WebP. "
                        "Studio UI supports larger images (up to 12 MiB).",
         "graphic_cards": "Typed stat/title/code/tip cards and animations, using "
-                         "graphic.overlay.add/update/remove",
+                         "graphic.overlay.add/update/remove. Upper titles: tip at y_pct 8-35, independent of caption emphasis",
         "scene_templates": "Eleven output-timed editorial scene templates: "
                            "modular comparison, process and takeaway with optional bounded placement/scale, UI overlays, an intentional short "
                            "full-screen metric, classic cards and optional "
@@ -710,4 +710,3 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
         "model_inference": "No internal ChatGPT/Claude/API model: client decides edits",
     }
     return report
-

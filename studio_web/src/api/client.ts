@@ -328,6 +328,19 @@ export function startWorkflowPreviewJob(
   });
 }
 
+export function cancelWorkflowPreviewJobs(
+  session: string,
+  variant: string,
+  token?: string,
+): Promise<{ status: string; kind: string; removed: number }> {
+  return apiPost<{ status: string; kind: string; removed: number }>(
+    '/api/library/job',
+    token
+      ? { kind: 'workflow-preview-cancel', session, variant, token }
+      : { kind: 'workflow-preview-cancel', session, variant },
+  );
+}
+
 export function workflowPreviewMediaUrl(
   session: string,
   variant: string,

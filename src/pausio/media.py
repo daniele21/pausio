@@ -479,9 +479,14 @@ def render(
                                          else default_caption_config(caption_style))
         if config.get("behavior", config["preset"]) == "compact_vivo":
             c2 = config
-    ivory = bool(c2 and ivory_brand and
-                 not (scene_templates or graphic_overlays or image_overlays) and
-                 _ivory_layers_compatible(captions, videos))
+    ivory_beats = []
+    if c2 and ivory_brand:
+        from .avorio import visible_plan
+        ivory_beats = visible_plan(
+            captions, scenes=scene_templates or (), graphics=graphic_overlays or (),
+            images=[clip for _, clip in images], videos=[clip for _, clip in videos],
+        )
+    ivory = bool(ivory_beats)
     # Process transforms BEFORE concat and captions; this maintains stable
     # subtitle/safe-zone coordinates and source-time mapping.
     try:
@@ -747,7 +752,8 @@ def render(
                     round((seg.end_ms - seg.start_ms) * 100 / (clip_speeds[i] if clip_speeds else 100))
                     for i, seg in enumerate(segments))
                 video_label, audio_label = append_card(
-                    args, filters, brand_outro, size, body_ms, video_label, audio_label, outro_dir)
+                    args, filters, brand_outro, size, body_ms, video_label, audio_label, outro_dir,
+                    effects=audio_fx or () if clip_sources is not None else (), mix=mix)
             except (OSError, ValueError) as exc:
                 raise MediaError(str(exc)) from exc
         args.extend(["-filter_complex", ";".join(filters), "-map", video_label])
@@ -781,7 +787,7 @@ def render(
                     stop_ms = sum(plan["window"]) if plan else output_ms
                     try:
                         stage(subtitle_file.parent, captions, c2, frame_offset,
-                              (stop_ms * 30 + 999)//1000, ivory=ivory)
+                              (stop_ms * 30 + 999)//1000, ivory=ivory, beats=ivory_beats)
                     except (ValueError, OSError) as exc:
                         raise MediaError(f"Rendering C2: {exc}") from exc
                 subtitle_file.write_text(

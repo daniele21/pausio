@@ -15,6 +15,7 @@
 
   function mount(host) {
     host.innerHTML = `
+      <strong>Ascolto · Solo e Muto non modificano il montaggio</strong>
       <div class="pm-player">
         <video playsinline preload="auto" aria-label="Monitor video"></video>
         <div class="pm-console">
@@ -35,7 +36,7 @@
       </div>
       <p data-k="warning" hidden></p>
       <details><summary>Mixer di ascolto</summary><div data-k="lanes"></div>
-        <small>Solo e Muto sono temporanei. Per salvare il volume usa Applica taglio.</small>
+        <small>Solo e Muto si azzerano quando chiudi questa finestra.</small>
       </details>
       <small>Ascolto indicativo. Verifica ducking, livelli e mastering nell’anteprima finale.</small>`;
     const el = key => host.querySelector('[data-k="'+key+'"]');
@@ -198,7 +199,9 @@
     }
     play.onclick=()=> running||preparing ? stop() : begin();
     el('single').onclick=()=>begin(el('which').value);
-    el('which').onchange=()=>{if(single)stop();};
+    el('which').onchange=()=>{
+      if (!d.onSelectClip(el('which').value)) el('which').value=d.editingId;
+    };
     el('loop').onclick=()=>{loop=!loop; range(); if(loop&&(pos<start||pos>=end)) seek(start);};
     el('a').onclick=()=>{if(pos+100<=end) start=pos; range();};
     el('b').onclick=()=>{if(pos>=start+100) end=pos; range();};
@@ -210,7 +213,7 @@
     catalog?.addEventListener('play',()=>stop(),opts);
     document.addEventListener('visibilitychange',()=>{if(document.hidden) stop();},opts);
     document.addEventListener('keydown',e=>{
-      if(e.code!=='Space'||e.repeat||e.altKey||e.ctrlKey||e.metaKey||
+      if(e.defaultPrevented||e.code!=='Space'||e.repeat||e.altKey||e.ctrlKey||e.metaKey||
          e.target.closest('input,textarea,select,button,[contenteditable=true]')) return;
       e.preventDefault(); play.click();
     },opts);
@@ -249,10 +252,12 @@
           for(const sha of buffers.keys()) if(!project.audio_clips?.some(c=>c.asset_sha256===sha)) buffers.delete(sha);
         }
         const edited=next.editDraft!==d?.editDraft||next.editingId!==d?.editingId;
+        const labelsChanged=next.bySha!==d?.bySha;
+        if(single && next.editingId!==single) stop();
         d=next;
         if(changed||edited){
           const prior=clips;
-          clips=(project.audio_clips||[]).map(c=>c.id===d.editingId && d.editDraft ? {...c,...d.editDraft}:c);
+          clips=d.clips.map(c=>c.id===d.editingId && d.editDraft ? {...c,...d.editDraft}:c);
           clips=clips.filter(c=>c.duration_ms>0 && c.start_ms>=0 && c.start_ms<total() &&
             (c.source_start_ms??0)>=0 && (c.fade_in_ms||0)>=0 && (c.fade_out_ms||0)>=0 &&
             (c.fade_in_ms||0)+(c.fade_out_ms||0)<=c.duration_ms);
@@ -264,15 +269,20 @@
         if(next.busy && (running||preparing)) stop('Salvataggio…');
         if(next.cursorMs!==pos || changed) seek(next.cursorMs);
         play.disabled=next.busy;
-        if(changed || edited) {
-          const menu=el('which'), previous=menu.value;
-          menu.replaceChildren(...clips.map((c,i)=>new Option(
-            (i+1)+' · '+lane(c).toUpperCase()+' · '+seconds(c.start_ms)+' s',c.id)));
-          const preferred=d.editingId || previous;
-          if(clips.some(c=>c.id===preferred)) menu.value=preferred;
+        const menu=el('which');
+        if(changed || labelsChanged) {
+          menu.replaceChildren(...d.clips.map((c,i)=>{
+            const info=d.bySha.get(c.asset_sha256);
+            const name=info?.name || (/^[0-9a-f]{20,}(\.[a-z0-9]+)?$/i.test(c.filename||'')
+              ? '' : c.filename);
+            return new Option([i+1, lane(c).toUpperCase(), name, seconds(c.start_ms)+' s']
+              .filter(Boolean).join(' · '),c.id);
+          }));
           if(project.approved) status.textContent='Montaggio confermato · solo ascolto';
         }
-        el('single').disabled=next.busy||!clips.length;
+        if(changed || labelsChanged || edited) menu.value=d.editingId || '';
+        menu.disabled=next.busy||!d.clips.length;
+        el('single').disabled=next.busy||!clips.some(c=>c.id===d.editingId);
       }
     };
   }
