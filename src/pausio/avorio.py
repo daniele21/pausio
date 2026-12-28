@@ -7,6 +7,15 @@ from PIL import Image, ImageDraw
 PAPER, NAVY, MINT, TEAL = "#F6F4ED", "#081529", "#4BF6CB", "#006452"
 
 
+def visible_plan(cues, *, scenes=(), graphics=(), images=(), videos=()):
+    """Reserve manual artwork in output time, keeping each automatic beat intact."""
+    occupied = [(item["start_ms"], item["start_ms"] + item["duration_ms"])
+                for track in (scenes, images, videos) for item in track]
+    occupied.extend((item["start_ms"], item["end_ms"]) for item in graphics)
+    return [beat for beat in plan(cues)
+            if not any(start < beat[1] and beat[0] < end for start, end in occupied)]
+
+
 def plan(cues):
     """Anchor once per idea. Only use the illustrative refund story in context."""
     words = [(w, c["start_ms"]) for c in sorted(cues, key=lambda x: x["start_ms"])
@@ -35,7 +44,7 @@ def plan(cues):
         add(at(r"\bprogettazione\b"), 2400, "→", "Il valore del progetto")
     else:
         # Never fabricate an example for an unrelated video.
-        for cue in cues:
+        for cue in sorted(cues, key=lambda item: item["start_ms"]):
             tokens = cue["text"].split()
             for idx in cue.get("emphasis", []):
                 if idx < len(tokens) and (not beats or cue["start_ms"] >= beats[-1][1]+4000):
