@@ -373,32 +373,51 @@ class EvidenceServiceTests(unittest.TestCase):
                           {"asset_id": self.A, "start_ms": 4700, "end_ms": 6100},
                           {"asset_id": self.A, "start_ms": 6850, "end_ms": 7900, "speed_pct": 125}]
         self.cut = node("c1", "cut", {"clips": self.cut_clips}, parent="s1")
-        self.look = node("l1", "look", {"direction": {"id": "d", "label": "Sobrio"}, "commands": [],
-                                        "visual_beats": [{"output_start_ms": 1200, "duration_ms": 900,
-                                                          "kind": "hook", "label": "Apertura forte",
-                                                          "reason": "aggancio"}]},
-                         status="proposed", parent="c1")
+        from pausio.production_render import _clip_id
+        from pausio.scene_templates import TEMPLATES
+        self.segment = _clip_id(self.A, 2340, 3700, 0)  # track B's deterministic clip id
+        self.look = node("l1", "look", {
+            "direction": {"id": "d", "label": "Sobrio"}, "style_profile": None,
+            "commands": [
+                {"type": "caption.sources.set", "payload": {"style": "social", "sources": [{"sha256": self.A, "cues": [
+                    {"id": "a" * 32, "start_ms": 300, "end_ms": 1500, "text": "Prima frase."},
+                    {"id": "b" * 32, "start_ms": 2400, "end_ms": 3600, "text": "Controlla il file config.json"}]}]}},
+                {"type": "graphic.overlay.add", "payload": {"graphic": {
+                    "id": "c" * 32, "segment_id": self.segment, "start_ms": 2400, "end_ms": 3600,
+                    "text": "config.json", "kind": "code", "animation": "slide", "x_pct": 50, "y_pct": 12,
+                    "font_size": 56, "color": "#FFFFFF"}}},
+                {"type": "scene.template.add", "payload": {"scene": {
+                    "id": "d" * 32, "start_ms": 3000, "duration_ms": 2500, "template": "stat_reveal",
+                    "accent": "mint",
+                    "content": {f["key"]: f["default"] for f in TEMPLATES["stat_reveal"]["fields"]}}}}],
+            "visual_beats": [{"output_start_ms": 1200, "duration_ms": 900, "kind": "hook",
+                              "label": "Apertura forte", "reason": "aggancio"}]},
+            status="proposed", parent="c1")
         self.paths = {"s1": [self.story], "c1": [self.story, self.cut], "l1": [self.story, self.cut, self.look]}
 
         def load_path(db, session, node_id):
             if session != SESSION or node_id not in self.paths:
                 raise ProductionError("not_found", "Proposta non trovata.")
             return [dict(n) for n in self.paths[node_id]]
-        self.compose = patch("pausio.production_render.compose_tape",
-                             side_effect=lambda *a: (_ for _ in ()).throw(not_implemented("compose_tape")))
         self.store = patch("pausio.production_tree_store.load_path", side_effect=load_path)
-        self.compose_mock = self.compose.start()
         self.store.start()
 
     def tearDown(self):
         self.store.stop()
-        self.compose.stop()
         self.studio.close()
 
     def call(self, node_id, kind, access=None, **extra):
         return pe.get_evidence(self.studio, {"session": SESSION, "node_id": node_id, "kind": kind, **extra}, access)
 
-    def tape(self, *, graphics=False):
+    @staticmethod
+    def compose_unavailable():
+        """Defensive path: track B's composition missing (``not_implemented``)."""
+        return patch("pausio.production_render.compose_tape",
+                     side_effect=lambda *a: (_ for _ in ()).throw(not_implemented("compose_tape")))
+
+    def tape(self):
+        """Hand-built composition whose cut stage already carries captions (not
+        reachable through v3 payloads today): exercises the caption-moments branch."""
         meta = {self.A: (FIXTURE["duration"], True), self.B: (2000, False)}
         tape = ProjectTape(MULTI_SOURCE_MEDIA)
         for i, c in enumerate(self.cut_clips):
@@ -409,20 +428,9 @@ class EvidenceServiceTests(unittest.TestCase):
                                                        "duration_ms": duration, "has_audio": audio}})
             if "speed_pct" in c:
                 tape = tape.append("clip.speed.set", {"clip_id": cid, "speed_pct": c["speed_pct"]})
-        tape = tape.append("caption.sources.set", {"style": "social", "sources": [{"sha256": self.A, "cues": [
+        return tape.append("caption.sources.set", {"style": "social", "sources": [{"sha256": self.A, "cues": [
             {"id": "a" * 32, "start_ms": 300, "end_ms": 1500, "text": "Prima frase."},
             {"id": "b" * 32, "start_ms": 2400, "end_ms": 3600, "text": "Controlla il file config.json"}]}]})
-        if graphics:
-            tape = tape.append("graphic.overlay.add", {"graphic": {
-                "id": "c" * 32, "segment_id": f"{2:032x}", "start_ms": 2400, "end_ms": 3600,
-                "text": "config.json", "kind": "code", "animation": "slide", "x_pct": 50, "y_pct": 12,
-                "font_size": 56, "color": "#FFFFFF"}})
-            from pausio.scene_templates import TEMPLATES
-            tape = tape.append("scene.template.add", {"scene": {
-                "id": "d" * 32, "start_ms": 3000, "duration_ms": 2500, "template": "stat_reveal",
-                "accent": "mint",
-                "content": {f["key"]: f["default"] for f in TEMPLATES["stat_reveal"]["fields"]}}})
-        return tape
 
     # ---------------------------------------------------------------- cut
 
@@ -617,69 +625,111 @@ class EvidenceServiceTests(unittest.TestCase):
     # ------------------------------------------------------------- look
 
     def test_look_evidence_without_composition(self):
-        out = self.call("c1", "look")
+        with self.compose_unavailable():
+            out = self.call("c1", "look")
         self.assertEqual(out["composition"]["reason"], "composition_unavailable")
         self.assertIn("composition_unavailable", [u["code"] for u in out["unavailable"]])
         timeline = out["timeline"]
         self.assertEqual(timeline["clock_source"], "payload")
+        self.assertNotIn("outro_tail_ms", timeline)
+        self.assertEqual(timeline["duration_ms"], h.output_map(self.cut_clips)[-1]["output_end_ms"])
+        self.assertEqual([j["output_ms"] for j in timeline["joins"]], [1310, 2670, 3670, 5070])
+        self.assertIsNone(out["motion"]["suggestions"])
+        self.assertIsNone(out["layout"]["occupied"])
+        self.assertEqual(out["captions"]["status"], "unavailable")
+        self.assertTrue(out["phrases"]["items"] and out["moments"]["items"])
+
+    def test_look_evidence_on_a_composed_cut(self):
+        from pausio.production_render import _clip_id, compose_tape
+        out = self.call("c1", "look")  # real track B composition
+        with self.studio.library() as lib:
+            _, digest = compose_tape(self.studio, lib, SESSION, self.paths["c1"])
+        self.assertEqual(out["composition"], {"status": "composed", "digest": digest})
+        timeline = out["timeline"]
+        self.assertEqual((timeline["clock_source"], timeline["outro_tail_ms"]), ("composed", 0))
+        self.assertEqual([c["clip_id"] for c in timeline["clips"]],
+                         [_clip_id(c["asset_id"], c["start_ms"], c["end_ms"], 0) for c in self.cut_clips])
         self.assertEqual(timeline["duration_ms"], h.output_map(self.cut_clips)[-1]["output_end_ms"])
         self.assertEqual([j["output_ms"] for j in timeline["joins"]], [1310, 2670, 3670, 5070])
         self.assertEqual([p["text"] for p in out["phrases"]["items"]],
                          ["Prima frase.", "Controlla il file config.json", "Costa il 30% in meno", "Fine."])
         last = out["phrases"]["items"][-1]  # speed 125: 900 ms of source -> 720 ms of output
         self.assertEqual((last["output_start_ms"], last["output_end_ms"]), (5110, 5830))
-        kinds = {m["kind"]: m for m in out["moments"]["items"]}
-        self.assertEqual(kinds["code"]["quote"], "config.json")
-        self.assertEqual((kinds["stat"]["output_start_ms"], kinds["stat"]["source_ms"]), (3770, 4800))
+        self.assertEqual(out["captions"]["status"], "none")  # captions are authored at the look stage
         self.assertEqual(out["moments"]["text_source"], "asr_transcript")
+        kinds = {m["kind"]: m for m in out["moments"]["items"]}
+        self.assertEqual((kinds["code"]["quote"], kinds["code"]["clip_id"]), ("config.json", self.segment))
+        self.assertEqual((kinds["stat"]["output_start_ms"], kinds["stat"]["source_ms"]), (3770, 4800))
         joins = [p for p in out["motion"]["points"] if p["kind"] == "cut_join"]
         self.assertEqual([p["clip_index"] for p in joins], [1, 2, 3, 4])
-        self.assertIsNone(out["motion"]["suggestions"])
         self.assertEqual(set(out["motion"]["rules"]), {"naturale", "educativo", "dinamico"})
+        suggestions = out["motion"]["suggestions"]
+        self.assertEqual(set(suggestions), {"naturale", "educativo", "dinamico"})
+        segments = {c["clip_id"] for c in timeline["clips"]}
+        for plan in suggestions.values():
+            self.assertTrue(plan["advisory"])
+            for c in plan["candidates"]:
+                self.assertEqual(c["command"]["type"], "video.transform.add")
+                self.assertIn(c["command"]["payload"]["effect"]["segment_id"], segments)
         self.assertEqual(out["face"]["status"], "unavailable")
         self.assertEqual(out["layout"]["canvas"], [1080, 1920])
         self.assertIn("safe_bottom", out["layout"]["safe_areas"])
-        self.assertIsNone(out["layout"]["occupied"])
+        self.assertEqual((out["layout"]["occupied"], out["layout"]["occupied_omitted"]), ([], 0))
+        self.assertEqual((out["status"], out["pending"], out["unavailable"]), ("complete", [], []))
         self.assertEqual(ms_fields_are_ints(out), [])
 
-    def test_look_evidence_with_a_composed_path(self):
-        self.compose_mock.side_effect = lambda studio, lib, session, path: (self.tape(), "d" * 64)
-        out = self.call("c1", "look")
-        self.assertEqual(out["composition"], {"status": "composed", "digest": "d" * 64})
-        clips = out["timeline"]["clips"]
-        self.assertEqual([c["clip_id"] for c in clips], [f"{i:032x}" for i in range(1, 6)])
+    def test_look_moments_prefer_composed_captions(self):
+        with patch("pausio.production_render.compose_tape",
+                   side_effect=lambda studio, lib, session, path: (self.tape(), "d" * 64)):
+            out = self.call("c1", "look")
         self.assertEqual(out["captions"]["status"], "composed")
         self.assertEqual([c["id"] for c in out["captions"]["items"]], ["a" * 32, "b" * 32])
         self.assertEqual(out["moments"]["text_source"], "captions")
         code = next(m for m in out["moments"]["items"] if m["kind"] == "code")
         self.assertEqual((code["clip_id"], code["source_ms"]), (f"{2:032x}", 2400))
-        suggestions = out["motion"]["suggestions"]
-        self.assertEqual(set(suggestions), {"naturale", "educativo", "dinamico"})
-        for plan in suggestions.values():
-            self.assertTrue(plan["advisory"])
-            for c in plan["candidates"]:
-                self.assertEqual(c["command"]["type"], "video.transform.add")
-        self.assertTrue(out["layout"]["occupied"])
         self.assertEqual({o["kind"] for o in out["layout"]["occupied"]}, {"caption"})
 
     def test_composition_errors_degrade_explicitly(self):
-        self.compose_mock.side_effect = ProductionError("validation", "Comandi non validi.")
-        out = self.call("c1", "look")
+        with patch("pausio.production_render.compose_tape",
+                   side_effect=ProductionError("validation", "Comandi non validi.")):
+            out = self.call("c1", "look")
         self.assertEqual(out["composition"], {"status": "unavailable", "reason": "composition_failed",
                                               "detail": "validation"})
         self.assertTrue(out["phrases"]["items"])
+        # A look whose commands the reducer refuses degrades the same way, through real track B.
+        broken = node("l2", "look", {"commands": [{"type": "graphic.overlay.add", "payload": {"graphic": {}}}]},
+                      parent="c1")
+        self.paths["l2"] = [self.story, self.cut, broken]
+        out = self.call("l2", "sound")
+        self.assertEqual((out["composition"]["reason"], out["composition"]["detail"]),
+                         ("composition_failed", "validation"))
+        self.assertEqual(out["placement_plan"]["status"], "unavailable")
 
     # ------------------------------------------------------------ sound
 
     def test_sound_evidence_without_composition(self):
-        out = self.call("l1", "sound")
+        with self.compose_unavailable():
+            out = self.call("l1", "sound")
         self.assertFalse(out["parent_kept"])
-        self.assertEqual(out["placement_plan"]["status"], "unavailable")
+        self.assertEqual(out["placement_plan"], {"status": "unavailable", "reason": "composition_unavailable"})
         kinds = [e["kind"] for e in out["events"]]
         self.assertEqual(kinds.count("join"), 4)
         self.assertEqual(kinds.count("speech_phrase"), 4)
+        self.assertNotIn("visual", kinds)
         beat = next(e for e in out["events"] if e["kind"] == "visual_beat")
         self.assertEqual((beat["output_ms"], beat["label"]), (1200, "Apertura forte"))
+        self.assertEqual(ms_fields_are_ints(out), [])
+
+    def test_sound_evidence_on_a_composed_look(self):
+        out = self.call("l1", "sound")  # real track B composition of story -> cut -> look
+        self.assertEqual(out["composition"]["status"], "composed")
+        self.assertEqual(out["captions"]["status"], "composed")
+        visual = [e for e in out["events"] if e["kind"] == "visual"]
+        # Graphic on clip 2 at source 2400 -> output 1310 + 60; the scene is already on the output clock.
+        self.assertEqual([(e["output_ms"], e["slot"], e["label"]) for e in visual],
+                         [(1370, "U08", "code"), (3000, "U07", "stat_reveal")])
+        kinds = [e["kind"] for e in out["events"]]
+        self.assertEqual((kinds.count("caption_cue"), kinds.count("join"), kinds.count("speech_phrase")), (2, 4, 0))
         self.assertEqual([e["output_ms"] for e in out["events"]], sorted(e["output_ms"] for e in out["events"]))
         takes = {t["asset_id"]: t for t in out["speech"]["takes"]}
         self.assertEqual(takes[self.A]["status"], "measured")
@@ -687,22 +737,52 @@ class EvidenceServiceTests(unittest.TestCase):
         self.assertEqual(takes[self.B]["status"], "no_audio")
         for q in out["speech"]["output_quiet"]["items"]:
             self.assertGreaterEqual(q["output_end_ms"] - q["output_start_ms"], pe.MIN_QUIET_MS)
-        self.assertEqual(ms_fields_are_ints(out), [])
-
-    def test_sound_evidence_with_a_composed_path(self):
-        self.compose_mock.side_effect = lambda studio, lib, session, path: (self.tape(graphics=True), "e" * 64)
-        out = self.call("l1", "sound")
-        self.assertEqual(out["captions"]["status"], "composed")
-        visual = [e for e in out["events"] if e["kind"] == "visual"]
-        # Graphic on clip 2 at source 2400 -> output 1310 + 60; the scene is already on the output clock.
-        self.assertEqual([(e["output_ms"], e["slot"]) for e in visual], [(1370, "U08"), (3000, "U07")])
-        self.assertEqual([e["kind"] for e in out["events"]].count("caption_cue"), 2)
         plan = out["placement_plan"]
         self.assertEqual((plan["status"], plan["settings"], plan["clock"]), ("available", "brand_defaults", "output"))
         self.assertTrue(plan["advisory"])
         for key in ("hook_ms", "cues", "skipped", "missing", "commands"):
             self.assertIn(key, plan)
         self.assertLessEqual(len(plan["commands"]), 24)
+        # Without the synced brand library nothing is placed and the plan says so.
+        self.assertTrue({s["slot"] for s in plan["skipped"]} >= {"U07", "U08"})
+        self.assertEqual(ms_fields_are_ints(out), [])
+
+
+@unittest.skipUnless(FFMPEG, "FFmpeg required")
+class EvidenceMcpTests(unittest.TestCase):
+    """Real project-scoped grant and track D dispatcher (``pausio_get_evidence``) to this service."""
+
+    def setUp(self):
+        from pausio.studio_library import SessionStudio
+        self.studio = SessionStudio(FIXTURE["library"])
+        self.access = SessionAccess()
+        self.access.grant(self.studio, {"session": SESSION, "assets": [FIXTURE["A"], FIXTURE["B"], FIXTURE["C"]],
+                                        "text": True, "prepare": True, "director": "full", "project": True})
+        story = node("s1", "story", {"clips": [{"asset_id": FIXTURE["A"], "start_ms": 200, "end_ms": 3500,
+                                                "reason": "apertura"}]})
+        self.store = patch("pausio.production_tree_store.load_path", return_value=[story])
+        self.store.start()
+
+    def tearDown(self):
+        self.store.stop()
+        self.studio.close()
+
+    def tool(self, **args):
+        return self.access.handle(self.studio, {"operation": "pausio_get_evidence",
+                                                "arguments": {"scope": self.access.scope, **args}})
+
+    def test_director_tool_reaches_the_evidence_service(self):
+        with self.studio.lock:  # the MCP route dispatches under the Studio lock
+            out = self.tool(node_id="s1", kind="cut")
+        self.assertNotIn("tool_error", out)
+        self.assertEqual((out["kind"], out["session"], out["text_included"]), ("cut", SESSION, True))
+        self.assertEqual(out["clips"][0]["edges"][1]["status"], "clipped")
+        self.assertEqual(self.tool(node_id="s1", kind="look")["tool_error"]["code"], "stage_order")
+        self.assertEqual(self.tool(node_id="s1", kind="cut", preset="x")["tool_error"]["code"], "invalid_argument")
+        self.access.text = False  # same grant object, text withheld
+        blind = self.tool(node_id="s1", kind="cut")
+        self.assertFalse(blind["text_included"])
+        self.assertNotIn("frase", json.dumps(blind))
 
 
 @unittest.skipUnless(FFMPEG, "FFmpeg required")

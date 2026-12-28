@@ -29,6 +29,11 @@ source window and transcript cache, and whatever does not fit is reported in
 ``pending`` (call again) instead of blocking. With ``access`` (MCP Director)
 transcript/caption/label text is returned only under ``access.text``; word
 clocks are still used server-side for protection, which only adds safety.
+look/sound compose the path with track B's ``production_render.compose_tape``
+(in memory, never saved); a composition error degrades to the payload clock
+with ``composition{status: unavailable, reason}`` instead of failing. The MCP
+adapter already limits this tool (analysis class); the per-grant evidence
+limiter here is defence in depth and does not apply to local Studio calls.
 
 Response (``schema_version`` 1). Common keys: ``kind``, ``session``,
 ``node_id``, ``node_stage``, ``for_stage``, ``node_status``, ``parent_kept``,
@@ -59,9 +64,11 @@ shape, not computable now), ``notes[]``, ``truncated?``.
   ``candidates_omitted``, ``disagreements[...]`` (Silero 50 vs word clocks,
   ≤24), ``listening_windows[{rank, clock: source, asset_id, start_ms,
   duration_ms, reasons[], refs[]}]`` (≤24, priority order).
-* look: ``composition{status: composed|unavailable, digest|reason}``,
-  ``timeline{clock_source, duration_ms, clips[{index, clip_id?, asset_id,
-  start_ms, end_ms, speed_pct, output_start_ms, output_end_ms}], joins[]}``,
+* look: ``composition{status: composed|unavailable, digest|reason, detail?}``,
+  ``timeline{clock_source: composed|payload, duration_ms, outro_tail_ms?,
+  clips[{index, clip_id?, asset_id, start_ms, end_ms, speed_pct,
+  output_start_ms, output_end_ms}], joins[{output_ms, from_index, to_index,
+  take_change, source_gap_ms}]}``,
   ``phrases{items[{output_start_ms, output_end_ms, clip_index, aligned,
   partial, words, text?}]}``, ``captions{status: composed|none|unavailable,
   items[...]}``, ``moments{text_source, items[{kind: code|stat|tip,
@@ -813,11 +820,18 @@ def _tape_rows(tape: Any) -> list[dict]:
              "output_end_ms": c["output_end_ms"]} for i, c in enumerate(multi_output_clips(tape))]
 
 
-def _timeline(rows: list[dict], clock_source: str) -> dict:
-    return {"clock_source": clock_source, "duration_ms": rows[-1]["output_end_ms"] if rows else 0,
-            "clips": [{k: r[k] for k in ("index", "clip_id", "asset_id", "start_ms", "end_ms", "speed_pct",
-                                          "output_start_ms", "output_end_ms") if k in r} for r in rows],
-            "joins": h.joins(rows)}
+def _timeline(rows: list[dict], tape: Any) -> dict:
+    """Output map of the path. ``duration_ms`` ends with the last clip; a brand
+    outro card (composed paths only) follows it for ``outro_tail_ms``."""
+    out = {"clock_source": "composed" if tape is not None else "payload",
+           "duration_ms": rows[-1]["output_end_ms"] if rows else 0,
+           "clips": [{k: r[k] for k in ("index", "clip_id", "asset_id", "start_ms", "end_ms", "speed_pct",
+                                         "output_start_ms", "output_end_ms") if k in r} for r in rows],
+           "joins": h.joins(rows)}
+    if tape is not None:
+        from .brand_outro import tail_ms
+        out["outro_tail_ms"] = int(tail_ms(tape))
+    return out
 
 
 def _locate(rows: list[dict], output_ms: int) -> dict | None:
@@ -906,7 +920,7 @@ def _look(ctx: _Context, path: list[dict]) -> dict:
 
     return {
         "composition": composition,
-        "timeline": _timeline(rows, "composed" if tape is not None else "payload"),
+        "timeline": _timeline(rows, tape),
         "phrases": _phrases_out(phrase_cues, ctx.text),
         "captions": captions,
         "moments": {"text_source": "captions" if caption_cues else "asr_transcript", "items": moment_items,
@@ -1025,7 +1039,7 @@ def _sound(ctx: _Context, path: list[dict]) -> dict:
     events.sort(key=lambda e: (e["output_ms"], e["kind"]))
     return {
         "composition": composition,
-        "timeline": _timeline(rows, "composed" if tape is not None else "payload"),
+        "timeline": _timeline(rows, tape),
         "speech": _speech_levels(ctx, rows),
         "captions": {"status": captions.get("status", "unavailable")},
         "events": events[:MAX_EVENTS],
