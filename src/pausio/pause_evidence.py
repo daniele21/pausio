@@ -147,14 +147,24 @@ def asr_interword_gaps(
     duration_ms: int,
     *,
     min_gap_ms: int = DEFAULT_MIN_ASR_GAP_MS,
+    skip_unaligned: bool = False,
 ) -> list[dict[str, Any]]:
-    """Extract candidate pauses directly from verified Whisper word timestamps."""
+    """Extract candidate pauses directly from verified Whisper word timestamps.
+
+    With ``skip_unaligned`` a gap between two verified words that contains a
+    phrase without complete word clocks (speech ASR heard but could not time)
+    is dropped: it is not an inter-word pause. Off by default (unchanged).
+    """
     if not transcript or duration_ms <= 0:
         return []
     ordered_words: list[dict[str, Any]] = []
+    unaligned: list[tuple[int, int]] = []
     for row in transcript.get("segments", ()):
         words = complete_words(row, duration_ms)
         if not words:
+            a, b = row.get("start_ms"), row.get("end_ms")
+            if type(a) is int and type(b) is int and a < b:
+                unaligned.append((a, b))
             continue
         for w in words:
             ordered_words.append(w)
@@ -163,6 +173,8 @@ def asr_interword_gaps(
     for left, right in zip(ordered_words, ordered_words[1:]):
         gap_start = left["end_ms"]
         gap_end = right["start_ms"]
+        if skip_unaligned and any(a < gap_end and b > gap_start for a, b in unaligned):
+            continue
         if gap_end - gap_start >= min_gap_ms:
             punct, is_sentence, is_clause = _punctuation_kind(left["text"])
             gaps.append(
@@ -310,19 +322,34 @@ def analyze_pause_evidence(
     silero_scores: list[float] | None = None,
     min_asr_gap_ms: int = DEFAULT_MIN_ASR_GAP_MS,
     max_candidates: int = MAX_CANDIDATES,
+    window: tuple[int, int] | None = None,
+    strict_asr_gaps: bool = False,
 ) -> dict[str, Any]:
-    """Build a read-only multi-evidence pause report without loosening protection."""
+    """Build a read-only multi-evidence pause report without loosening protection.
+
+    ``window`` (optional, source ms ``(start, end)``) declares that ``pcm`` and
+    ``silero_scores`` begin at ``start`` (a clip excerpt) instead of 0. Speech
+    protection and ASR gaps still use the whole take (``duration_ms``), so a
+    word crossing the window edge keeps its real clocks; VAD gaps are given in
+    source time and candidates (not listening ranges) are confined to the
+    window. ``strict_asr_gaps`` drops ASR gaps spanning an unaligned phrase
+    (see ``asr_interword_gaps``). Defaults keep the original behaviour.
+    """
+    lo, hi = (0, duration_ms) if window is None else (max(0, window[0]), min(duration_ms, window[1]))
     vad_map = {k: list(v) for k, v in (vad_gaps_by_engine or {}).items()}
     protection = speech_protection(duration_ms, transcript, cues)
     energy = energy_profile(pcm)
-    asr_gaps = asr_interword_gaps(transcript, duration_ms, min_gap_ms=min_asr_gap_ms)
+    asr_gaps = asr_interword_gaps(transcript, duration_ms, min_gap_ms=min_asr_gap_ms,
+                                  skip_unaligned=strict_asr_gaps)
+    if window is not None:
+        asr_gaps = [g for g in asr_gaps if g["start_ms"] < hi and g["end_ms"] > lo]
 
     raw_windows: list[tuple[int, int]] = []
     for gap_list in vad_map.values():
         for g in gap_list:
-            raw_windows.append((max(0, g.start_ms), min(duration_ms, g.end_ms)))
+            raw_windows.append((max(lo, g.start_ms), min(hi, g.end_ms)))
     for g in asr_gaps:
-        raw_windows.append((max(0, g["start_ms"]), min(duration_ms, g["end_ms"])))
+        raw_windows.append((max(lo, g["start_ms"]), min(hi, g["end_ms"])))
     merged = _merge_windows(raw_windows)
 
     hard_spans = protection.hard_intervals
@@ -341,14 +368,14 @@ def analyze_pause_evidence(
         matching_asr = [g for g in asr_gaps if g["start_ms"] < end_ms and g["end_ms"] > start_ms]
         if matching_asr:
             sources.append("asr")
-        ev = _energy_summary(energy, start_ms, end_ms)
+        ev = _energy_summary(energy, start_ms - lo, end_ms - lo)
         if ev["quiet_ratio"] is not None and ev["quiet_ratio"] >= 0.55:
             sources.append("energy")
 
         # Strict intersection check: how much of this candidate is unprotected?
         unprotected_ms = dur_ms - _overlap_ms(start_ms, end_ms, protected_spans)
         hard_overlap_ms = _overlap_ms(start_ms, end_ms, hard_spans)
-        silero_pct = _silero_mean_score(silero_scores, start_ms, end_ms)
+        silero_pct = _silero_mean_score(silero_scores, start_ms - lo, end_ms - lo)
 
         sentence_boundary = any(g["sentence_boundary"] for g in matching_asr)
         clause_boundary = any(g["clause_boundary"] for g in matching_asr)
@@ -419,7 +446,7 @@ def analyze_pause_evidence(
     shown = candidates[:max_candidates]
 
     anomalies = detect_anomalies(
-        duration_ms=duration_ms,
+        duration_ms=hi - lo,
         vad_gaps_by_engine=vad_map,
         asr_gaps=asr_gaps,
         protection_summary=protection.summary,
