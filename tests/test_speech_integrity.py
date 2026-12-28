@@ -1,15 +1,8 @@
 """SP-01 speech integrity: per-edge word evidence, duplicates and coverage (pure)."""
 from __future__ import annotations
 
-import http.client
 import json
-from pathlib import Path
-import shutil
-import tempfile
-import threading
 import unittest
-from unittest.mock import patch
-from urllib.parse import urlencode, quote
 
 from pausio import montage_readiness as mr
 from pausio import speech_integrity as si
@@ -258,140 +251,6 @@ class StructureAndConsent(unittest.TestCase):
             self.assertIn(row["code"], mr.ISSUE_CODES)
             if row["output_range"]:
                 self.assertLess(row["output_range"]["start_ms"], row["output_range"]["end_ms"])
-
-
-class StudioLabels(unittest.TestCase):
-    def test_every_readiness_code_and_speech_evidence_has_an_italian_label(self):
-        import re
-        js = (Path(__file__).resolve().parents[1] / "src/pausio/studio_static/library_readiness_ui.js").read_text()
-        codes = js.split("const CODES={", 1)[1].split("};", 1)[0]
-        labelled = set(re.findall(r"^\s*([a-z_]+):\[", codes, re.M))
-        self.assertEqual(labelled, set(mr.ISSUE_CODES))
-        evidence = js.split("const EVIDENCE={", 1)[1].split("};", 1)[0]
-        for name in (*si.EVIDENCE, "not_authorized"):
-            self.assertRegex(evidence, r"\b%s:'" % name)
-
-
-@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
-class SpeechIntegrityStudioMCP(unittest.TestCase):
-    """Real Studio + MCP: cached local ASR evidence, identical D2/D3 JSON, text grant."""
-
-    def setUp(self):
-        try:
-            from test_multisource_studio import fixtures
-        except ModuleNotFoundError:  # run as tests.test_speech_integrity
-            from tests.test_multisource_studio import fixtures
-        from pausio.studio import StudioWorkspace, create_server
-        self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
-        self.a, self.b = fixtures(self.root)  # b has no audio stream
-        self.workspace = StudioWorkspace()
-        self.server = create_server(port=0, workspace=self.workspace, library_directory=self.root / "library")
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-        self.host = f"127.0.0.1:{self.server.server_port}"
-
-    def tearDown(self):
-        if self.server.library_studio.worker:
-            self.server.library_studio.worker.join(timeout=30)
-        self.server.shutdown(); self.server.server_close(); self.thread.join(timeout=2)
-        self.workspace.close(); self.temp.cleanup()
-
-    def req(self, method, path, body=None, headers=None):
-        conn = http.client.HTTPConnection(self.host, timeout=20)
-        headers = {"X-Pausio-Client": "studio", **(headers or {})}
-        if isinstance(body, dict):
-            body = json.dumps(body).encode(); headers["Content-Type"] = "application/json"
-        try:
-            conn.request(method, path, body=body, headers=headers)
-            response = conn.getresponse()
-            return response.status, response.read()
-        finally:
-            conn.close()
-
-    def post(self, action, body, expected=200):
-        status, raw = self.req("POST", "/api/library/"+action, body)
-        self.assertEqual(status, expected, raw.decode(errors="replace"))
-        return json.loads(raw)
-
-    def state(self):
-        status, raw = self.req("GET", "/api/library/state?"+urlencode({"session": "shoot", "variant": "angle-a"}))
-        self.assertEqual(status, 200, raw)
-        return json.loads(raw)
-
-    def upload(self, path):
-        status, raw = self.req("POST", "/api/library/upload", path.read_bytes(), {
-            "Content-Type": "application/octet-stream", "X-Pausio-Session": "shoot", "X-Filename": quote(path.name)})
-        self.assertEqual(status, 200, raw)
-        return json.loads(raw)["asset_id"]
-
-    def test_asr_evidence_parity_and_text_grant(self):
-        from pausio.local_mcp import StudioClient, call_tool
-        from pausio.media_library import MediaLibrary
-        self.post("create", {"session": "shoot", "title": "Shoot"})
-        self.post("variant", {"session": "shoot", "variant": "angle-a"})
-        a, b = self.upload(self.a), self.upload(self.b)
-        duration = next(t for t in self.state()["takes"] if t["asset_id"] == a)["metadata"]["duration_ms"]
-        words = [{"start_ms": 100, "end_ms": 350, "text": "Prima"}, {"start_ms": 900, "end_ms": 1300, "text": "Dopo."}]
-        asr = {"schema_version": 1, "source_duration_ms": duration, "provider": "pausio-local",
-               "backend": "mlx-whisper", "model": "mlx-community/whisper-large-v3-turbo", "language": "it",
-               "text": "Prima Dopo.", "segments": [{"start_ms": 100, "end_ms": 1300, "text": "Prima Dopo.",
-                                                     "words": words}],
-               "word_timestamps_available": True, "warnings": []}
-        with (patch("pausio.media_library._check_local_runtime"),
-              patch("pausio.media_library._local_model_directory", return_value=self.root / "snapshot"),
-              patch("pausio.media_library.transcribe_video_local", return_value=asr)):
-            with MediaLibrary(self.root / "library") as lib:
-                record = lib.prepare_transcript("shoot", a)
-        rows = [{"asset_id": a, "clip_id": "1"*32, "start_ms": 0, "end_ms": 1100},   # end inside "Dopo."
-                {"asset_id": b, "clip_id": "2"*32, "start_ms": 0, "end_ms": 1000},   # no audio
-                {"asset_id": a, "clip_id": "3"*32, "start_ms": 1000, "end_ms": 1800}]  # repeats 1000–1100
-        p = self.state()["project"]
-        for row in rows:
-            p = self.post("command", {"session": "shoot", "variant": "angle-a", "revision": p["revision"],
-                                      "type": "clip.add", "payload": row})["project"]
-        client = StudioClient(self.server.server_port)
-        origin = {"Origin": "http://"+self.host}
-
-        def scope_for(text):
-            grant = dict(session="shoot", assets=[a, b], text=text, prepare=False, variant="angle-a", edit=True)
-            self.assertEqual(self.req("POST", "/api/library/grant-session", grant, origin)[0], 200)
-            return call_tool("pausio_list_sessions", {}, client)["sessions"][0]["scope"]
-        body = {"session": "shoot", "variant": "angle-a", "revision": p["revision"]}
-        local = self.post("montage-readiness", body)
-        args = {"scope": scope_for(True), "variant": "angle-a", "revision": p["revision"]}
-        remote = call_tool("pausio_get_montage_readiness", args, client)
-        self.assertEqual(remote, local)
-        report = remote["speech_integrity"]
-        status = {(e["clip_id"][0], e["edge"]): (e["status"], e["evidence"]) for e in report["edges"]}
-        self.assertEqual(status[("1", "end")], ("clipped", "asr_transcript"))
-        self.assertEqual(status[("3", "start")], ("clipped", "asr_transcript"))
-        self.assertEqual(status[("2", "end")], ("ok", "none"))  # take without audio
-        cov = next(c for c in report["coverage"] if c["asset_id"] == a)
-        self.assertEqual((cov["asr"]["cache_key"], cov["lanes"]["asr_transcript"], cov["coverage_pct"]),
-                         (record["cache_key"], True, 100.0))
-        found = [i["code"] for i in remote["issues"]]
-        self.assertEqual(found.count("speech_word_clipped"), 2)
-        self.assertIn("duplicate_source_span", found)
-        self.assertEqual(remote["summary"]["status"], "blocked")
-        for secret in ("Prima", "Dopo"):
-            self.assertNotIn(secret, json.dumps(remote))
-        # D2: Studio dry run and MCP validate return the same speech report.
-        commands = [{"type": "clip.trim", "payload": {"clip_id": "1"*32, "start_ms": 0, "end_ms": 600}}]
-        dry = self.post("command-dry-run", {**body, "commands": commands})
-        validated = call_tool("pausio_validate_montage_edits", {**args, "commands": commands}, client)
-        self.assertEqual(dry["speech_integrity"], validated["speech_integrity"])
-        fixed = next(e for e in validated["speech_integrity"]["edges"] if e["clip_id"] == "1"*32 and e["edge"] == "end")
-        self.assertEqual((fixed["status"], fixed["new"], fixed["nearest_word_boundary_ms"]), ("ok", True, 250))
-        # Without the text grant the cached transcript is not read at all.
-        args["scope"] = scope_for(False)
-        with patch("pausio.media_library.MediaLibrary.transcript", side_effect=AssertionError("read")):
-            blind = call_tool("pausio_get_montage_readiness", args, client)
-            blind_validate = call_tool("pausio_validate_montage_edits", {**args, "commands": commands}, client)
-        self.assertEqual(blind["speech_integrity"]["reason"], "text_consent_required")
-        self.assertEqual(blind_validate["speech_integrity"]["reason"], "text_consent_required")
-        self.assertIn("speech_evidence_not_authorized", [i["code"] for i in blind["issues"]])
-        self.assertEqual(self.state()["project"]["revision"], p["revision"])
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Project-grant branch of the legacy tools that stay in the v3 catalog.
+"""The analysis tools that stayed in the v3 catalog, under the project grant.
 
 docs/PRODUCTION_TREE_PLAN.md §5.2 and Appendix A keep source observation,
 batch sampling, the composition catalog, creative resources and the VAD/face
@@ -10,8 +10,8 @@ by ``node_id`` and composed in memory with ``production_render.compose_tape``.
 
 ``SessionAccess.handle`` calls ``handle`` (Studio lock held) only after the
 project scope was verified, Director activity recorded and the shared 60/min
-read limit applied. Legacy grants never reach this module and keep their
-handlers unchanged (``montage_access``, ``sound_profile``, ``session_access``).
+read limit applied. The variant-bound grants and their handlers in
+``montage_access`` were removed from the MCP surface with ``/library``.
 
 Rules, per call:
 * the arguments must match the tool's declared **project** branch
@@ -62,10 +62,6 @@ OPERATIONS = frozenset({
     "pausio_plan_sound_direction", "pausio_check_sound_quality",
     "pausio_analyze_montage_pauses", "pausio_analyze_montage_face",
 })
-# Tools whose scope-bearing call exists only as a project branch (the legacy
-# call has no scope): any grant presenting its scope here is routed to this
-# module, which refuses everything but the project grant.
-PROJECT_ONLY = frozenset({"pausio_list_shared_samples"})
 
 FRAMES_PER_MINUTE = 12
 AUDIO_PER_MINUTE = 4

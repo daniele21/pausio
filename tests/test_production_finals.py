@@ -136,10 +136,9 @@ class ApprovalTests(FinalsFixture):
 
     def test_approval_does_not_revoke_the_director_grant(self):
         self.tree()
-        self.studio.mutate("variant", {"session": SESSION, "variant": "draft"})
         granted = self.studio.access.grant(self.studio, {
             "session": SESSION, "assets": list(self.takes), "text": True, "prepare": True,
-            "variant": "draft", "edit": True, "director": "full"})
+            "director": "full", "project": True})
         self.assertTrue(granted["active"])
         self.approve("so-a", "so-b")
         self.assertTrue(self.studio.access.summary()["active"])
