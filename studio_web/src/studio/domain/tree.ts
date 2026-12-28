@@ -160,11 +160,10 @@ export type GroupTurn = 'author' | 'director' | 'done' | 'idle';
 /** Who has to act in a group: «Tocca a te» / «Tocca al Director». */
 export function groupTurn(group: StageGroup): GroupTurn {
   const toEvaluate = group.active.filter((n) => n.status === 'proposed').length;
-  if (group.kept.length === 0 && toEvaluate > 0) return 'author';
-  if (group.openRequests.length > 0) return 'director';
-  if (group.active.length === 0) return 'idle';
   if (group.kept.length > 0) return 'done';
-  return 'author';
+  if (toEvaluate > 0) return 'author';
+  if (group.openRequests.length > 0) return 'director';
+  return 'idle';
 }
 
 export interface StepSummary {

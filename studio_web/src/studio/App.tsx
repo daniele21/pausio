@@ -1,8 +1,8 @@
 // Studio v3 root: providers + URL routing (Home ↔ Project).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ApiError } from './api/client';
 import { ApiProvider } from './api/context';
+import { shouldRetry } from './api/queries';
 import type { StudioApi } from './api/extras';
 import { Home } from './app/Home';
 import { ProjectScreen } from './app/ProjectScreen';
@@ -18,7 +18,7 @@ export function createQueryClient(): QueryClient {
       queries: {
         staleTime: 5_000,
         refetchOnWindowFocus: false,
-        retry: (count, error) => !(error instanceof ApiError && error.status > 0 && error.status < 500) && count < 1,
+        retry: (count, error) => shouldRetry(count, error, 1),
       },
       mutations: { retry: false },
     },

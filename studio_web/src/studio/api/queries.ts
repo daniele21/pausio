@@ -14,6 +14,14 @@ export const qk = {
 };
 
 export const FAST_POLL_MS = 2000;
+
+/** Retry only what can heal by itself: network errors and transient 5xx (not 501). */
+export function shouldRetry(count: number, error: unknown, max = 2): boolean {
+  if (count >= max) return false;
+  if (!(error instanceof ApiError)) return true;
+  if (error.code === 'not_implemented' || error.code === 'rate_limited') return false;
+  return error.status === 0 || error.status >= 500;
+}
 export const SLOW_POLL_MS = 10000;
 
 /** True when something is moving: the Director is at work or a job is running. */
@@ -57,7 +65,7 @@ export function useTree(session: string | null) {
     refetchInterval: (query) => pollInterval(query.state.data),
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
-    retry: (count, error) => !(error instanceof ApiError && error.status > 0 && error.status < 500) && count < 2,
+    retry: (count, error) => shouldRetry(count, error),
   });
 }
 

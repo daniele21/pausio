@@ -354,7 +354,8 @@ function ProposalGroup({
   onRestore: (node: NodeLight) => void;
   onAsk: () => void;
 }) {
-  const { index } = useProject();
+  const { index, tree } = useProject();
+  const directorOn = tree.director.active;
   const turn = groupTurn(group);
   const label = group.parent ? pathLabel(index, group.parent) : 'Storie';
   const story = group.parent ? index.byId.get(pathRootId(index, group.parent)) : undefined;
@@ -386,7 +387,7 @@ function ProposalGroup({
               <>
                 <span className="ps-group__waiting-text">
                   <Icon name="hourglass" size={16} />
-                  In attesa del Director · richiesta inviata {relativeTime(request.created_at)}
+                  {directorOn ? 'In attesa del Director' : 'Director non collegato'} · richiesta inviata {relativeTime(request.created_at)}
                   {request.note ? ` · «${request.note}»` : ''}
                 </span>
                 <CopyChatButton requests={[request]} size="sm" variant="ghost" />
@@ -419,7 +420,9 @@ function ProposalGroup({
             {request && (
               <p className="ps-group__more">
                 <Icon name="hourglass" size={15} />
-                Il Director sta preparando altre proposte ({relativeTime(request.created_at)})
+                {directorOn
+                  ? `Hai chiesto altre proposte ${relativeTime(request.created_at)}: tocca al Director`
+                  : `Hai chiesto altre proposte ${relativeTime(request.created_at)}: il Director le vedrà quando si collega`}
               </p>
             )}
           </>

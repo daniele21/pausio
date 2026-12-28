@@ -203,11 +203,12 @@
   color: var(--ink-secondary);
 }
 .ps-pill__panel-status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
   color: var(--ink);
+}
+.ps-pill__panel-status > .ps-pill__dot {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: 1px;
 }
 .ps-pill__panel-label {
   margin-top: 4px;
@@ -278,6 +279,12 @@
 .ps-stepbar > .ps-stepper {
   max-width: 1320px;
   margin: 0 auto;
+}
+/* Short viewports (200% zoom, landscape phones): keep only the header sticky. */
+@media (max-height: 520px) {
+  .ps-stepbar {
+    position: static;
+  }
 }
 .ps-offline {
   max-width: 1320px;
@@ -417,6 +424,17 @@
   }
   .ps-home {
     padding-top: 20px;
+  }
+}
+@media (max-width: 720px) {
+  /* Header popovers: anchored to the viewport so they never leave the screen. */
+  .ps-header .ps-menu__panel {
+    position: fixed;
+    top: calc(var(--header-h) + 4px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
   }
 }
 @media (max-width: 360px) {

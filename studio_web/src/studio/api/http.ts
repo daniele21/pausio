@@ -41,6 +41,7 @@ function errorBody(status: number, payload: unknown): ApiErrorBody {
         : 'invalid_argument';
     return { error: raw.error, code, details: raw.details, latest: raw.latest };
   }
+  if (status === 429) return { error: 'Troppe richieste, riprova tra un minuto.', code: 'rate_limited' };
   return {
     error: status === 501 ? 'Funzione non ancora disponibile in questa versione di Pausio.' : `Errore HTTP ${status}.`,
     code: status === 501 ? 'not_implemented' : status >= 500 ? 'internal' : 'invalid_argument',

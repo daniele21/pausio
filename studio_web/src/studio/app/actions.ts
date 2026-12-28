@@ -36,6 +36,7 @@ export async function copyText(text: string): Promise<boolean> {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
+    if (error.code === 'rate_limited') return 'Troppe richieste, riprova tra un minuto.';
     if (error.code === 'not_implemented') return `${error.message} (funzione non ancora attiva in Studio)`;
     return error.message;
   }

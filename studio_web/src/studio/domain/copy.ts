@@ -124,6 +124,7 @@ export const PREVIEW_LABEL: Record<JobStatus, string> = {
 export const RENDER_KIND_LABEL = {
   excerpt: 'Estratto',
   preview: 'Anteprima',
+  export: 'Esportazione',
 } as const;
 
 export const DIRECTOR_CAN = [

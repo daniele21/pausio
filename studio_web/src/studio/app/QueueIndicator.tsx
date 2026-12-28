@@ -11,13 +11,18 @@ export function QueueIndicator({ tree, index }: { tree: TreeProjection; index: T
   const actions = useTreeActions(tree.session);
   const compact = useMediaQuery('(max-width: 720px)');
   const items = [...(tree.queue.active ? [tree.queue.active] : []), ...tree.queue.queued];
-  const exporting = tree.finals.filter((f) => f.export.status === 'queued' || f.export.status === 'running');
+  // Exports may be queue items (kind «export») or only visible on the finals.
+  const queuedExports = new Set(items.filter((i) => i.kind === 'export').map((i) => i.node_id));
+  const exporting = tree.finals.filter(
+    (f) => (f.export.status === 'queued' || f.export.status === 'running') && !queuedExports.has(f.leaf_node_id),
+  );
   const total = items.length + exporting.length;
   if (total === 0) return null;
 
   const label = (nodeId: string) => {
+    const final = tree.finals.find((f) => f.leaf_node_id === nodeId);
     const node = index.byId.get(nodeId);
-    return node ? pathLabel(index, node) : 'Proposta';
+    return final && !node ? final.title : node ? pathLabel(index, node) : 'Proposta';
   };
 
   const menuItems: MenuItem[] = items.map((item) => ({

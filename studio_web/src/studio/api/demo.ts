@@ -46,6 +46,7 @@ const STATUS_FOR: Record<ErrorCode, number> = {
   stale_version: 409,
   conflict: 409,
   busy: 409,
+  rate_limited: 429,
   not_implemented: 501,
   internal: 500,
 };
@@ -851,7 +852,8 @@ export class DemoProductionApi implements ProductionApi {
       queue.recent.unshift({ ...item, position: 0 });
       queue.active = null;
       const node = project.tree.nodes.find((n) => n.node_id === item.node_id);
-      if (node) {
+      // The demo queue only holds previews/excerpts (exports run on finals).
+      if (node && item.kind !== 'export') {
         node.preview = { status: 'ready', kind: item.kind, url: this.mediaUrl(session, { node_id: node.node_id, kind: item.kind }), digest: item.digest };
         if (node.stage === 'sound' && item.kind === 'preview') this.ensureFinal(project, node);
       }
@@ -861,7 +863,7 @@ export class DemoProductionApi implements ProductionApi {
       next.position = 0;
       queue.active = next;
       const node = project.tree.nodes.find((n) => n.node_id === next.node_id);
-      if (node) node.preview = { status: 'running', kind: next.kind };
+      if (node && next.kind !== 'export') node.preview = { status: 'running', kind: next.kind };
     }
     this.bump(project);
   }
