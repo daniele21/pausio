@@ -4,7 +4,7 @@
 #   - Reuses caches under ${PAUSIO_CI_CACHE:-$HOME/.cache/pausio-ci} (set PAUSIO_CI_ISOLATED=1 for ephemeral clean-room)
 #   - Runs fast security/static checks + Mac-native tests (HyperFrames, libass, workflow v2 parity, MLX Whisper, Silero, OpenCV)
 #   - Set PAUSIO_LOCAL_FULL=1 to also run full `tests/` and `tests/browser/` Playwright suites
-#   - Set PAUSIO_RUN_PLAYWRIGHT=1 to install Playwright/Chromium and run `tests/browser/` without full `tests/`
+#   - Guided Studio Playwright smoke by default. PAUSIO_RUN_PLAYWRIGHT=1 runs all browser tests, 0 skips.
 set -euo pipefail
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
   echo "Pausio native CI requires Apple Silicon macOS" >&2; exit 2
@@ -93,7 +93,8 @@ ffmpeg -version | sed -n '1p'
 ffprobe -version | sed -n '1p'
 
 deps_stamp="$venv_dir/.pausio-deps.sha256"
-want_pw="$run_playwright"
+# Keep the guided journey in the normal Mac gate. An explicit 0 still skips browsers.
+want_pw="${PAUSIO_RUN_PLAYWRIGHT:-1}"
 current_hash="$({
   echo "py=$py_ver"
   echo "pw=$want_pw"
@@ -169,6 +170,10 @@ fi
 if [[ "$run_playwright" == "1" ]]; then
   stage_start "Playwright browser audit (tests/browser/)"
   python -m unittest discover -s tests/browser -v
+  stage_done
+elif [[ "$want_pw" == "1" ]]; then
+  stage_start "Guided Studio playback, copy, approval and export"
+  python -m unittest discover -s tests/browser -p test_brand_sound_playwright.py -v
   stage_done
 fi
 

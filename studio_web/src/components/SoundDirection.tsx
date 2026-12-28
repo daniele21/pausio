@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { SoundComparison, type ComparisonRow } from './SoundComparison';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiPost, sendCommandBatch } from '../api/client';
 
@@ -16,7 +17,7 @@ type Plan = {
   hook_ms: number;
   missing: string[];
   manual_count: number;
-  comparison?: { level: string; selected: boolean; summary: string }[];
+  comparison?: ComparisonRow[];
   smart_mix: { music_duck_db: number; ceiling_db: number } | null;
   blocked: boolean;
   cues: {
@@ -58,7 +59,7 @@ export function SoundDirection({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const plan = dirty || result?.revision !== revision ? undefined : result;
+  const plan = dirty || result?.revision !== revision || result.version !== version ? undefined : result;
   const patch = (values: Partial<Director>) => {
     setResult(undefined);
     setMessage('');
@@ -144,16 +145,14 @@ export function SoundDirection({
             </span>
           </div>
           {plan.comparison?.length ? (
-            <details>
-              <summary>Confronta le tre intensità sulla stessa bozza</summary>
-              <p>Simulazione degli eventi audio. Per cambiare piano scegli Intensità, salva e ricalcola.</p>
-              {plan.comparison.map((row) => (
-                <p key={row.level}>
-                  <strong>{row.level}{row.selected ? ' · attuale' : ''}</strong>
-                  <br />{row.summary}
-                </p>
-              ))}
-            </details>
+            <SoundComparison
+              key={JSON.stringify([session, variant, revision, version, plan.comparison])}
+              session={session}
+              variant={variant}
+              revision={revision}
+              version={version}
+              rows={plan.comparison}
+            />
           ) : null}
           {plan.cues.length > 0 && (
             <div className="sp-cue-list">

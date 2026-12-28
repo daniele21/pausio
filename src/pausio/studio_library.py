@@ -375,8 +375,13 @@ class SessionStudio:
                     montage_variants.create(lib, body["session"], body["variant"])
             elif action == "duplicate-variant":
                 # Same service as pausio_duplicate_variant; the copy is unapproved.
-                self._keys(body, ("session", "source", "variant", "history", "editorial_notebook", "brand"))
+                keys = ("session", "source", "variant", "history", "editorial_notebook", "brand")
+                self._keys(body, keys + (("revision",) if "revision" in body else ()))
                 with lib._write():
+                    if "revision" in body:
+                        original = self._tape(lib, body["session"], body["source"])
+                        if type(body["revision"]) is not int or body["revision"] != original.revision:
+                            raise LibraryError("Versione non aggiornata. Ricarica prima di copiare.")
                     montage_variants.duplicate(self, lib, body["session"], body["source"], body["variant"],
                                                history=body["history"], editorial_notebook=body["editorial_notebook"],
                                                brand=body["brand"])

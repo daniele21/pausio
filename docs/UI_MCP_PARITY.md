@@ -1137,3 +1137,19 @@ In Brand Kit imposta **Mix intelligente** o usa settings.smart_mix con pausio_sa
 ### M5 · Controllo qualità
 
 In Brand Kit usa **Verifica audio**. Via MCP chiama `pausio_check_sound_quality` con scope, variant, revision e version da `pausio_get_sound_library`. Confronta soltanto anteprime con metrics.preview_measured vero. [Procedura e soglie](BRAND_SOUND_LIBRARY.md).
+
+## Studio guidato e vista classica
+
+Lo Studio apre la vista guidata e ricorda la preferenza di layout su questo browser. L’editor avanzato resta accessibile. Il cambio di vista non modifica il montaggio. Quando crei un nuovo progetto dalla vista guidata, Studio crea anche la prima bozza. Per autorizzare la chat collegata usa **Avvia AI Director** e verifica il progetto e le riprese indicate. Aprire una bozza non concede l’accesso.
+
+| Percorso in Studio | Contratto condiviso o azione locale |
+| --- | --- |
+| Montaggio → Racconto, Ritmo | Scelte content e audio del workflow v2. Le proposte restano nella stessa bozza. |
+| Rifinitura → Immagine | Scelta video e confronto delle anteprime delle proposte. Applicare ricrea la bozza e richiede una nuova anteprima nella vista guidata. |
+| Rifinitura → Suoni | Monitor temporaneo, cursore e ascolto isolato locali. Le modifiche salvate usano i comandi audio v11. |
+| Rifinitura → Confronta mix | Stesso piano di pausio_plan_sound_direction per tre intensità. Il monitor locale produce un video temporaneo per volta, fino a 10 minuti e 64 MiB. Le clip manuali e la grafica restano invariate. |
+| Stile → Identità sonora → Regia e preferenze | Imposta l’intensità, salva, calcola e applica il piano esplicitamente. La sincronizzazione degli asset resta manuale. |
+| Consegna | Controllo consultivo con pausio_check_sound_quality sull’anteprima corrente. Conferma ed esportazione restano azioni umane distinte. |
+| Modifica una copia | Servizio di pausio_duplicate_variant con cronologia attiva. La copia è modificabile e non eredita conferma, anteprime o proposte editoriali v2. |
+
+La preferenza del workflow e la chiusura effettiva nella timeline possono differire. Prima di confermare, controlla il montaggio salvato. Una modifica esterna può richiedere di aggiornare la vista. Le richieste di ascolto verificano la revisione e le preferenze anche a fine render.

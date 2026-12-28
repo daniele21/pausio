@@ -1,3 +1,4 @@
+import { ProposalDetails, ChoiceBadge } from './ProposalDetails';
 import { SignatureEnding } from './SignatureEnding';
 import { BrandControl } from './BrandControl';
 import { useEffect, useRef, useState } from 'react';
@@ -25,6 +26,7 @@ const GRAPHIC_CMD_PREFIXES = [
 ];
 
 interface VideoWorkspaceProps {
+  classic?: boolean;
   workflow: WorkflowState;
   takes: TakeItem[];
   selecting: boolean;
@@ -38,6 +40,7 @@ interface VideoWorkspaceProps {
 }
 
 export function VideoWorkspace({
+  classic = false,
   workflow,
   takes,
   selecting,
@@ -45,19 +48,25 @@ export function VideoWorkspace({
   onGoToAudio,
 }: VideoWorkspaceProps) {
   const audioPhase = workflow.phases.audio;
-  const previous = workflow.previous_video_sources ?? [];
-  const sources = [...(audioPhase.selection?.video_sources ?? []), ...previous.map(p => p.source)];
+  const activeSources = audioPhase.selection?.video_sources ?? [];
+  const previous = (workflow.previous_video_sources ?? []).filter(({ source }) =>
+    !activeSources.some((active) => active.content_alternative_id === source.content_alternative_id),
+  );
+  const historicalSources = previous.map(({ source }) => source);
+  const sources = [...activeSources, ...historicalSources];
   const saved = new Map(previous.map(p => [p.source.content_alternative_id, p.analysis]));
   const analysisFor = (id: string) => saved.get(id) ?? workflow.phases.video.by_source?.[id];
+  const [showHistorical, setShowHistorical] = useState(false);
   const [tab, setTab] = useState('');
+  const availableSources = classic || showHistorical || !activeSources.length ? sources : activeSources;
   const current =
-    sources.find((s) => s.content_alternative_id === tab) ??
-    sources.find(
+    availableSources.find((s) => s.content_alternative_id === tab) ??
+    availableSources.find(
       (s) =>
         s.content_alternative_id ===
         workflow.phases.video.selection?.content_alternative_id,
     ) ??
-    sources[0];
+    availableSources[0];
   const historical = current && saved.has(current.content_alternative_id);
   const audioSel = current ?? audioPhase.selection;
   const lockedAudioAlt = audioPhase.analysis?.alternatives.find(
@@ -150,18 +159,17 @@ export function VideoWorkspace({
   const [quickCutOpen, setQuickCutOpen] = useState(false);
   const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
   const [beatFilter, setBeatFilter] = useState<'all' | 'visual' | 'camera'>('all');
-  const [showHistorical, setShowHistorical] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const showNote = noteOpen || (classic && Boolean(reason));
   const [previewToken, setPreviewToken] = useState<string | null>(null);
-  const [seekRequest, setSeekRequest] = useState<{ ms: number; seq: number } | null>(null);
+  const previewKey = JSON.stringify([workflow.session, workflow.variant, workflow.revision,
+    analysis?.analysis_id, inspectedId, workflow.sound_profile?.version]);
+  const [seekRequest, setSeekRequest] = useState<{ key: string; ms: number; seq: number } | null>(null);
   const styleLabel = (id?: string | null) => {
     if (!id) return 'Standard';
     const match = workflow.brand_catalog?.find((b) => b.profile_id === id);
     return match?.label ?? id.replace(/_/g, ' ');
   };
-  const activeSources = sources.filter((s) => !saved.has(s.content_alternative_id));
-  const historicalSources = sources.filter((s) => saved.has(s.content_alternative_id));
-
   useEffect(() => {
     if (!alternatives.length) {
       setInspectedId('');
@@ -189,13 +197,14 @@ export function VideoWorkspace({
     );
   }, [analysis?.analysis_id, selection?.alternative_id, alternatives.length]);
 
+  // Guided mode saves one note for the whole selection, even across audio sources.
+  const savedReason = classic
+    ? (selection?.alternative_id === inspectedId ? selection.reason : '')
+    : phase.selection?.reason;
+  const noteScope = classic ? inspectedId : phase.selection?.selection_id;
   useEffect(() => {
-    if (selection && selection.alternative_id === inspectedId) {
-      setReason(selection.reason || '');
-    } else {
-      setReason('');
-    }
-  }, [inspectedId, selection?.alternative_id, selection?.reason]);
+    setReason(savedReason || '');
+  }, [workflow.session, workflow.variant, savedReason, noteScope]);
 
   const inspectedSummary =
     alternatives.find((a) => a.alternative_id === inspectedId) ?? null;
@@ -263,8 +272,8 @@ export function VideoWorkspace({
   if (!audioSel) {
     return (
       <div className="wf-empty">
-        <p className="wf-eyebrow">Fase 3 · Video</p>
-        <h2>Blocca prima il ritmo audio</h2>
+        <p className="wf-eyebrow">{classic ? 'Fase 3 · Video' : 'Rifinitura · Immagine'}</p>
+        <h2>{classic ? 'Blocca prima il ritmo audio' : 'Scegli prima il ritmo'}</h2>
         <p>
           La direzione visiva (sottotitoli, grafiche e punch-in) si ancora ai
           tempi di uscita del montaggio audio scelto.
@@ -274,7 +283,7 @@ export function VideoWorkspace({
           className="btn btn-primary"
           onClick={onGoToAudio}
         >
-          Vai a Audio
+          {classic ? 'Vai a Audio' : 'Vai a Ritmo'}
         </button>
       </div>
     );
@@ -325,7 +334,15 @@ export function VideoWorkspace({
                   type="button"
                   className="btn btn-ghost btn-sm wf-history-toggle"
                   aria-expanded={showHistorical || Boolean(historical)}
-                  onClick={() => setShowHistorical((prev) => !prev)}
+                  onClick={() => {
+                    if (historical) {
+                      pendingInspectId.current = '';
+                      setTab('');
+                      setShowHistorical(false);
+                    } else {
+                      setShowHistorical((prev) => !prev);
+                    }
+                  }}
                 >
                   {showHistorical || historical
                     ? 'Nascondi storico'
@@ -339,7 +356,7 @@ export function VideoWorkspace({
 
           <div className="wf-context-meta">
             <span>
-              <strong>Audio ✓</strong> ·{' '}
+              <strong>{classic ? 'Audio ✓' : historical ? 'Ritmo precedente' : 'Ritmo salvato ✓'}</strong> ·{' '}
               <span className="mono">{formatMs(audioDurationMs)}</span>
               {!current && lockedAudioAlt?.title ? ` · ${lockedAudioAlt.title}` : ''}
             </span>
@@ -348,7 +365,7 @@ export function VideoWorkspace({
               className="btn btn-ghost btn-sm"
               onClick={onGoToAudio}
             >
-              Rivedi Audio
+              {classic ? 'Rivedi Audio' : 'Rivedi ritmo'}
             </button>
           </div>
         </div>
@@ -358,7 +375,7 @@ export function VideoWorkspace({
 
       <div className="wf-phase-head wf-phase-head-compact">
         <div className="wf-phase-head-inline">
-          <p className="wf-eyebrow" style={{ margin: 0 }}>Fase 3 · Video</p>
+          <p className="wf-eyebrow" style={{ margin: 0 }}>{classic ? 'Fase 3 · Video' : 'Rifinitura · Immagine'}</p>
           <h1 className="wf-page-title wf-page-title-compact">
             Scegli la <em>direzione visiva</em>
           </h1>
@@ -393,12 +410,16 @@ export function VideoWorkspace({
       {!analysis || alternatives.length === 0 ? (
         <div className="wf-empty">
           <h2>In attesa delle direzioni visive</h2>
-          <p>
-            Chiedi a ChatGPT o Claude di proporre fino a 3 direzioni visive
-            sobrie e coerenti con il brief tramite{' '}
-            <span className="wf-code-inline">pausio_save_editorial_analysis</span>
-            .
-          </p>
+          {classic ? (
+            <p>
+              Chiedi a ChatGPT o Claude di proporre fino a 3 direzioni visive
+              sobrie e coerenti con il brief tramite{' '}
+              <span className="wf-code-inline">pausio_save_editorial_analysis</span>
+              .
+            </p>
+          ) : (
+            <p>Chiedi a ChatGPT o Claude di proporre fino a tre stili visivi coerenti con il brief.</p>
+          )}
         </div>
       ) : (
         <div className="wf-split">
@@ -412,6 +433,7 @@ export function VideoWorkspace({
               const isInspected = alt.alternative_id === inspectedId;
               const altKey = analysis ? `${analysis.analysis_id}::${alt.alternative_id}` : '';
               const isPicked = Boolean(altKey && pickedSet.has(altKey));
+              const wasSaved = savedVideoChoices.some((choice) => choiceKey(choice) === altKey);
               const isPrimary =
                 pickedChoices.length > 0 && choiceKey(pickedChoices[0]) === altKey;
               const isLocked =
@@ -427,7 +449,7 @@ export function VideoWorkspace({
                   className={[
                     'wf-alt-card',
                     isInspected ? 'is-inspected' : '',
-                    isPicked || isLocked ? 'is-locked' : '',
+                    isPicked || (classic && isLocked) ? 'is-locked' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
@@ -439,7 +461,12 @@ export function VideoWorkspace({
                       {alt.rank === 1 ? (
                         <span className="pill pill-accent">Consigliata</span>
                       ) : null}
-                      {isPrimary ? (
+                      {!classic ? (
+                        <>
+                          {isPrimary && <span className="pill pill-accent">★ Primaria</span>}
+                          <ChoiceBadge picked={isPicked} saved={wasSaved} />
+                        </>
+                      ) : isPrimary ? (
                         <span className="pill pill-selected">★ Primaria</span>
                       ) : isPicked || isLocked ? (
                         <span className="pill pill-selected">Scelta ✓</span>
@@ -473,7 +500,7 @@ export function VideoWorkspace({
               aria-label="Dettaglio direzione visiva"
             >
               <div className="wf-detail-with-preview">
-                <AlternativePreview key={analysis.analysis_id + detail.alternative_id + ':' + workflow.sound_profile?.version}
+                <AlternativePreview key={previewKey}
                   session={workflow.session}
                   variant={workflow.variant}
                   revision={workflow.revision}
@@ -482,13 +509,13 @@ export function VideoWorkspace({
                   alternativeId={detail.alternative_id}
                   initialToken={detailQuery.data?.preview_token}
                   durationLabel={formatMs(effectiveDurationMs)}
-                  seekRequest={seekRequest}
+                  seekRequest={seekRequest?.key === previewKey ? seekRequest : null}
                   onTokenChange={setPreviewToken}
                 />
                 <div className="wf-detail-body">
                   <div className="wf-card-header" style={{ marginBottom: 0 }}>
                     <div>
-                      <p className="wf-eyebrow">Direzione #{detail.rank}</p>
+                      <p className="wf-eyebrow">{!classic && 'Anteprima · '}Direzione #{detail.rank}</p>
                       <h2 className="wf-card-title">{detail.title}</h2>
                     </div>
                     <div className="wf-alt-badges">
@@ -497,7 +524,7 @@ export function VideoWorkspace({
                           {detail.direction_label}
                         </span>
                       ) : null}
-                      {videoEditClips.length ? (
+                      {!historical && videoEditClips.length ? (
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
@@ -530,23 +557,7 @@ export function VideoWorkspace({
                     ) : null}
                   </div>
 
-                  {detail.rationale ? (
-                    <div className="wf-detail-section">
-                      <h3 className="wf-section-label">Perché sceglierla</h3>
-                      <p className="wf-secondary" style={{ margin: 0 }}>
-                        {detail.rationale}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  {detail.tradeoffs ? (
-                    <div className="wf-detail-section">
-                      <h3 className="wf-section-label">Compromessi</h3>
-                      <p className="wf-muted" style={{ margin: 0 }}>
-                        {detail.tradeoffs}
-                      </p>
-                    </div>
-                  ) : null}
+                  <ProposalDetails classic={classic} detail={detail} heading="Perché sceglierla" />
 
                   {(detail.visual_beats?.length ?? 0) > 0 &&
                   !hasBuiltinVisuals &&
@@ -573,6 +584,7 @@ export function VideoWorkspace({
                           <button
                             type="button"
                             className={`btn btn-wrap ${herePicked ? 'btn-keep' : 'btn-primary'}`}
+                            aria-pressed={herePicked}
                             disabled={selecting || (!herePicked && pickedChoices.length >= 8)}
                             onClick={() => togglePicked(analysis.analysis_id, detail.alternative_id)}
                           >
@@ -583,13 +595,18 @@ export function VideoWorkspace({
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        aria-expanded={noteOpen || Boolean(reason)}
+                        aria-expanded={showNote}
                         onClick={() => setNoteOpen((prev) => !prev)}
                       >
-                        {noteOpen || reason ? 'Nascondi nota' : '+ Nota'}
+                        {showNote ? 'Nascondi nota' : reason ? 'Modifica nota' : '+ Nota'}
                       </button>
                     </div>
-                    {(noteOpen || reason) && (
+                    {!classic && pickedChoices.length >= 8 && (
+                      <span className="wf-secondary" role="status">
+                        Hai scelto 8 proposte. Rimuovine una per aggiungerne un’altra.
+                      </span>
+                    )}
+                    {showNote && (
                       <input
                         type="text"
                         className="wf-input wf-selection-note"
@@ -672,6 +689,7 @@ export function VideoWorkspace({
                               className="wf-visual-card"
                               onClick={() =>
                                 setSeekRequest((prev) => ({
+                                  key: previewKey,
                                   ms: sampleMs,
                                   seq: (prev?.seq ?? 0) + 1,
                                 }))
@@ -794,12 +812,17 @@ export function VideoWorkspace({
       {!historical && (pickedChoices.length > 0 || savedVideoChoices.length > 0) ? (
         <section className="wf-video-picked-bar" aria-label="Direzioni video selezionate">
           <div className="wf-video-picked-list">
+            {!classic && pickedChoices.length > 0 && (
+              <span className="wf-secondary" role="status">
+                {choicesUnchanged ? 'Selezione salvata.' : 'Modifiche da salvare.'} Applica al montaggio in Consegna.
+              </span>
+            )}
             {currentPickedMeta.length === 0 ? (
               <span className="wf-muted" style={{ fontSize: '12.5px' }}>
                 Seleziona una o più direzioni visive (anche da proposte audio diverse).
               </span>
             ) : (
-              currentPickedMeta.map(({ choice, title, sourceId, sourceTitle }, idx) => (
+              currentPickedMeta.map(({ choice, title, sourceId, sourceTitle, historical: archived }, idx) => (
                 <div
                   key={choiceKey(choice)}
                   className={`wf-video-picked-chip${idx === 0 ? ' is-primary' : ''}`}
@@ -808,8 +831,9 @@ export function VideoWorkspace({
                     type="button"
                     className="wf-video-picked-jump"
                     onClick={() => {
+                      if (archived) setShowHistorical(true);
                       if (sourceId) setTab(sourceId);
-                      pendingInspectId.current = choice.alternative_id;
+                      pendingInspectId.current = choice.analysis_id === analysis?.analysis_id ? '' : choice.alternative_id;
                       setInspectedId(choice.alternative_id);
                     }}
                   >
@@ -821,7 +845,9 @@ export function VideoWorkspace({
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      title="Imposta come primaria (applicata al montaggio)"
+                      title="Imposta come primaria per la revisione"
+                      aria-label={`Imposta ${title} come primaria`}
+                      disabled={selecting}
                       onClick={() => promotePrimary(choice.analysis_id, choice.alternative_id)}
                     >
                       ★
@@ -831,6 +857,7 @@ export function VideoWorkspace({
                     type="button"
                     className="btn btn-ghost btn-sm"
                     aria-label={`Rimuovi ${title}`}
+                    disabled={selecting}
                     onClick={() => togglePicked(choice.analysis_id, choice.alternative_id)}
                   >
                     ×
@@ -856,13 +883,13 @@ export function VideoWorkspace({
             {selecting
               ? 'Salvataggio…'
               : choicesUnchanged && pickedChoices.length > 0
-                ? `Selezione bloccata (${pickedChoices.length}) ✓`
-                : `Blocca selezione Video (${pickedChoices.length})`}
+                ? classic ? `Selezione bloccata (${pickedChoices.length}) ✓` : `Selezione salvata (${pickedChoices.length}) ✓`
+                : classic ? `Blocca selezione Video (${pickedChoices.length})` : `Salva selezione (${pickedChoices.length})`}
           </button>
         </section>
       ) : null}
 
-      {detail && analysis && videoEditClips.length ? (
+      {!historical && detail && analysis && videoEditClips.length ? (
         <QuickCutDrawer
           open={quickCutOpen}
           onClose={() => setQuickCutOpen(false)}

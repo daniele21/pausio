@@ -1,0 +1,51 @@
+.guided,.guide-actions,.guide-row,.guided [role=tablist],.guided form {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.guided {display:block;padding:10px clamp(10px,2vw,32px);background:#101820;border-bottom:1px solid #28333d}
+.guide-row [role=tablist] {margin-right:auto}
+.guide-actions {gap:4px;padding-top:6px}
+.guided button:not(.btn), .guided dialog a, .guide-actions button {color:#bfcbd4;border:1px solid transparent;background:transparent;border-radius:8px;font:inherit;font-size:13px;font-weight:600;padding:7px 11px;cursor:pointer}
+.guided [role=tablist] button {font-size:14px;padding:9px 14px}
+.guided button[aria-selected=true],.guided button.guide-copy {background:#302720;color:#ffc498;border-color:#946a4c}
+.guide-actions button[aria-pressed=true],.guided button:hover:enabled,.guide-actions button:hover:enabled,.guided dialog a:hover {color:#fff;background:#23313f}
+.guided button:disabled {opacity:.5;cursor:default}
+.guided small {color:#b7c8d4}
+.guided dialog,.director-consent {width:min(450px,94vw);margin:auto;max-height:85dvh;padding:18px;border:1px solid #3c5161;border-radius:14px;background:#111b26;color:#eef6fa}
+.guided dialog::backdrop,.director-consent::backdrop {background:#04080fc9}
+.guided dialog :is(input,label),.guided dialog>button,.guided dialog>a {display:block;width:100%;text-align:left}
+.guided form {justify-content:space-between}
+.guided dialog p {line-height:1.55;margin:12px 0}
+.guided input {background:#080e15;color:white;padding:10px;border:1px solid #43505a;border-radius:8px;margin:9px 0}
+.wf-shell.guided-shell .wf-topbar,.guided-shell .wf-topbar-left,.guided-shell .wf-topbar-right,.guided-shell .wf-selectors {flex-wrap:wrap;max-width:100%;height:auto;min-width:0}
+.guided-shell .wf-topbar {padding-block:7px}
+.guided-shell .wf-select-wrap,.guided-shell .wf-select {max-width:100%;min-width:0}
+.guided-shell .wf-area-tabs {max-width:100%}
+.guided-shell .wf-main>.guide-actions {margin-bottom:14px}
+@media(max-width:680px){
+  .guided-shell .wf-divider {display:none}
+  .guided-shell .wf-topbar,.guided-shell .wf-topbar-left,.guided-shell .wf-topbar-right,.guided-shell .wf-selectors {gap:5px}
+  .guided-shell .wf-selectors {width:100%;display:flex}
+  .guided-shell .wf-select-wrap {flex:1}
+  .guided-shell .wf-select-label,.guided [role=tablist] span {display:none}
+  .guided [role=tablist] {gap:1px}
+  .guided [role=tablist] button,.guide-actions button,.guided-shell .wf-topbar .btn {padding:7px 6px;font-size:12px}
+  .guided-shell .wf-topbar {position:static}
+}
+
+.director-consent p {margin-block:14px;line-height:1.55}
+.director-consent form {display:flex;justify-content:space-between}
+.guided-shell .guide-more {display:none}
+@media(max-width:680px){
+  .guided-shell .guide-more {display:inline-flex}
+  .guided-shell .wf-topbar-right:not(.guide-open) {display:none}
+  .guided-shell .wf-brand-word {display:none}
+  .guided-shell .wf-topbar-left {flex-direction:row;align-items:center}
+  .guided-shell .wf-brand {min-width:0}
+  .guided-shell .wf-area-tab {padding-inline:7px}
+  .guide-row .btn {padding:5px;font-size:11px}
+  .guided-shell .wf-topbar {padding-block:5px}
+  .guided-shell .wf-video-frame video {max-height:48dvh}
+}
+.guided dialog.mix-dialog {width:min(860px,94vw);line-height:1.55}
+.mix-dialog p,.mix-dialog summary {margin:9px 0}
+.mix-dialog section {padding:12px;background:#1a2936;border-radius:10px}
+.mix-dialog button[aria-pressed=true] {border-color:var(--accent)}
+.mix-dialog .btn {max-width:100%;white-space:normal}

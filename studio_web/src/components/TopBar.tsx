@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { advancedEditorUrl } from '../api/client';
 import type { McpAccessSummary, SessionItem } from '../api/types';
 
 export type StudioArea = 'library' | 'workflow' | 'brand' | 'sound';
 
 interface TopBarProps {
+  classic: boolean;
+  toggle: () => void;
   sessions: SessionItem[];
   variants: string[];
   session: string;
@@ -21,6 +24,7 @@ interface TopBarProps {
 }
 
 export function TopBar({
+  classic, toggle,
   sessions,
   variants,
   session,
@@ -36,6 +40,7 @@ export function TopBar({
   onStartDirector,
   onRevokeDirector,
 }: TopBarProps) {
+  const [more, expand] = useState(false);
   const directorActiveHere = Boolean(
     mcpAccess?.active &&
       mcpAccess.session === session &&
@@ -71,7 +76,7 @@ export function TopBar({
             className={`wf-area-tab${activeArea === 'library' ? ' is-active' : ''}`}
             onClick={() => onAreaChange('library')}
           >
-            Libreria
+            {classic ? 'Libreria' : 'Progetti'}
           </button>
           <button
             type="button"
@@ -80,18 +85,18 @@ export function TopBar({
             className={`wf-area-tab${activeArea === 'workflow' ? ' is-active' : ''}`}
             onClick={() => onAreaChange('workflow')}
           >
-            Workflow
+            {classic ? 'Workflow' : 'Studio'}
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={activeArea === 'brand'}
-            className={`wf-area-tab${activeArea === 'brand' ? ' is-active' : ''}`}
+            aria-selected={(activeArea === 'brand' || (!classic && activeArea === 'sound'))}
+            className={`wf-area-tab${(activeArea === 'brand' || (!classic && activeArea === 'sound')) ? ' is-active' : ''}`}
             onClick={() => onAreaChange('brand')}
           >
-            Brand Kit
+            {classic ? 'Brand Kit' : 'Stile'}
           </button>
-          <button
+          {classic &&           <button
             type="button"
             role="tab"
             aria-selected={activeArea === 'sound'}
@@ -100,14 +105,14 @@ export function TopBar({
             onClick={() => onAreaChange('sound')}
           >
             Suoni
-          </button>
+          </button>}
         </div>
 
         <span className="wf-divider" aria-hidden="true" />
 
         <div className="wf-selectors">
           <label className="wf-select-wrap">
-            <span className="wf-select-label">Sessione</span>
+            <span className="wf-select-label">{classic ? 'Sessione' : 'Progetto'}</span>
             <select
               className="wf-select"
               aria-label="Sessione"
@@ -125,7 +130,7 @@ export function TopBar({
 
           {session ? (
             <label className="wf-select-wrap">
-              <span className="wf-select-label">Variante</span>
+              <span className="wf-select-label">{classic ? 'Variante' : 'Bozza'}</span>
               <select
                 className="wf-select"
                 aria-label="Variante"
@@ -144,12 +149,14 @@ export function TopBar({
         </div>
       </div>
 
-      <div className="wf-topbar-right">
+      {!classic && <button className="btn btn-ghost btn-sm guide-more" aria-expanded={more}
+        onClick={() => expand(!more)}>{more ? 'Chiudi' : directorActiveHere ? 'AI autorizzata · Opzioni' : 'AI e opzioni'}</button>}
+      <div className={'wf-topbar-right' + (more ? ' guide-open' : '')}>
         {directorActiveHere ? (
           <>
             <span className="wf-director-pill" role="status">
               <span className="wf-status-dot" aria-hidden="true" />
-              AI Director attivo
+              {classic ? 'AI Director attivo' : 'AI autorizzata'}
             </span>
             <button
               type="button"
@@ -187,6 +194,9 @@ export function TopBar({
         >
           Editor avanzato
         </a>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={toggle}>
+          {classic ? 'Vista guidata' : 'Vista classica'}
+        </button>
       </div>
     </header>
   );

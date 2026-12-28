@@ -511,7 +511,9 @@ export interface ProjectSummary {
   export_ready: boolean;
   review_ready?: boolean;
   caption_count?: number;
-  style_profile?: string | null;
+  style_profile?: {profile_id?: string; outro?: {template?: string}} | null;
+  audio_mix?: { voice_muted?: boolean; fx_muted?: boolean };
+  monitor_key?: string;
 }
 
 export interface JobState {
