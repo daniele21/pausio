@@ -33,13 +33,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     add_library_parser(commands)
     commands.add_parser("doctor", help="Check FFmpeg/FFprobe and libass subtitle support")
-    studio_cmd = commands.add_parser("studio", help="Open the local Pausio Studio UI")
+    studio_cmd = commands.add_parser("studio", help="Open the local Pausio Studio (proposal tree) at /")
     studio_cmd.add_argument(
         "--port", type=int, default=8765,
         help="Porta TCP iniziale (default: 8765); se occupata prova +1, +2, ..."
     )
     studio_cmd.add_argument("--no-open", action="store_true")
-    studio_cmd.add_argument("--data-dir", type=Path, help="Private local Studio autosave folder")
+    studio_cmd.add_argument("--data-dir", type=Path, help="Private local Studio data folder (process lock, MCP discovery)")
     studio_cmd.add_argument("--library-dir", type=Path, help="Private local media library directory")
     studio_cmd.add_argument("--dev", action="store_true", help="Start Vite HMR dev server alongside Studio (requires studio_web)")
 
@@ -62,8 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
         "migrate-legacy", help="Explicitly convert v10 single-video Studio workspaces into v11 projects"
     )
     legacy_cmd.add_argument("--workspace", type=Path, action="append",
-                            help="v10 Studio data folder (repeatable; default: the Studio autosave folder "
-                                 "and the library open workspaces)")
+                            help="v10 Studio data folder (repeatable; default: the Studio data folder "
+                                 "and the former `library open` workspaces)")
     legacy_cmd.add_argument("--library-dir", type=Path, help="Private local media library directory")
     legacy_cmd.add_argument("--dry-run", action="store_true", help="Inspect and report without writing")
     legacy_cmd.add_argument("--json", action="store_true", help="Print the machine-readable report")

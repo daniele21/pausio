@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import subprocess
 import tempfile
 import threading
@@ -69,7 +70,7 @@ class MobileCaptureServerTests(unittest.TestCase):
         self.assertIn('"X-Pausio-Session":session',script)
         self.assertIn('"Content-Type":"application/octet-stream"',script)
         self.assertIn('const STUDIO_HEADERS = {"X-Pausio-Client":"studio"};',script)
-        self.assertIn('window.location.assign("/studio?project="+encodeURIComponent(session)+"&step=takes")',script)
+        self.assertIn('window.location.assign("/?project="+encodeURIComponent(session)+"&step=takes")',script)
         self.assertIn('body:output',script)
         # The legacy v10 single-video import and redirect to "/" are gone.
         self.assertNotIn('/api/import',script)
@@ -79,9 +80,12 @@ class MobileCaptureServerTests(unittest.TestCase):
         _, page = self.fetch("/capture")
         self.assertIn('id="studio-import" class="studio-import" hidden',page)
         self.assertIn('id="open-in-studio" type="button" class="button secondary" hidden disabled',page)
+        # `/` is Studio v3: its Home links back to Capture.
         headers,index=self.fetch("/")
-        self.assertIn('href="/capture"',index)
+        self.assertIn('<div id="root"></div>',index)
         self.assertIn("no-store",headers["Cache-Control"])
+        bundle=re.search(r'src="(/assets/studio-[A-Za-z0-9_-]+\.js)"',index).group(1)
+        self.assertIn('href:"/capture"',self.fetch(bundle)[1])
 
 
 def _make_video(path: Path) -> None:
@@ -152,7 +156,7 @@ class CaptureToV3ProjectTests(unittest.TestCase):
         status, listed = self.request("GET", "/api/v3/projects", headers=client)
         self.assertEqual([(p["session"], p["takes"]) for p in listed["projects"]], [(session, 1)])
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request("GET", f"/studio?project={session}&step=takes", headers={"Host": f"127.0.0.1:{self.port}"})
+        conn.request("GET", f"/?project={session}&step=takes", headers={"Host": f"127.0.0.1:{self.port}"})
         page = conn.getresponse()
         page.read()
         conn.close()

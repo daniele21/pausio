@@ -79,10 +79,16 @@ jobs:
           with ZipFile(packages[0]) as wheel:
               files = set(wheel.namelist())
               mandatory = {
-                  "pausio/studio_static/index.html",
-                  "pausio/studio_static/app.js",
-                  "pausio/studio_static/styles.css",
+                  "pausio/studio_static/app/studio.html",
+                  "pausio/studio_static/capture.html",
+                  "pausio/studio_static/capture.js",
               }
+              if not any(f.startswith("pausio/studio_static/app/assets/studio-") and f.endswith(".js") for f in files):
+                  raise SystemExit("Studio v3 bundle not packed in wheel")
+              legacy = {f for f in files if f.startswith(("pausio/studio_static/workflow/", "pausio/studio_static/library"))
+                        or f in ("pausio/studio_static/index.html", "pausio/studio_static/app.js")}
+              if legacy:
+                  raise SystemExit(f"Legacy editor assets packed in wheel: {sorted(legacy)[:5]}")
               missing = mandatory - files
               if missing:
                   raise SystemExit(f"Studio assets not packed in wheel: {sorted(missing)}")
@@ -91,7 +97,7 @@ jobs:
           /tmp/pausio-release-smoke/bin/python -m pip install dist/*.whl
           (cd /tmp && /tmp/pausio-release-smoke/bin/pausio --version)
           (cd /tmp && /tmp/pausio-release-smoke/bin/pausio doctor)
-          (cd /tmp && /tmp/pausio-release-smoke/bin/python -c 'from pausio.studio import STATIC_DIR; assert (STATIC_DIR / "index.html").is_file()')
+          (cd /tmp && /tmp/pausio-release-smoke/bin/python -c 'from pausio.studio import STATIC_DIR; assert (STATIC_DIR / "app" / "studio.html").is_file()')
           (cd dist && sha256sum ./*.whl ./*.tar.gz > SHA256SUMS.txt)
       - name: Create immutable version tag on the tested commit
         env:

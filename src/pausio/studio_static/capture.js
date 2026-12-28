@@ -626,7 +626,7 @@
           "X-Pausio-Session":session,"X-Filename":encodeURIComponent(outputName)},
         body:output}));
       savedAfterRecording=true;
-      window.location.assign("/studio?project="+encodeURIComponent(session)+"&step=takes");
+      window.location.assign("/?project="+encodeURIComponent(session)+"&step=takes");
     }catch(error){
       notice("Importazione fallita: "+(error?.message||"errore")+
         ". Scarica il take prima di uscire.",true);

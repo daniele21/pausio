@@ -75,8 +75,6 @@ class DiscoveryTest(unittest.TestCase):
                     self.assertGreater(discover(directory), port)
                     from pausio.local_mcp import call_tool
                     client = StudioClient(None, data_dir=directory)
-                    state = client.request('GET', '/api/state')
-                    self.assertIsInstance(state, dict)
                     self.assertEqual(call_tool('pausio_list_sessions', {}, client), {'sessions': []})
                     child.send_signal(sig)
                     _, stderr = child.communicate(timeout=10)
