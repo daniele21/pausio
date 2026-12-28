@@ -90,7 +90,7 @@ export function useCreateDerived(session: string, node: NodeLight, onCreated: (c
       return { result, tree };
     },
     onSuccess: ({ result, tree }) => {
-      if (tree && !tree.unchanged) setTreeData(qc, session, tree);
+      if (tree) setTreeData(qc, session, tree);
       else void qc.invalidateQueries({ queryKey: qk.tree(session) });
       const newNodeId = result.created[0];
       if (!newNodeId) return;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './client';
 import { DemoProductionApi } from './demo';
-import { PARENT_STAGE, type TreeProjection } from './v3';
+import { PARENT_STAGE, PREPARE_KINDS, VOLATILE_FIELDS, isUnchanged, type TreeProjection } from './v3';
 
 const S = 'password-manager';
 
@@ -141,21 +141,123 @@ describe('demo adapter', () => {
     expect(node(tree, 'cu-a-bal').preview.status).toBe('ready');
   });
 
-  it('answers unchanged when since_version is current', async () => {
+  it('answers unchanged with the volatile fields only when since_version is current', async () => {
     const api = demo();
     const tree = await api.getTree(S);
     const same = await api.getTree(S, tree.tree_version);
-    expect(same.unchanged).toBe(true);
-    expect(same.nodes).toBeUndefined();
+    if (!isUnchanged(same)) throw new Error('expected an unchanged body');
+    expect(Object.keys(same).sort()).toEqual(['schema_version', 'session', 'tree_version', 'unchanged', ...VOLATILE_FIELDS].sort());
+    expect(same.takes).toEqual(tree.takes);
+    expect(same.director).toEqual(tree.director);
+    expect('nodes' in same).toBe(false);
   });
 
-  it('undo requires the last event seq and reverts it', async () => {
+  it('exposes the undo target of the last author action and undoes exactly it', async () => {
     const api = demo();
-    await api.setStatus(S, [{ node_id: 'cu-b-nat', status: 'discarded', expected_status_version: 0 }]);
+    expect((await api.getTree(S)).undo).toBeNull();
+    const kept = await api.setStatus(S, [{ node_id: 'cu-a-bal', status: 'kept', expected_status_version: 0 }]);
+    expect(kept.undo).toEqual({ event_seq: kept.tree_version, label: 'Porta avanti “Bilanciato”' });
     const seq = api.lastEventSeq(S) as number;
+    expect(seq).toBe(kept.tree_version);
     expect((await errorOf(api.undo(S, seq + 1))).code).toBe('stale_version');
     const tree = await api.undo(S, seq);
-    expect(node(tree, 'cu-b-nat').status).toBe('proposed');
+    expect(node(tree, 'cu-a-bal').status).toBe('proposed');
+    expect(tree.requests.find((r) => r.target_node_id === 'cu-a-bal')?.status).toBe('cancelled');
+    expect(tree.undo).toBeNull();
+    expect((await errorOf(api.undo(S, seq))).code).toBe('not_found');
+  });
+
+  it('refuses an undo when the proposal moved after the action', async () => {
+    const api = demo();
+    const discarded = await api.setStatus(S, [{ node_id: 'cu-b-nat', status: 'discarded', expected_status_version: 0 }]);
+    expect(discarded.undo?.label).toBe('Scarta “Naturale”');
+    // Another write changes the same proposal and becomes the newest action.
+    const restored = await api.setStatus(S, [{ node_id: 'cu-b-nat', status: 'proposed', expected_status_version: 1 }]);
+    expect(restored.undo?.label).toBe('Ripristina “Naturale”');
+    expect((await errorOf(api.undo(S, discarded.tree_version))).code).toBe('stale_version');
+  });
+
+  it('the author proposes «Senza suoni aggiunti» under a kept look; undo discards it and reopens the request', async () => {
+    const api = demo();
+    // Keep a look whose sound step is empty: an auto-request opens.
+    let tree = await api.getTree(S);
+    const look = tree.nodes.find((n) => n.stage === 'look' && n.status === 'proposed' && tree.nodes.find((p) => p.node_id === n.parent_id)?.status === 'kept');
+    if (!look) throw new Error('fixture needs a proposed look under a kept cut');
+    tree = await api.setStatus(S, [{ node_id: look.node_id, status: 'kept', expected_status_version: look.status_version }]);
+    const request = tree.requests.find((r) => r.target_node_id === look.node_id && r.status === 'open');
+    expect(request?.stage).toBe('sound');
+    const result = await api.propose(S, 'sound', look.node_id, [
+      { title: 'Senza suoni aggiunti', summary: 'Solo la voce originale.', rationale: 'Scelta.', tradeoffs: '', settings: { music: null, intensity: 'off' }, commands: [] },
+    ]);
+    expect(result.created).toHaveLength(1);
+    const proposed = await api.getTree(S);
+    const created = node(proposed, result.created[0]);
+    expect(created).toMatchObject({ origin: 'author', actor: 'studio', stage: 'sound', parent_id: look.node_id, status: 'proposed' });
+    expect(created.metrics).toMatchObject({ intensity: 'off', has_music: false });
+    expect(proposed.undo).toEqual({ event_seq: result.tree_version, label: 'Aggiungi “Senza suoni aggiunti”' });
+    expect(proposed.requests.find((r) => r.request_id === request?.request_id)?.status).toBe('answered');
+    const kept = await api.setStatus(S, [{ node_id: created.node_id, status: 'kept', expected_status_version: 0 }]);
+    expect(kept.finals.some((f) => f.leaf_node_id === created.node_id)).toBe(true);
+    // «Annulla» undoes the keep, then the proposal.
+    const step1 = await api.undo(S, kept.tree_version);
+    expect(step1.undo?.event_seq).toBe(result.tree_version);
+    const step2 = await api.undo(S, result.tree_version);
+    expect(node(step2, created.node_id).status).toBe('discarded');
+    expect(step2.requests.find((r) => r.request_id === request?.request_id)?.status).toBe('open');
+  });
+
+  it('propose refuses a parent that is not kept (dry run reports it)', async () => {
+    const api = demo();
+    const draft = { title: 'X', summary: 'Y', rationale: 'Z', tradeoffs: '', settings: { music: null, intensity: 'off' }, commands: [] };
+    expect((await errorOf(api.propose(S, 'sound', 'cu-a-bal', [draft]))).code).toBe('stage_order');
+    const dry = await api.propose(S, 'sound', 'cu-a-bal', [draft], { dryRun: true });
+    expect(dry).toMatchObject({ dry_run: true, created: [] });
+    expect(dry.errors[0].field).toBe('parent_id');
+  });
+
+  it('saves settings bound to tree_version and stops automatic requests when off', async () => {
+    const api = demo();
+    const tree = await api.getTree(S);
+    expect(tree.settings).toEqual({ auto_requests: true });
+    expect((await errorOf(api.saveSettings(S, tree.tree_version - 1, { auto_requests: false }))).code).toBe('stale_version');
+    expect((await errorOf(api.saveSettings(S, tree.tree_version, { nope: true } as never))).code).toBe('invalid_argument');
+    const saved = await api.saveSettings(S, tree.tree_version, { auto_requests: false });
+    expect(saved.settings.auto_requests).toBe(false);
+    const kept = await api.setStatus(S, [{ node_id: 'cu-a-bal', status: 'kept', expected_status_version: 0 }]);
+    expect(kept.requests.some((r) => r.target_node_id === 'cu-a-bal')).toBe(false);
+  });
+
+  it('prepares takes one kind after the other without bumping tree_version', async () => {
+    const api = demo();
+    let tree = await api.getTree(S);
+    const missing = tree.takes.filter((t) => !t.prepared.transcript);
+    expect(missing.length).toBeGreaterThan(0);
+    const result = await api.prepareTakes(S);
+    expect(result.started).toBe(true);
+    expect(result.steps.map((s) => s.kind)).toEqual(PREPARE_KINDS.filter((k) => result.steps.some((s) => s.kind === k)));
+    expect(result.preparation).toMatchObject({ running: true, kind: result.steps[0].kind, done: 0 });
+    expect((await errorOf(api.prepareTakes(S))).code).toBe('busy');
+    const version = tree.tree_version;
+    const total = result.steps.reduce((n, s) => n + s.asset_ids.length, 0);
+    for (let i = 0; i < total; i += 1) api.advancePreparation(S);
+    const polled = await api.getTree(S, version);
+    if (!isUnchanged(polled)) throw new Error('preparation must not bump tree_version');
+    expect(polled.preparation.running).toBe(false);
+    expect(polled.takes.every((t) => t.prepared.transcript && !t.preparing)).toBe(true);
+    tree = await api.getTree(S);
+    const again = await api.prepareTakes(S, [tree.takes[0].asset_id]);
+    expect(again).toMatchObject({ started: false, steps: [] });
+    expect((await errorOf(api.prepareTakes(S, ['nope']))).code).toBe('not_found');
+    expect((await errorOf(api.prepareTakes(S, undefined, ['audio-qc' as never]))).code).toBe('invalid_argument');
+  });
+
+  it('reports when the grant no longer covers every take', async () => {
+    const api = demo();
+    expect((await api.getTree(S)).director.covers_all_takes).toBe(true);
+    await api.uploadTakeSim(S, new File(['x'], 'nuovo.mp4', { type: 'video/mp4' }));
+    expect((await api.getTree(S)).director.covers_all_takes).toBe(false);
+    api.setConnected(S, true);
+    expect((await api.getTree(S)).director.covers_all_takes).toBe(true);
   });
 
   it('keeps the fixture invariants after load', async () => {

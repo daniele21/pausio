@@ -15,17 +15,25 @@ Behaviour notes (documented choices):
 * ``undo.expected_event_seq`` is the ``tree_version`` returned by the author
   action being undone (each write stores its events with ``seq`` equal to the
   ``tree_version`` it produced). Undo is multi-level: it always targets the
-  newest author batch (``set_status`` or ``derive`` from Studio) not yet undone.
+  newest author batch (``set_status``, ``derive`` or ``propose`` from Studio)
+  not yet undone. ``TreeProjection.undo`` names that target
+  (``{event_seq, label}``) so «Annulla» never compensates by hand.
 * Auto-request: when the author keeps a node on an open path whose child stage
   has no proposals and no open request, an open ``proposals`` request for that
-  child stage is recorded in the same write (undo cancels it if still open).
+  child stage is recorded in the same write (undo cancels it if still open),
+  unless the project setting ``auto_requests`` is off.
   Such an auto-request closes by itself (``answered``, nodes linked through
   ``answers_request_id``) when proposals for exactly that stage and parent
-  arrive without an explicit ``answers_request_id``; requests written by the
-  author are only answered explicitly.
+  arrive without an explicit ``answers_request_id`` (also an author proposal
+  such as «Esporta senza suoni aggiunti»; undoing it reopens the request);
+  requests written by the author are only answered explicitly.
 * ``get_tree(since_version=n)`` returns ``{schema_version, session,
-  tree_version, unchanged: true}`` when nothing in the tree changed; take
-  preparation, queue and Director activity do not bump ``tree_version``.
+  tree_version, unchanged: true}`` plus the volatile fields (``takes``,
+  ``queue``, ``director``, ``finals``, ``preparation``) when nothing in the
+  tree changed: take preparation, queue, exports and Director activity do not
+  bump ``tree_version``.
+* ``prepare_takes`` runs the missing proxy → transcript → audio-qc batches
+  one after the other (``production_prepare``).
 """
 from __future__ import annotations
 
@@ -42,13 +50,15 @@ from typing import Any, Iterator
 
 from . import editorial_workflow as wf
 from . import library_jobs
+from . import production_prepare as prep
 from . import production_tree as tree
 from . import production_tree_store as store
 from . import proposal_metrics as pm
 from . import proposal_payloads as pp
 from .media_library import LibraryError
-from .production_contract import (CHILD_STAGE, LIMITS, NODE_SECTIONS, NODE_STATUSES,
-                                  ProductionError, REQUEST_KINDS, REQUEST_STATUSES, SCHEMA_VERSION, STAGES)
+from .production_contract import (CHILD_STAGE, DEFAULT_SETTINGS, LIMITS, NODE_SECTIONS, NODE_STATUSES,
+                                  PREPARE_KINDS, ProductionError, REQUEST_KINDS, REQUEST_STATUSES,
+                                  SCHEMA_VERSION, STAGES)
 
 _SESSION_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 # Same pattern as the v3 MCP tool schemas, so Studio and the Director accept the same IDs.
@@ -60,7 +70,7 @@ GUARD_PER_MINUTE = {"write": 24, "validate": 40}
 _GUARD: dict[tuple, deque] = {}
 _GUARD_LOCK = threading.Lock()
 _TABLES = ("production_v3", "proposal_nodes_v3", "proposal_events_v3", "director_requests_v3",
-           "proposal_nodes_v3_immutable", "proposal_events_v3_append_only")
+           "proposal_nodes_v3_immutable", "proposal_events_v3_append_only", "production_settings_v3")
 
 
 # =================================================================== plumbing
@@ -271,9 +281,12 @@ def _queue(studio: Any, session: str) -> dict:
         return {"active": None, "queued": [], "recent": []}
 
 
-def _director(studio: Any, session: str, open_requests: int) -> dict:
+def _director(studio: Any, session: str, open_requests: int, take_ids: set[str]) -> dict:
     """``TreeProjection.director``: the project grant's own status (track D),
-    with getattr fallbacks for an access object without ``director_status``."""
+    with getattr fallbacks for an access object without ``director_status``.
+
+    ``covers_all_takes`` is false when takes were added after the grant: Studio
+    then renews the grant, because the Director cannot read uncovered takes."""
     access = getattr(studio, "access", None)
     status = getattr(access, "director_status", None)
     if callable(status):
@@ -286,8 +299,10 @@ def _director(studio: Any, session: str, open_requests: int) -> dict:
         seen = getattr(access, "last_seen_at", None) if same else None
     if isinstance(seen, bool) or not isinstance(seen, (int, float)) or seen < 0:
         seen = None
+    granted = getattr(access, "assets", None) if active else None
+    covers = bool(active and isinstance(granted, (set, frozenset)) and take_ids <= granted)
     return {"active": active, "last_seen_at": int(seen) if seen is not None else None,
-            "open_requests": open_requests}
+            "open_requests": open_requests, "covers_all_takes": covers}
 
 
 def _take_views(studio: Any, lib: Any, session: str, takes: _Takes) -> list[dict]:
@@ -299,27 +314,52 @@ def _take_views(studio: Any, lib: Any, session: str, takes: _Takes) -> list[dict
             pending = set(record["request"]["assets"][record["done"]:]) if record else set()
     except LibraryError:
         pending = set()
+    chained, chain_errors = prep.take_state(studio, session)
+    pending |= chained
     errors: dict[str, str] = {}
     job = dict(getattr(studio, "job", {}) or {})
-    if job.get("session") == session and job.get("kind") in ("proxy", "audio-qc", "transcript"):
+    if job.get("session") == session and job.get("kind") in prep.CONTRACT_KIND:
         for item in job.get("results") or []:
             if isinstance(item, dict) and item.get("status") == "error" and isinstance(item.get("error"), str):
                 errors[item.get("asset_id")] = item["error"]
     out = []
     for take in takes.raw:
         kinds = {r["kind"] for r in take["derived"] if r["present"]}
+        prepared = {"proxy": "proxy" in kinds, "transcript": "transcript" in kinds, "audio_qc": "audio-qc" in kinds}
         error = None if take["present"] else "File originale non disponibile o modificato."
+        # A chained step's error stays visible until that preparation succeeds.
+        error = error or next((chain_errors[(take["asset_id"], kind)] for kind in PREPARE_KINDS
+                               if (take["asset_id"], kind) in chain_errors and not prepared[kind]), None)
         error = error or errors.get(take["asset_id"])
         out.append({
             "asset_id": take["asset_id"], "label": str(take["label"])[:240],
             "duration_ms": int(take["metadata"]["duration_ms"]),
             "has_audio": bool(take["metadata"].get("has_audio", False)),
-            "prepared": {"proxy": "proxy" in kinds, "transcript": "transcript" in kinds,
-                         "audio_qc": "audio-qc" in kinds},
+            "prepared": prepared,
             "preparing": take["asset_id"] in pending,
             "error": error[:240] if error else None,
         })
     return out
+
+
+def _undo_target(lib: Any, session: str, nodes_by_id: dict, letters: dict) -> dict | None:
+    """``TreeProjection.undo``: the author's newest undoable action, or null."""
+    plan = tree.plan_undo(store.load_events(lib.db, session, kinds=tree.UNDO_EVENT_KINDS))
+    if plan is None:
+        return None
+    return {"event_seq": plan["seq"], "label": tree.undo_label(plan, nodes_by_id, letters)}
+
+
+def _volatile(studio: Any, lib: Any, session: str, *, takes: _Takes, nodes_by_id: dict,
+              open_requests: int) -> dict:
+    """``VOLATILE_FIELDS``: change without bumping ``tree_version`` (also in the unchanged body)."""
+    return {
+        "takes": _take_views(studio, lib, session, takes),
+        "queue": _queue(studio, session),
+        "director": _director(studio, session, open_requests, set(takes.by_id)),
+        "finals": _finals(studio, lib, session, nodes_by_id),
+        "preparation": prep.summary(studio, lib, session),
+    }
 
 
 def _projection(studio: Any, lib: Any, session: str) -> dict:
@@ -337,18 +377,20 @@ def _projection(studio: Any, lib: Any, session: str) -> dict:
     project_title = title[:120]
     views = [tree.request_view(r, project_title=project_title, nodes_by_id=nodes_by_id, letters=letters)
              for r in requests]
-    finals = _finals(studio, lib, session, nodes_by_id)
-    take_views = _take_views(studio, lib, session, takes)
     open_count = sum(1 for r in requests if r["status"] == "open")
+    volatile = _volatile(studio, lib, session, takes=takes, nodes_by_id=nodes_by_id, open_requests=open_count)
     return {
         "schema_version": SCHEMA_VERSION, "session": session, "project_title": project_title,
         "tree_version": project["tree_version"], "brief": project["brief"],
         "brief_version": project["brief_version"], "coverage": project["coverage"],
-        "takes": take_views, "nodes": lights, "requests": views, "finals": finals,
-        "director": _director(studio, session, open_count),
-        "queue": _queue(studio, session),
-        "next_actions": tree.next_actions(takes=take_views, brief=project["brief"], nodes=nodes,
-                                          requests=requests, finals=finals, letters=letters),
+        "takes": volatile["takes"], "nodes": lights, "requests": views, "finals": volatile["finals"],
+        "director": volatile["director"],
+        "queue": volatile["queue"],
+        "next_actions": tree.next_actions(takes=volatile["takes"], brief=project["brief"], nodes=nodes,
+                                          requests=requests, finals=volatile["finals"], letters=letters),
+        "undo": _undo_target(lib, session, nodes_by_id, letters),
+        "settings": store.load_settings(lib.db, session),
+        "preparation": volatile["preparation"],
     }
 
 
@@ -432,7 +474,9 @@ def create_project(studio: Any, args: dict, access: Any = None) -> dict:
 @_guard
 def get_tree(studio: Any, args: dict, access: Any = None) -> dict:
     """``TreeProjection``; ``since_version`` equal to the current version returns
-    ``{schema_version, session, tree_version, unchanged: true}`` only."""
+    the ``UnchangedTree`` body: ``{schema_version, session, tree_version,
+    unchanged: true}`` plus the volatile ``takes``, ``queue``, ``director``,
+    ``finals`` and ``preparation`` (they change without bumping the version)."""
     _args(args, {"session"}, {"since_version"})
     session = _session(args, access)
     since = args.get("since_version")
@@ -442,7 +486,12 @@ def get_tree(studio: Any, args: dict, access: Any = None) -> dict:
         _project_title(lib, session)
         version = store.load_project(lib.db, session)["tree_version"]
         if since is not None and since == version:
-            return {"schema_version": SCHEMA_VERSION, "session": session, "tree_version": version, "unchanged": True}
+            nodes = store.load_nodes(lib.db, session)
+            volatile = _volatile(studio, lib, session, takes=_Takes(lib, session),
+                                 nodes_by_id={n["node_id"]: n for n in nodes},
+                                 open_requests=store.count_open_requests(lib.db, session))
+            return {"schema_version": SCHEMA_VERSION, "session": session, "tree_version": version,
+                    "unchanged": True, **volatile}
         return _projection(studio, lib, session)
 
 
@@ -980,7 +1029,7 @@ def set_status(studio: Any, args: dict, access: Any = None) -> dict:
                         data.update(extra)
                     store.append_event(lib.db, session, seq, "status", actor, node_id=node["node_id"],
                                        data=data, now=now)
-                if access is None:
+                if access is None and store.load_settings(lib.db, session)["auto_requests"]:
                     _auto_requests(lib, session, seq, now, [c["node_id"] for c in effective if c["status"] == "kept"])
         return _projection(studio, lib, session)
 
@@ -1013,9 +1062,11 @@ def _auto_requests(lib: Any, session: str, seq: int, now: int, kept_ids: list[st
 
 @_guard
 def undo(studio: Any, args: dict, access: Any = None) -> dict:
-    """Undo the author's newest status batch or derivation (human only).
+    """Undo the author's newest status batch, derivation or Studio proposal (human only).
 
-    ``expected_event_seq`` must be the ``tree_version`` returned by that action."""
+    ``expected_event_seq`` must be ``TreeProjection.undo.event_seq`` (the
+    ``tree_version`` returned by that action). A proposal kept since then by
+    someone else, or a status moved since then, answers ``conflict``."""
     _human_only(access)
     _args(args, {"session", "expected_event_seq"})
     session = _session(args, access)
@@ -1023,7 +1074,7 @@ def undo(studio: Any, args: dict, access: Any = None) -> dict:
     with _library(studio) as lib:
         _project_title(lib, session)
         with _transaction(lib):
-            events = store.load_events(lib.db, session, kinds=("status", "derive", "undo", "request"))
+            events = store.load_events(lib.db, session, kinds=tree.UNDO_EVENT_KINDS)
             plan = tree.plan_undo(events)
             version = store.load_project(lib.db, session)["tree_version"]
             if plan is None:
@@ -1039,6 +1090,11 @@ def undo(studio: Any, args: dict, access: Any = None) -> dict:
                 if node is None or node["status"] != row["after"]:
                     moved.append({"node_id": row["node_id"], "status": node["status"] if node else None,
                                   "status_version": node["status_version"] if node else None})
+            for node_id in plan["discard"]:
+                node = nodes[node_id]
+                if node is not None and node["status"] == "kept":
+                    # Kept after this action (e.g. by the Director): never discard a kept path silently.
+                    moved.append({"node_id": node_id, "status": "kept", "status_version": node["status_version"]})
             if moved:
                 raise ProductionError("conflict", "Una proposta è cambiata dopo questa azione: annullamento non possibile.",
                                       latest={"nodes": moved, "tree_version": version})
@@ -1063,6 +1119,17 @@ def undo(studio: Any, args: dict, access: Any = None) -> dict:
                                          answered_by=request["answered_by"], expected_status="open", now=now)
                     store.append_event(lib.db, session, seq, "undo", "studio", request_id=request_id,
                                        data={"undoes": plan["seq"], "request": "cancelled"}, now=now)
+            for answer in plan["reopen_requests"]:
+                request = store.load_request(lib.db, session, answer["request_id"])
+                if request is None or request["status"] != "answered":
+                    continue
+                remaining = [n for n in request["answered_by"] if n not in set(answer["nodes"])]
+                store.update_request(lib.db, session, answer["request_id"],
+                                     status="answered" if remaining else "open", answered_by=remaining,
+                                     expected_status="answered", now=now)
+                store.append_event(lib.db, session, seq, "undo", "studio", request_id=answer["request_id"],
+                                   data={"undoes": plan["seq"], "request": "answered" if remaining else "open"},
+                                   now=now)
             store.append_event(lib.db, session, seq, "undo", "studio", data={"undoes": plan["seq"]}, now=now)
         return _projection(studio, lib, session)
 
@@ -1144,3 +1211,86 @@ def cancel_request(studio: Any, args: dict, access: Any = None) -> dict:
                                  answered_by=request["answered_by"], expected_status="open")
             store.append_event(lib.db, session, seq, "request_cancel", "studio", request_id=request_id)
         return _request_view(lib, session, store.load_request(lib.db, session, request_id))
+
+
+# ==================================================================== settings
+
+@_guard
+def save_settings(studio: Any, args: dict, access: Any = None) -> dict:
+    """Store project settings (human only, ``expected_tree_version``); returns the projection.
+
+    ``settings`` may carry any subset of ``DEFAULT_SETTINGS`` keys (booleans);
+    omitted keys keep their current value."""
+    _human_only(access)
+    _args(args, {"session", "expected_tree_version", "settings"})
+    session = _session(args, access)
+    expected = _int(args["expected_tree_version"], "expected_tree_version")
+    raw = args["settings"]
+    if not isinstance(raw, dict) or not raw or set(raw) - set(DEFAULT_SETTINGS):
+        raise ProductionError("invalid_argument", "settings: campi ammessi " + ", ".join(DEFAULT_SETTINGS) + ".")
+    for key, value in raw.items():
+        if type(value) is not type(DEFAULT_SETTINGS[key]):
+            raise ProductionError("invalid_argument", f"settings.{key} deve essere vero o falso.")
+    with _library(studio) as lib:
+        _project_title(lib, session)
+        with _transaction(lib):
+            project = store.load_project(lib.db, session)
+            if project["tree_version"] != expected:
+                raise ProductionError("stale_version", "Il progetto è cambiato: ricarica e riprova.",
+                                      latest={"tree_version": project["tree_version"]})
+            settings = {**store.load_settings(lib.db, session), **raw}
+            seq = store.bump(lib.db, session)
+            store.save_settings(lib.db, session, settings)
+            store.append_event(lib.db, session, seq, "settings", "studio", data=dict(raw))
+        return _projection(studio, lib, session)
+
+
+# ============================================================== preparation
+
+@_guard
+def prepare_takes(studio: Any, args: dict, access: Any = None) -> dict:
+    """Run the missing preparations of the given takes (default: all), one kind
+    after the other: proxy → transcript → audio_qc (``kinds`` narrows them).
+
+    Reuses the library batches (single job slot: ``busy`` when taken). ASR uses
+    the default offline cached model, never a download. Returns ``{started,
+    steps: [{kind, asset_ids}], takes, preparation}``; progress then appears in
+    ``TreeProjection.takes[].preparing/error`` and ``preparation``."""
+    _args(args, {"session"}, {"asset_ids", "kinds"})
+    session = _session(args, access)
+    if access is not None and not getattr(access, "prepare", False):
+        raise ProductionError("forbidden", "Preparazione non autorizzata per il Director.")
+    kinds = args.get("kinds", list(PREPARE_KINDS))
+    if (not isinstance(kinds, list) or not kinds or len(set(map(str, kinds))) != len(kinds)
+            or any(k not in PREPARE_KINDS for k in kinds)):
+        raise ProductionError("invalid_argument", "kinds: valori ammessi " + ", ".join(PREPARE_KINDS) + ".")
+    asset_ids = args.get("asset_ids")
+    if asset_ids is not None and (
+            not isinstance(asset_ids, list) or not 1 <= len(asset_ids) <= LIMITS["prepare_takes_per_call"]
+            or any(not isinstance(a, str) or not 1 <= len(a) <= 128 for a in asset_ids)
+            or len(set(asset_ids)) != len(asset_ids)):
+        raise ProductionError("invalid_argument",
+                              f"asset_ids: da 1 a {LIMITS['prepare_takes_per_call']} video distinti.")
+    granted = getattr(access, "assets", None) if access is not None else None
+    with _library(studio) as lib:
+        _rate(access, "write", session)
+        _project_title(lib, session)
+        takes = _Takes(lib, session)
+        if asset_ids is None:
+            asset_ids = [t["asset_id"] for t in takes.raw if t["present"]
+                         and (granted is None or t["asset_id"] in granted)][:LIMITS["prepare_takes_per_call"]]
+        unknown = [a for a in asset_ids if a not in takes.by_id]
+        if unknown:
+            raise ProductionError("not_found", "Video non trovato nel progetto.")
+        if granted is not None and any(a not in granted for a in asset_ids):
+            raise ProductionError("forbidden", "Video non coperto dall'accesso del Director.")
+        missing = [a for a in asset_ids if not takes.by_id[a]["present"]]
+        if missing:
+            raise ProductionError("validation", "File originale non disponibile o modificato: reimporta il video.")
+        steps = prep.plan(takes.raw, asset_ids, kinds)
+    if steps:
+        prep.start(studio, session, steps)
+    with _library(studio) as lib:
+        return {"started": bool(steps), "steps": [{"kind": k, "asset_ids": a} for k, a in steps],
+                "takes": _take_views(studio, lib, session, _Takes(lib, session)),
+                "preparation": prep.summary(studio, lib, session)}

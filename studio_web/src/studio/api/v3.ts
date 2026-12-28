@@ -1,4 +1,4 @@
-// Production tree v3 — frozen M0 contract (TypeScript mirror).
+// Production tree v3 — contract v3.1 (TypeScript mirror; frozen at M0, extended by track K).
 // Source of truth: src/pausio/production_contract.py + docs/PRODUCTION_TREE_API.md.
 // tests/test_production_contract.py parses the `export const` arrays below and
 // fails if they drift from Python. Keep them as single-line string arrays.
@@ -22,6 +22,9 @@ export const DERIVE_KINDS = ['cut_range', 'restore_cut', 'speed', 'caption_text'
 export const NODE_SECTIONS = ['text', 'words', 'clips', 'cuts', 'joins', 'beats', 'events', 'timeline', 'metrics', 'evidence', 'preview'] as const;
 export const EVIDENCE_KINDS = ['cut', 'look', 'sound'] as const;
 export const ERROR_CODES = ['invalid_argument', 'validation', 'stage_order', 'not_found', 'forbidden', 'stale_version', 'conflict', 'busy', 'rate_limited', 'not_implemented', 'internal'] as const;
+export const PREPARE_KINDS = ['proxy', 'transcript', 'audio_qc'] as const;
+/** TreeProjection fields that change without bumping tree_version (carried by UnchangedTree). */
+export const VOLATILE_FIELDS = ['takes', 'queue', 'director', 'finals', 'preparation'] as const;
 
 export const PARENT_STAGE: Record<Stage, Stage | null> = { story: null, cut: 'story', look: 'cut', sound: 'look' };
 export const CHILD_STAGE: Record<Stage, Stage | null> = { story: 'cut', cut: 'look', look: 'sound', sound: null };
@@ -44,6 +47,8 @@ export type DeriveKind = (typeof DERIVE_KINDS)[number];
 export type NodeSection = (typeof NODE_SECTIONS)[number];
 export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
 export type ErrorCode = (typeof ERROR_CODES)[number];
+export type PrepareKind = (typeof PREPARE_KINDS)[number];
+export type VolatileField = (typeof VOLATILE_FIELDS)[number];
 export type Intensity = 'off' | 'minimal' | 'balanced' | 'expressive';
 
 export interface Brief {
@@ -162,6 +167,42 @@ export interface NextAction {
   message: string;
 }
 
+export interface DirectorState {
+  /** The project-scoped AI Director grant is active on this project. */
+  active: boolean;
+  last_seen_at: number | null;
+  open_requests: number;
+  /** False when takes were added after the grant: Studio renews it. */
+  covers_all_takes: boolean;
+}
+
+/** The author's last undoable action: «Annulla» calls undo(event_seq). */
+export interface UndoTarget {
+  /** Equals the tree_version produced by that action. */
+  event_seq: number;
+  /** Italian, e.g. «Porta avanti “Naturale”». */
+  label: string;
+}
+
+export interface Settings {
+  /** Keeping a proposal records a request for the next step to the Director. */
+  auto_requests: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = { auto_requests: true };
+
+/** Take preparation run by prepare_takes (one kind at a time). */
+export interface Preparation {
+  running: boolean;
+  kind: PrepareKind | null;
+  /** Takes done / total in the current kind. */
+  done: number;
+  total: number;
+  /** Kinds still to run after the current one. */
+  next: PrepareKind[];
+  error: string | null;
+}
+
 export interface TreeProjection {
   schema_version: typeof SCHEMA_VERSION;
   session: string;
@@ -174,10 +215,43 @@ export interface TreeProjection {
   nodes: NodeLight[];
   requests: DirectorRequest[];
   finals: FinalVideo[];
-  director: { active: boolean; last_seen_at: number | null; open_requests: number };
+  director: DirectorState;
   queue: Queue;
   next_actions: NextAction[];
-  unchanged?: true;
+  undo: UndoTarget | null;
+  settings: Settings;
+  preparation: Preparation;
+}
+
+/** get_tree(since_version) body when nothing in the tree changed: the volatile fields only. */
+export interface UnchangedTree extends Pick<TreeProjection, VolatileField> {
+  schema_version: typeof SCHEMA_VERSION;
+  session: string;
+  tree_version: number;
+  unchanged: true;
+}
+
+export function isUnchanged(tree: TreeProjection | UnchangedTree): tree is UnchangedTree {
+  return (tree as UnchangedTree).unchanged === true;
+}
+
+export interface PrepareResult {
+  started: boolean;
+  steps: { kind: PrepareKind; asset_ids: string[] }[];
+  takes: Take[];
+  preparation: Preparation;
+}
+
+/** Common fields of a proposal sent with propose() (stage fields: API §4). */
+export interface ProposalDraft {
+  title: string;
+  summary: string;
+  rationale: string;
+  tradeoffs: string;
+  limitations?: string;
+  rank?: number;
+  recommended?: boolean;
+  [field: string]: unknown;
 }
 
 export interface WordRef { asset_id: string; start_ms: number; end_ms: number; output_ms: number; text: string }

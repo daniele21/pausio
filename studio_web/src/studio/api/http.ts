@@ -1,8 +1,8 @@
-// HTTP adapter for the frozen v3 contract (docs/PRODUCTION_TREE_API.md §2).
+// HTTP adapter for the v3 contract (docs/PRODUCTION_TREE_API.md §2).
 // Every failure surfaces as ApiError with the server's body; nothing is ever
 // faked here (a 501 from an unimplemented service is shown as such).
-import { ApiError, type ProductionApi, type StatusChange } from './client';
-import type { DirectorAccessApi, PrepareKind, StudioApi, TakesApi } from './extras';
+import { ApiError, type ProductionApi, type ProposeOptions, type StatusChange } from './client';
+import type { DirectorAccessApi, StudioApi, TakesApi } from './extras';
 import type {
   ApiErrorBody,
   Brief,
@@ -14,20 +14,24 @@ import type {
   FinalVideo,
   NodeDetail,
   NodeSection,
+  PrepareKind,
+  PrepareResult,
   ProjectSummary,
+  ProposalDraft,
   ProposeResult,
   Queue,
   RenderItem,
   RenderKind,
   RequestKind,
+  Settings,
   Stage,
   TreeProjection,
+  UnchangedTree,
 } from './v3';
 import { ERROR_CODES } from './v3';
 
 const BASE = '/api/v3/';
 const CLIENT_HEADER = { 'X-Pausio-Client': 'studio' } as const;
-const DEFAULT_TRANSCRIPT_MODEL = 'mlx-community/whisper-large-v3-turbo';
 
 type Fetch = typeof fetch;
 
@@ -125,7 +129,9 @@ export class HttpProductionApi implements ProductionApi {
     return this.post('projects', { title });
   }
 
-  getTree(session: string, sinceVersion?: number): Promise<TreeProjection> {
+  getTree(session: string): Promise<TreeProjection>;
+  getTree(session: string, sinceVersion: number | undefined): Promise<TreeProjection | UnchangedTree>;
+  getTree(session: string, sinceVersion?: number): Promise<TreeProjection | UnchangedTree> {
     return this.get('tree', { session, since_version: sinceVersion });
   }
 
@@ -135,6 +141,25 @@ export class HttpProductionApi implements ProductionApi {
 
   saveBrief(session: string, expectedTreeVersion: number, brief: Brief): Promise<TreeProjection> {
     return this.post('brief', { session, expected_tree_version: expectedTreeVersion, brief });
+  }
+
+  propose(session: string, stage: Stage, parentId: string | null, proposals: ProposalDraft[], opts: ProposeOptions = {}): Promise<ProposeResult> {
+    const body: Record<string, unknown> = { session, stage, parent_id: parentId, proposals };
+    if (opts.coverage !== undefined) body.coverage = opts.coverage;
+    if (opts.answersRequestId !== undefined) body.answers_request_id = opts.answersRequestId;
+    if (opts.dryRun !== undefined) body.dry_run = opts.dryRun;
+    return this.post('propose', body);
+  }
+
+  saveSettings(session: string, expectedTreeVersion: number, settings: Partial<Settings>): Promise<TreeProjection> {
+    return this.post('settings', { session, expected_tree_version: expectedTreeVersion, settings });
+  }
+
+  prepareTakes(session: string, assetIds?: string[], kinds?: PrepareKind[]): Promise<PrepareResult> {
+    const body: Record<string, unknown> = { session };
+    if (assetIds !== undefined) body.asset_ids = assetIds;
+    if (kinds !== undefined) body.kinds = kinds;
+    return this.post('takes/prepare', body);
   }
 
   derive(session: string, nodeIds: string[], edit: DeriveEdit, title?: string, dryRun?: boolean): Promise<ProposeResult> {
@@ -205,14 +230,8 @@ export class HttpProductionApi implements ProductionApi {
   }
 }
 
-/** Library endpoints reused by the v3 contract for takes (§1 «Takes»). */
+/** Library upload reused by the v3 contract for takes (§1 «Takes»); preparation is prepareTakes. */
 export class HttpTakesApi implements TakesApi {
-  private readonly fetchImpl: Fetch;
-
-  constructor(fetchImpl?: Fetch) {
-    this.fetchImpl = fetchImpl ?? ((input, init) => fetch(input, init));
-  }
-
   uploadTake(session: string, file: File, onProgress?: (percent: number) => void): Promise<void> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -238,27 +257,6 @@ export class HttpTakesApi implements TakesApi {
       xhr.onabort = () => reject(new ApiError(0, { error: 'Caricamento annullato.', code: 'invalid_argument' }));
       xhr.send(file);
     });
-  }
-
-  async prepareTakes(session: string, assetIds: string[], kind: PrepareKind): Promise<void> {
-    const body: Record<string, unknown> = { kind, session, assets: assetIds };
-    if (kind === 'proxy') body.profile = '720p';
-    if (kind === 'transcript') {
-      body.model = DEFAULT_TRANSCRIPT_MODEL;
-      body.language = 'it';
-    }
-    let response: Response;
-    try {
-      response = await this.fetchImpl('/api/library/job', {
-        method: 'POST',
-        headers: { ...CLIENT_HEADER, 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(body),
-      });
-    } catch {
-      throw networkError();
-    }
-    await parse<unknown>(response);
   }
 }
 
@@ -302,7 +300,7 @@ export class HttpDirectorAccessApi implements DirectorAccessApi {
 
 export function createHttpApi(fetchImpl?: Fetch): StudioApi {
   const api = new HttpProductionApi(fetchImpl) as HttpProductionApi & StudioApi;
-  api.takes = new HttpTakesApi(fetchImpl);
+  api.takes = new HttpTakesApi();
   api.directorAccess = new HttpDirectorAccessApi(fetchImpl);
   return api;
 }

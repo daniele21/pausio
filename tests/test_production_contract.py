@@ -37,6 +37,7 @@ ENUMS = {
     "NODE_SECTIONS": ("NodeSection", c.NODE_SECTIONS),
     "EVIDENCE_KINDS": ("EvidenceKind", c.EVIDENCE_KINDS),
     "ERROR_CODES": ("ErrorCode", c.ERROR_CODES),
+    "PREPARE_KINDS": ("PrepareKind", c.PREPARE_KINDS),
 }
 
 
@@ -97,6 +98,8 @@ def check(schema: dict, value, path: str = "$") -> list[str]:
             errors.append(f"{path}: integer out of range")
     elif kind == "boolean" and type(value) is not bool:
         errors.append(f"{path}: expected boolean")
+    elif kind == "null" and value is not None:
+        errors.append(f"{path}: expected null")
     return errors
 
 
@@ -131,10 +134,54 @@ class ContractParity(unittest.TestCase):
     def test_schema_limits_mirror_python(self):
         self.assertEqual(SCHEMA["limits"], c.LIMITS)
 
+    def test_unchanged_body_carries_exactly_the_volatile_fields(self):
+        unchanged = SCHEMA["$defs"]["UnchangedTree"]
+        header = {"schema_version", "session", "tree_version", "unchanged"}
+        self.assertEqual(set(unchanged["required"]), header | set(c.VOLATILE_FIELDS))
+        self.assertEqual(set(unchanged["properties"]), header | set(c.VOLATILE_FIELDS))
+        self.assertTrue(set(c.VOLATILE_FIELDS) <= set(SCHEMA["required"]))
+        self.assertNotIn("unchanged", SCHEMA["properties"])
+        for name in c.VOLATILE_FIELDS:
+            self.assertEqual(unchanged["properties"][name], SCHEMA["properties"][name], name)
+        self.assertEqual(ts_array("VOLATILE_FIELDS"), c.VOLATILE_FIELDS)
+
+    def test_settings_mirror_python_defaults(self):
+        settings = SCHEMA["$defs"]["Settings"]
+        self.assertEqual(set(settings["properties"]), set(c.DEFAULT_SETTINGS))
+        self.assertEqual(set(settings["required"]), set(c.DEFAULT_SETTINGS))
+        self.assertEqual(check(settings, dict(c.DEFAULT_SETTINGS)), [])
+        self.assertIn("export const DEFAULT_SETTINGS: Settings = { auto_requests: true };", TS)
+
+    def test_new_shapes_validate(self):
+        defs = SCHEMA["$defs"]
+        self.assertEqual(check(defs["UndoTarget"], {"event_seq": 4, "label": "Porta avanti “Naturale”"}), [])
+        self.assertNotEqual(check(defs["UndoTarget"], {"event_seq": 0, "label": "x"}), [])
+        idle = {"running": False, "kind": None, "done": 0, "total": 0, "next": [], "error": None}
+        self.assertEqual(check(defs["Preparation"], idle), [])
+        self.assertNotEqual(check(defs["Preparation"], dict(idle, kind="audio-qc")), [])
+        result = {"started": True, "steps": [{"kind": "transcript", "asset_ids": ["a"]}], "takes": [],
+                  "preparation": dict(idle, running=True, kind="transcript", total=1)}
+        self.assertEqual(check(defs["PrepareResult"], result), [])
+
 
 class DemoFixture(unittest.TestCase):
     def test_demo_tree_matches_schema(self):
         self.assertEqual(check(SCHEMA, DEMO["tree"]), [])
+        unchanged = {"schema_version": 3, "session": DEMO["tree"]["session"],
+                     "tree_version": DEMO["tree"]["tree_version"], "unchanged": True,
+                     **{k: DEMO["tree"][k] for k in c.VOLATILE_FIELDS}}
+        self.assertEqual(check(SCHEMA["$defs"]["UnchangedTree"], unchanged), [])
+
+    def test_demo_media_urls_carry_the_session(self):
+        session = DEMO["tree"]["session"]
+        urls = [n["preview"]["url"] for n in DEMO["tree"]["nodes"] if n["preview"].get("url")]
+        urls += [d["sections"]["preview"]["url"] for d in DEMO["details"].values()
+                 if (d.get("sections", {}).get("preview") or {}).get("url")]
+        urls += [f["export"]["url"] for f in DEMO["tree"]["finals"] if f["export"].get("url")]
+        self.assertTrue(urls)
+        for url in urls:
+            self.assertTrue(url.startswith("/api/v3/media?"), url)
+            self.assertIn(f"session={session}", url)
 
     def test_demo_tree_respects_invariants(self):
         nodes = {n["node_id"]: n for n in DEMO["tree"]["nodes"]}

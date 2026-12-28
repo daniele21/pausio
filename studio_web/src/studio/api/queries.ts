@@ -2,8 +2,8 @@
 // source of truth for statuses: components never keep their own copy.
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useApi } from './context';
-import type { NodeSection, TreeProjection } from './v3';
-import { ApiError } from './client';
+import { VOLATILE_FIELDS, isUnchanged, type NodeSection, type Queue, type TreeProjection, type UnchangedTree } from './v3';
+import { ApiError, type ProductionApi } from './client';
 
 export const qk = {
   projects: ['v3', 'projects'] as const,
@@ -30,7 +30,7 @@ export function isBusy(tree: TreeProjection, nowMs: number = Date.now()): boolea
   const directorWorking = tree.director.active && (tree.director.open_requests > 0 || recentlySeen);
   const queueBusy = tree.queue.active !== null || tree.queue.queued.length > 0;
   const exporting = tree.finals.some((f) => f.export.status === 'queued' || f.export.status === 'running');
-  const preparing = tree.takes.some((t) => t.preparing);
+  const preparing = tree.preparation.running || tree.takes.some((t) => t.preparing);
   return directorWorking || queueBusy || exporting || preparing;
 }
 
@@ -44,22 +44,49 @@ export function useProjects() {
   return useQuery({ queryKey: qk.projects, queryFn: () => api.listProjects() });
 }
 
+/** The cached projection with the volatile fields of an «unchanged» answer (nothing else moves). */
+export function mergeVolatile(prev: TreeProjection, next: UnchangedTree): TreeProjection {
+  const merged: TreeProjection = { ...prev };
+  for (const field of VOLATILE_FIELDS) {
+    (merged as unknown as Record<string, unknown>)[field] = next[field];
+  }
+  return merged;
+}
+
+function queueKey(queue: Queue): string {
+  return JSON.stringify([
+    queue.active ? `${queue.active.item_id}:${queue.active.status}` : null,
+    queue.queued.map((item) => `${item.item_id}:${item.status}`),
+    queue.recent.map((item) => `${item.item_id}:${item.status}`),
+  ]);
+}
+
+/** Node previews follow the render queue: when it moved, the full projection is needed. */
+export function queueMoved(prev: Queue, next: Queue): boolean {
+  return queueKey(prev) !== queueKey(next);
+}
+
+/**
+ * One poll of the tree: asks only for what changed since the cached version.
+ * An «unchanged» answer updates the volatile fields (takes, queue, Director,
+ * finals, preparation) in place; a moved render queue refreshes the whole tree
+ * because node previews depend on it.
+ */
+export async function fetchTree(api: ProductionApi, session: string, prev: TreeProjection | undefined): Promise<TreeProjection> {
+  const next = await api.getTree(session, prev?.tree_version);
+  if (!isUnchanged(next)) return next;
+  if (!prev) return api.getTree(session);
+  if (queueMoved(prev.queue, next.queue)) return api.getTree(session);
+  return mergeVolatile(prev, next);
+}
+
 export function useTree(session: string | null) {
   const api = useApi();
   const qc = useQueryClient();
   return useQuery({
     queryKey: qk.tree(session ?? ''),
     enabled: Boolean(session),
-    queryFn: async () => {
-      const key = qk.tree(session ?? '');
-      const prev = qc.getQueryData<TreeProjection>(key);
-      const next = await api.getTree(session ?? '', prev?.tree_version);
-      if (next.unchanged) {
-        if (prev) return prev;
-        return api.getTree(session ?? '');
-      }
-      return next;
-    },
+    queryFn: () => fetchTree(api, session ?? '', qc.getQueryData<TreeProjection>(qk.tree(session ?? ''))),
     // Live updates: fast while the Director works or a job runs, slow otherwise.
     // TanStack pauses interval refetches while the tab is hidden.
     refetchInterval: (query) => pollInterval(query.state.data),
@@ -84,4 +111,12 @@ export function setTreeData(qc: QueryClient, session: string, tree: TreeProjecti
   const prev = qc.getQueryData<TreeProjection>(key);
   if (prev && prev.tree_version > tree.tree_version) return;
   qc.setQueryData(key, tree);
+}
+
+/** Applies the takes and preparation returned by prepareTakes to the cached tree. */
+export function setPreparationData(qc: QueryClient, session: string, result: Pick<TreeProjection, 'takes' | 'preparation'>) {
+  const key = qk.tree(session);
+  const prev = qc.getQueryData<TreeProjection>(key);
+  if (!prev) return;
+  qc.setQueryData<TreeProjection>(key, { ...prev, takes: result.takes, preparation: result.preparation });
 }

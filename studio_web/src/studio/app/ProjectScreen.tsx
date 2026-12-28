@@ -1,18 +1,19 @@
 // Project shell: header (name, save state, AI Director, queue, menu), stepper
 // with «Mappa», the step content, the detail sheet and project dialogs.
-import { useIsMutating } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
-import { useTree } from '../api/queries';
-import { STAGES, type NodeLight, type Step, type TreeProjection } from '../api/v3';
+import { qk, setTreeData, useTree } from '../api/queries';
+import { STAGES, type NodeLight, type Settings, type Step, type TreeProjection } from '../api/v3';
 import { Icon } from '../design/icons';
 import { isAnyModalOpen, Menu, type MenuItem } from '../design/overlays';
 import { Badge, Button, EmptyState, Skeleton, StatusBanner } from '../design/primitives';
 import { Stepper, type StepperItem } from '../design/Stepper';
 import { useToast } from '../design/toast';
-import { STEP_LABEL, STEP_ORDER, keptPhrase } from '../domain/copy';
+import { AUTO_REQUESTS_LABEL, STEP_LABEL, STEP_ORDER, keptPhrase } from '../domain/copy';
 import { formatCount } from '../domain/format';
+import { takesKey, takesSummary } from '../domain/takes';
 import { finalRows, finalState, indexTree, newNodes, nextStep, prevStep, stageSummary, suggestedStep, type TreeIndex } from '../domain/tree';
 import { StageBoard, isTypingTarget } from '../features/board/StageBoard';
 import { ProposalDetail } from '../features/detail/ProposalDetail';
@@ -20,11 +21,13 @@ import { AskDirectorDialog } from '../features/director/AskDirectorDialog';
 import { ExportStep } from '../features/export/ExportStep';
 import { TreeMap } from '../features/map/TreeMap';
 import { TakesStep } from '../features/takes/TakesStep';
-import { errorMessage } from './actions';
+import { errorMessage, useTreeActions } from './actions';
+import { useDirectorAutoGrant } from './directorGrant';
 import { DirectorPill } from './DirectorPill';
 import { ProjectContext, type AskInit, type ProjectContextValue } from './project';
 import { QueueIndicator } from './QueueIndicator';
 import { closeNode, navigateTo, type Route } from './router';
+import { useTakesAccepted } from './sessionMemory';
 
 export function ProjectScreen({ route }: { route: Route }) {
   const session = route.project as string;
@@ -108,6 +111,8 @@ function ProjectLoaded({ route, tree, refreshError }: { route: Route; tree: Tree
   const [ask, setAsk] = useState<AskInit | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const prevTree = useRef<TreeProjection | null>(null);
+  const takesAccepted = useTakesAccepted(tree.session, takesKey(tree.takes));
+  useDirectorAutoGrant(tree);
 
   // Land on a concrete step so back/forward stay meaningful.
   useEffect(() => {
@@ -123,12 +128,13 @@ function ProjectLoaded({ route, tree, refreshError }: { route: Route; tree: Tree
     if (highlightId) setHighlight({ id: highlightId, nonce: Date.now() });
   }, []);
 
-  // Live updates: new proposals from the Director, exports that finished.
+  // Live updates: new proposals from the Director (they bump tree_version),
+  // exports that finished (volatile finals: they change without a bump).
   useEffect(() => {
     const prev = prevTree.current;
     prevTree.current = tree;
-    if (!prev || prev.tree_version === tree.tree_version) return;
-    const arrived = newNodes(prev, tree).filter((n) => n.origin !== 'author');
+    if (!prev || prev === tree) return;
+    const arrived = prev.tree_version === tree.tree_version ? [] : newNodes(prev, tree).filter((n) => n.origin !== 'author');
     if (arrived.length > 0) {
       setFresh((old) => {
         const next = new Set(old);
@@ -220,7 +226,7 @@ function ProjectLoaded({ route, tree, refreshError }: { route: Route; tree: Tree
     [tree, index, fresh, markSeen, highlight, clearHighlight, openNode, goToStep, askDirector, openMap],
   );
 
-  const stepItems = useMemo(() => buildStepItems(index), [index]);
+  const stepItems = useMemo(() => buildStepItems(index, takesAccepted), [index, takesAccepted]);
 
   return (
     <ProjectContext.Provider value={value}>
@@ -259,21 +265,35 @@ function ProjectLoaded({ route, tree, refreshError }: { route: Route; tree: Tree
   );
 }
 
-function buildStepItems(index: TreeIndex): StepperItem[] {
+/** Girato in the stepper: ✓ only when every take is prepared or accepted as is. */
+export function takesStepItem(tree: TreeProjection, accepted: boolean): StepperItem {
+  const summary = takesSummary(tree, accepted);
+  const readyText = `${summary.ready} di ${formatCount(summary.total, 'video pronto', 'video pronti')}`;
+  const stateLabel =
+    summary.state === 'empty'
+      ? 'tocca a te: aggiungi i video'
+      : summary.state === 'preparing'
+        ? 'preparazione in corso'
+        : summary.state === 'todo'
+          ? summary.errors > 0
+            ? `tocca a te: ${formatCount(summary.errors, 'video con errore', 'video con errore')}`
+            : `tocca a te: ${formatCount(summary.toPrepare, 'video da preparare', 'video da preparare')}`
+          : summary.acceptedAsIs
+            ? `${readyText}, continui così`
+            : readyText;
+  return {
+    key: 'takes',
+    label: STEP_LABEL.takes,
+    count: summary.total,
+    state: summary.state === 'done' ? 'done' : summary.state === 'preparing' ? 'waiting' : 'attention',
+    stateLabel,
+  };
+}
+
+function buildStepItems(index: TreeIndex, takesAccepted: boolean): StepperItem[] {
   const tree = index.tree;
   return STEP_ORDER.map((step) => {
-    if (step === 'takes') {
-      const ready = tree.takes.filter((t) => t.prepared.transcript && !t.error).length;
-      const preparing = tree.takes.some((t) => t.preparing);
-      return {
-        key: step,
-        label: STEP_LABEL[step],
-        count: tree.takes.length,
-        state: tree.takes.length === 0 ? 'attention' : preparing ? 'waiting' : 'done',
-        stateLabel:
-          tree.takes.length === 0 ? 'aggiungi i video' : preparing ? 'preparazione in corso' : `${ready} di ${formatCount(tree.takes.length, 'video pronto', 'video pronti')}`,
-      };
-    }
+    if (step === 'takes') return takesStepItem(tree, takesAccepted);
     if (step === 'export') {
       const rows = finalRows(index);
       const states = rows.map(finalState);
@@ -315,15 +335,67 @@ function SaveState() {
   );
 }
 
+/** Project settings (human only): saved on the server, bound to tree_version. */
+function useSaveSettings(session: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (settings: Partial<Settings>) => {
+      const current = qc.getQueryData<TreeProjection>(qk.tree(session));
+      return api.saveSettings(session, current?.tree_version ?? 0, settings);
+    },
+    onSuccess: (tree, settings) => {
+      setTreeData(qc, session, tree);
+      if (settings.auto_requests !== undefined) {
+        toast.show({
+          message: settings.auto_requests
+            ? 'Portando avanti una proposta chiederò al Director quelle del passo successivo.'
+            : 'Non chiederò più in automatico: usa «Chiedi al Director…» quando vuoi.',
+          tone: 'keep',
+        });
+      }
+    },
+    onError: (error) => {
+      const stale = error instanceof ApiError && error.code === 'stale_version';
+      toast.show({ message: stale ? 'Il progetto è cambiato nel frattempo: riprova.' : `Impostazione non salvata: ${errorMessage(error)}`, tone: 'danger' });
+      void qc.invalidateQueries({ queryKey: qk.tree(session) });
+    },
+  });
+}
+
 function ProjectHeader({ tree, index, route, onOpenMap }: { tree: TreeProjection; index: TreeIndex; route: Route; onOpenMap: () => void }) {
   const api = useApi();
   const toast = useToast();
   const demo = api.demo;
+  const saveSettings = useSaveSettings(tree.session);
+  const actions = useTreeActions(tree.session);
+  const undoTarget = tree.undo;
   const items: MenuItem[] = [
     { key: 'brief', icon: 'info', label: 'Brief del progetto', description: 'A chi parli, cosa deve capire, durata', onSelect: () => navigateTo({ step: 'takes', node: null }) },
     { key: 'map', icon: 'map', label: 'Mappa del progetto', onSelect: onOpenMap },
-    { key: 'home', icon: 'chevron-left', label: 'Tutti i progetti', onSelect: () => navigateTo({ project: null, step: null, node: null }) },
   ];
+  if (undoTarget) {
+    items.push({
+      key: 'undo',
+      icon: 'restore',
+      label: 'Annulla l’ultima azione',
+      description: undoTarget.label,
+      disabled: actions.statusPending,
+      onSelect: () => actions.undo([undoTarget.event_seq], undoTarget.label),
+    });
+  }
+  items.push(
+    {
+      key: 'auto-requests',
+      label: AUTO_REQUESTS_LABEL,
+      description: tree.settings.auto_requests ? 'Attivo: quando porti avanti una proposta' : 'Disattivato: chiedi tu quando vuoi',
+      checked: tree.settings.auto_requests,
+      disabled: saveSettings.isPending,
+      onSelect: () => saveSettings.mutate({ auto_requests: !tree.settings.auto_requests }),
+    },
+    { key: 'home', icon: 'chevron-left', label: 'Tutti i progetti', onSelect: () => navigateTo({ project: null, step: null, node: null }) },
+  );
   if (demo) {
     const connected = demo.isDirectorConnected(tree.session);
     items.push(

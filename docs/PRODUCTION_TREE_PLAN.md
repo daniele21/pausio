@@ -84,7 +84,7 @@ Spariscono le tab Libreria / Workflow / Brand Kit / Suoni e il link «Editor ava
 | Livello | Scopo | Cosa contiene | Come ci si arriva |
 |---|---|---|---|
 | **L1 · Decidere** | Vedere subito cosa conta e scegliere | Domanda dello step; gruppi per percorso; card con titolo, un motivo in una riga, max 2 metriche, badge «Consigliata», spunta «Porta avanti»; un avviso solo se blocca; barra «Continua (n) →» | Sempre visibile |
-| **L2 · Capire** | Valutare una proposta | Player unico 9:16 con Originale/Proposta, motivo completo e compromessi del Director, contenuto specifico dello step (testo, raccordi, momenti grafici, eventi sonori), confronto A/B su richiesta, **«Chiedi una variante al Director»** con nota | Clic sulla card (pannello laterale; su mobile, foglio a schermo intero) |
+| **L2 · Capire** | Valutare una proposta | Player unico 9:16 con Originale/Proposta, motivo completo e compromessi del Director, contenuto specifico dello step (testo, raccordi, momenti grafici, eventi sonori), confronto A/B su richiesta, **«Chiedi una nuova versione al Director»** con nota | Clic sulla card (pannello laterale; su mobile, foglio a schermo intero) |
 | **L3 · Intervenire** | Modificare o verificare a fondo | Editor (testo e tagli, grafica, suono), «Dettagli tecnici» (parametri, evidenze, comandi), controllo qualità approfondito | «Modifica…» o «Dettagli tecnici» dentro L2 |
 
 Cosa vedi a L1 in ogni step (tutto il resto sta in L2/L3):
@@ -182,7 +182,7 @@ Cosa vedi a L1 in ogni step (tutto il resto sta in L2/L3):
 ```
 ┌ Chiedi al Director ─────────────────────────────────────────┐
 │ Per: Storia A › Naturale                                     │
-│ ( ) Nuove proposte   (•) Una variante di «Minimale»          │
+│ ( ) Nuove proposte   (•) Una nuova versione di «Minimale»    │
 │ Indicazioni: [ più contrasto sui numeri, niente zoom      ]  │
 │ Suggerimenti rapidi: Più corto · Più sobrio · Più dinamico   │
 │                         [Annulla]  [Invia richiesta]         │
@@ -241,7 +241,7 @@ Clic su un nodo apre lo step con quella proposta in evidenza.
 - **Aggiornamenti live.** Le proposte del Director appaiono da sole: toast «3 nuove proposte dall'AI Director · Mostra».
 - **Richieste al Director.** Pausio non può scrivere nella chat, quindi l'autore lascia una richiesta in Pausio:
   - la richiesta è legata a un percorso o a una proposta;
-  - tipi: nuove proposte o variante di una proposta, con indicazioni libere e suggerimenti rapidi;
+  - tipi: nuove proposte o una nuova versione di una proposta, con indicazioni libere e suggerimenti rapidi;
   - nello stesso momento Pausio copia negli appunti il messaggio da incollare in chat.
   - Il Director legge le richieste aperte da MCP e risponde pubblicando proposte collegate. La richiesta si chiude da sola e la UI mostra «Risposta arrivata».
   - Portare avanti una proposta crea in automatico la richiesta per lo step successivo, che si può disattivare nel menu progetto.

@@ -10,6 +10,7 @@ This file only delegates. Each track implements its functions in the module
 it owns, so parallel tracks never edit the same file:
 
 - track A (data):     ``production_tree_ops``  — projects, tree, nodes, brief,
+                       settings, take preparation (``production_prepare``),
                        propose, derive, status, undo, requests
 - track B (render):   ``production_render``    — compare, render, queue,
                        readiness, media; ``production_finals`` — approve, export
@@ -23,7 +24,8 @@ from typing import Any
 from .production_contract import ProductionError
 
 # Functions that only a local Studio author may call (never through MCP).
-HUMAN_ONLY = frozenset({"undo", "create_request", "cancel_request", "approve_finals", "create_project"})
+HUMAN_ONLY = frozenset({"undo", "create_request", "cancel_request", "approve_finals", "create_project",
+                        "save_settings"})
 
 OWNERS = {
     "list_projects": "production_tree_ops",
@@ -38,6 +40,8 @@ OWNERS = {
     "list_requests": "production_tree_ops",
     "create_request": "production_tree_ops",
     "cancel_request": "production_tree_ops",
+    "save_settings": "production_tree_ops",
+    "prepare_takes": "production_tree_ops",
     "compare": "production_render",
     "render": "production_render",
     "get_queue": "production_render",

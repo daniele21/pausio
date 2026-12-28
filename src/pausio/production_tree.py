@@ -19,7 +19,10 @@ MAX_LABEL_CHARS = 48
 MAX_PATH_LABEL_CHARS = 200
 _LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 # Event kinds that an author (actor "studio") can undo, newest batch first.
-UNDOABLE_KINDS = ("status", "derive")
+UNDOABLE_KINDS = ("status", "derive", "propose")
+# Event kinds ``plan_undo`` needs (undoable batches plus what they touched).
+UNDO_EVENT_KINDS = UNDOABLE_KINDS + ("undo", "request", "request_answer")
+MAX_UNDO_LABEL_CHARS = 240
 
 
 def new_node_id(stage: str) -> str:
@@ -145,7 +148,7 @@ def chat_message(*, project_title: str, stage: str, kind: str, target_label: str
     The note is the author's own free text; it is quoted, never interpreted."""
     title = _short(project_title, 120)
     if kind == "variant":
-        action = f"proponi una variante di «{target_label}»"
+        action = f"proponi una nuova versione di «{target_label}»"
     elif stage == "story":
         action = "proponi nuove storie" if target_label is None else f"proponi nuove storie a partire da «{target_label}»"
     elif target_label is None:
@@ -291,9 +294,14 @@ def next_actions(*, takes: list[dict], brief: dict | None, nodes: list[dict],
 def plan_undo(events: list[dict]) -> dict | None:
     """Pick the author's newest undoable batch that was not already undone.
 
-    ``events`` are ``proposal_events_v3`` rows (any order). Returns
-    ``{"seq", "kind", "revert": [{node_id, before, after}], "discard":
-    [node_id], "cancel_requests": [request_id]}`` or ``None``."""
+    ``events`` are ``proposal_events_v3`` rows (any order, at least the kinds
+    of ``UNDO_EVENT_KINDS``). Returns ``{"seq", "kind", "revert": [{node_id,
+    before, after}], "discard": [node_id], "cancel_requests": [request_id],
+    "reopen_requests": [{request_id, nodes}]}`` or ``None``. ``kind`` is
+    ``status``, ``derive`` or ``propose`` (an author proposal from Studio, such
+    as «Esporta senza suoni aggiunti»). Derived or proposed nodes are
+    discarded (nodes are never deleted); a request the author's proposal
+    answered is reopened."""
     undone = {e["data"].get("undoes") for e in events if e["kind"] == "undo"}
     batches: dict[int, list[dict]] = {}
     for event in events:
@@ -303,17 +311,63 @@ def plan_undo(events: list[dict]) -> dict | None:
         return None
     seq = max(batches)
     batch = batches[seq]
-    kind = "derive" if any(e["kind"] == "derive" for e in batch) else "status"
-    plan = {"seq": seq, "kind": kind, "revert": [], "discard": [], "cancel_requests": []}
+    kinds = {e["kind"] for e in batch}
+    kind = "derive" if "derive" in kinds else "propose" if "propose" in kinds else "status"
+    plan: dict[str, Any] = {"seq": seq, "kind": kind, "revert": [], "discard": [], "cancel_requests": [],
+                            "reopen_requests": []}
     for event in sorted(batch, key=lambda e: e["event_id"]):
         if event["kind"] == "status":
             plan["revert"].append({"node_id": event["node_id"], "before": event["data"]["before"],
                                    "after": event["data"]["after"]})
-        elif event["kind"] == "derive":
+        elif event["kind"] in ("derive", "propose"):
             plan["discard"].append(event["node_id"])
     plan["cancel_requests"] = [e["request_id"] for e in events
                                if e["seq"] == seq and e["kind"] == "request" and e["data"].get("auto")]
+    if kind == "propose":
+        plan["reopen_requests"] = [{"request_id": e["request_id"], "nodes": list(e["data"].get("nodes") or [])}
+                                   for e in events if e["seq"] == seq and e["kind"] == "request_answer"
+                                   and e["actor"] == "studio" and e["request_id"]]
     return plan
+
+
+def _status_verb(before: str, after: str) -> str:
+    if after == "kept":
+        return "Porta avanti"
+    if after == "discarded":
+        return "Scarta"
+    return "Non portare avanti" if before == "kept" else "Ripristina"
+
+
+def undo_label(plan: dict, nodes_by_id: dict[str, dict], letters: dict[str, str]) -> str:
+    """Italian label of the author action ``plan`` would undo, e.g. «Porta avanti “Naturale”».
+
+    Shown next to «Annulla». Titles are untrusted text: only quoted, bounded."""
+    def name(node_id: str | None) -> str:
+        node = nodes_by_id.get(node_id) if node_id else None
+        return f"“{node_label(node, letters)}”" if node is not None else "una proposta"
+
+    def count(n: int) -> str:
+        return "1 proposta" if n == 1 else f"{n} proposte"
+
+    created = plan["discard"]
+    if plan["kind"] == "status":
+        rows = plan["revert"]
+        verbs = {_status_verb(r["before"], r["after"]) for r in rows}
+        if len(rows) == 1:
+            label = f"{verbs.pop()} {name(rows[0]['node_id'])}"
+        elif len(verbs) == 1:
+            label = f"{verbs.pop()} {count(len(rows))}"
+        else:
+            label = f"Cambia lo stato di {count(len(rows))}"
+    elif plan["kind"] == "derive":
+        if len(created) == 1:
+            origin = (nodes_by_id.get(created[0]) or {}).get("derived_from")
+            label = f"Modifica {name(origin)}"
+        else:
+            label = f"Modifica {count(len(created))}"
+    else:
+        label = f"Aggiungi {name(created[0])}" if len(created) == 1 else f"Aggiungi {count(len(created))}"
+    return _short(label, MAX_UNDO_LABEL_CHARS)
 
 
 def limit_ok(count: int, key: str) -> bool:

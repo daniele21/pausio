@@ -41,10 +41,13 @@ ROUTES: dict[tuple[str, str], str] = {
     ("POST", "requests/cancel"): "cancel_request",
     ("POST", "finals/approve"): "approve_finals",
     ("POST", "finals/export"): "export_finals",
+    ("POST", "settings"): "save_settings",
+    ("POST", "takes/prepare"): "prepare_takes",
 }
 # Human approval must come from the Studio page itself: an Origin header is
 # mandatory (not merely "matching when present").
-REQUIRE_ORIGIN = frozenset({"approve_finals", "create_request", "cancel_request", "undo", "create_project"})
+REQUIRE_ORIGIN = frozenset({"approve_finals", "create_request", "cancel_request", "undo", "create_project",
+                            "save_settings"})
 INT_QUERY_ARGS = frozenset({"since_version"})
 LIST_QUERY_ARGS = frozenset({"sections"})
 
