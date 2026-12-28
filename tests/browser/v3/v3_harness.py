@@ -36,7 +36,7 @@ from pausio.local_mcp import StudioClient, call_tool  # noqa: E402
 from pausio.media_library import MediaLibrary  # noqa: E402
 from pausio.studio import StudioWorkspace, create_server  # noqa: E402
 
-STUDIO_HTML = ROOT / "src" / "pausio" / "studio_static" / "workflow" / "studio.html"
+STUDIO_HTML = ROOT / "src" / "pausio" / "studio_static" / "app" / "studio.html"
 HEADLESS_SHELL = Path.home() / "Library/Caches/ms-playwright/chromium_headless_shell-1194/chrome-mac/headless_shell"
 VIEWPORTS = [(1440, 900), (1024, 768), (390, 844), (320, 700)]
 UI_TIMEOUT_MS = 30_000
