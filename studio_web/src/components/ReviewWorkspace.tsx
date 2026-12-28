@@ -203,22 +203,22 @@ export function ReviewWorkspace({
                 {videoChoices.length} direzioni scelte in Fase 3
               </p>
               <p className="wf-muted" style={{ margin: '2px 0 0', fontSize: '12px' }}>
-                Applica una direzione su questa variante per provarla, oppure crea varianti
-                separate per renderizzarle ed esportarle tutte.
+                Prova una proposta qui. Crea varianti solo se vuoi proseguire con montaggi indipendenti.
               </p>
             </div>
             {onBranchVideoChoices ? (
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-outline btn-sm"
                 disabled={busy || isJobRunning}
                 onClick={() => {
+                  if (!window.confirm('Creare copie indipendenti delle proposte selezionate? Per confrontarle puoi restare nel montaggio corrente.')) return;
                   void onBranchVideoChoices().then((res) => {
                     setBranchedVariants(res.created);
                   });
                 }}
               >
-                Crea {videoChoices.length} varianti esportabili
+                Crea {videoChoices.length} varianti separate
               </button>
             ) : null}
           </div>

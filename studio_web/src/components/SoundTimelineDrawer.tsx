@@ -412,6 +412,7 @@ export function SoundTimelineDrawer({
     const width = el.getBoundingClientRect().width;
     if (width <= 0) return;
 
+    const pointerId = e.pointerId;
     const originX = e.clientX;
     const initStart = clip.start_ms;
     const initSource = clip.source_start_ms ?? 0;
@@ -430,6 +431,7 @@ export function SoundTimelineDrawer({
     };
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       const dx = ev.clientX - originX;
       if (!dragMovedRef.current && Math.abs(dx) < 3) return;
       dragMovedRef.current = true;
@@ -479,11 +481,16 @@ export function SoundTimelineDrawer({
       setDragPreview(latest);
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       setDragPreview(null);
+      if (ev.type === 'pointercancel') {
+        dragMovedRef.current = false;
+        return;
+      }
       if (dragMovedRef.current) {
         void commitDirectUpdate(clip, latest);
       } else if (mode === 'move') {

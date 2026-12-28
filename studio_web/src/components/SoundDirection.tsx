@@ -178,6 +178,7 @@ export function SoundDirection({
               {plan.smart_mix.ceiling_db} dBFS
             </p>
           )}
+          {plan.commands.length > 0 && <p className="wf-muted">Solo audio. Tagli, titoli, sottotitoli e grafica restano invariati.</p>}
           {plan.commands.length > 0 ? (
             <div className="sp-action-row">
               <button className="btn btn-primary btn-sm" type="button" onClick={() => run(true)}>
