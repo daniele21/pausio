@@ -17,7 +17,11 @@ For every call this module, in order:
    ``production_tree_service`` with ``access`` (the service assigns
    actor/origin and refuses human-only functions and writes on approved finals);
 5. applies the MCP allowlisted projection (take labels, i.e. the author's
-   original file names, become neutral ordinals as in the legacy take tools).
+   original file names, become neutral ordinals as in the legacy take tools;
+   the overview lists the session composition catalog without labels;
+   ``pausio_get_job`` adds ``analysis_job``, the preparation/sampling/analysis
+   job this grant started through the legacy tools that stay, see
+   ``director_project_tools``).
 
 ``ProductionError`` and any other failure become a bounded ``{"tool_error":
 {"error", "code", "details"?, "latest"?}}`` envelope (no paths, no stack
@@ -72,6 +76,7 @@ _CLASS = {
 MAX_MESSAGE_CHARS = 300
 MAX_DETAILS = 32
 MAX_LATEST_BYTES = 4096
+MAX_CATALOG_ROWS = 200
 MAX_BRAND_PROFILES = 64
 MAX_BRAND_BYTES = 256 * 1024
 _INTERNAL = "Errore interno. Controlla il terminale di Pausio."
@@ -113,7 +118,14 @@ def handle(studio: Any, access: Any, operation: str, args: Any) -> dict:
         if not isinstance(result, dict):
             raise ProductionError("internal", _INTERNAL)
         if operation == "pausio_get_overview":
-            result = _project_overview(result)
+            result = _project_overview(result, studio, access)
+        if operation == "pausio_get_job":
+            # The preparation/sampling/analysis job this grant started through
+            # the legacy tools that stay (VAD benchmark, face, HyperFrames, …).
+            from .director_project_tools import job_view
+            analysis = job_view(studio, access)
+            if analysis is not None:
+                result = {**result, "analysis_job": analysis}
         if operation in ("pausio_get_proposal_frame", "pausio_get_proposal_audio") and (
                 not access.summary().get("active") or not access.project):
             # Never hand out media bytes once the grant is gone (legacy rule).
@@ -151,17 +163,28 @@ def tool_error(exc: ProductionError) -> dict:
     return {"tool_error": out}
 
 
-def _project_overview(tree: dict) -> dict:
+def _project_overview(tree: dict, studio: Any = None, access: Any = None) -> dict:
     """Allowlisted MCP projection of ``TreeProjection``: take labels are the
     author's original file names, which the MCP boundary never returns (same
     rule as pausio_list_takes / pausio_get_take_evidence). Takes keep their
-    order and asset_id; the label becomes a neutral ordinal."""
+    order and asset_id; the label becomes a neutral ordinal. A full projection
+    also lists the session composition catalog (sha256, generated filename,
+    role, size; never the label) that the grant covers, so look and sound
+    proposals can reference existing assets (plan §5.2 "catalogo asset")."""
     takes = tree.get("takes")
     if not isinstance(takes, list):
         return tree
     neutral = [{**take, "label": f"Take {index}"} if isinstance(take, dict) and "label" in take else take
                for index, take in enumerate(takes, start=1)]
-    return {**tree, "takes": neutral}
+    out = {**tree, "takes": neutral}
+    if studio is not None and access is not None and "composition_assets" not in tree:
+        from .director_project_tools import catalog_view
+        with studio.library() as lib:
+            access.refresh_composition(lib)
+            rows = catalog_view(studio, lib, access.session, MAX_CATALOG_ROWS + 1)
+        out["composition_assets"] = [row for row in rows if row["sha256"] in access.composition][:MAX_CATALOG_ROWS]
+        out["composition_truncated"] = len(rows) > MAX_CATALOG_ROWS
+    return out
 
 
 def _authorize(access: Any, args: Any) -> None:

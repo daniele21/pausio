@@ -8,7 +8,8 @@
 | Generated overlay SVG/HTML/text | Untrusted programmatic data | Validated typed asset only | Sanitize/convert offline; forbid scripts/foreignObject/external references |
 | Edit command | Untrusted model output | Limited supported types | Revision, source hash, schema, limits, undo history |
 | Runner job | Expensive and privileged | Not in initial MCP | Approved ID, quotas, least token scopes, explicit confirmation |
-| Export MP4 | User-visible high impact | Not in initial MCP | Explicit review/approval, controlled destination |
+| Export MP4 | User-visible high impact | Legacy: never from MCP; v3: only author-approved, unchanged finals | Human-only approval bound to the composed digest; file stays local, Studio-only download |
+| Project grant scope (v3) | Capability token | Explicit Studio start only | Exact scope compare, every take of one session, closed `project` argument branches, per-minute + hourly budgets, revocation ends media mid-request |
 | Arbitrary URL/Shell/FFmpeg expression | Dangerous | NEVER | Reject; no generic executor |
 
 ## Attack patterns / response

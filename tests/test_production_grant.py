@@ -117,7 +117,11 @@ class ProjectGrantLiveTests(unittest.TestCase):
         self.assertTrue(summary["until_revoked"])
         self.assertIsNone(summary["last_seen_at"])
         self.assertNotIn("variant", summary)
-        self.assertNotIn("asset_upload", summary)
+        # Like the full variant grant, bounded AI imports and the session
+        # composition catalog are part of the one explicit start (track D2).
+        self.assertIs(summary["asset_upload"], True)
+        self.assertEqual(summary["composition_count"], 0)
+        self.assertNotIn("edit", summary)
 
     def test_grant_covers_every_take_or_nothing(self):
         bad = [

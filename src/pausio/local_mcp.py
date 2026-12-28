@@ -19,7 +19,7 @@ from urllib.parse import quote, urlencode
 from typing import Any, TextIO
 
 from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, MONTAGE_TOOLS, TOOLS, PRODUCTION_TOOL_NAMES,
-                                      capabilities_report, check_production_arguments, pause_analysis_branch,
+                                      capabilities_report, check_production_arguments, tool_argument_branch,
                                       project_projection)
 from pausio.production_contract import ERROR_CODES
 from pausio.montage_command_catalog import CommandLookupError
@@ -255,11 +255,12 @@ def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
             schema = tool["inputSchema"]
             if not set(schema.get("required", schema["properties"])) <= set(arguments) <= set(schema["properties"]):
                 raise MCPToolError("Invalid session arguments")
-            if name == "pausio_analyze_montage_pauses":
-                try:
-                    pause_analysis_branch(arguments)
-                except ValueError as exc:
-                    raise MCPToolError(str(exc)) from None
+            # Exactly one declared argument branch (variant grant or v3 project
+            # grant); Studio checks the branch again and never trusts the bridge.
+            try:
+                tool_argument_branch(name, arguments)
+            except ValueError as exc:
+                raise MCPToolError(str(exc)[:300]) from None
             return studio.request("POST", "/api/library/session-tools", {"operation": name, "arguments": arguments})
     if name in {"pausio_get_scene_templates", "pausio_list_assets", "pausio_get_project",
                 "pausio_get_transcript", "pausio_get_job_status",
@@ -300,9 +301,14 @@ def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
             raise MCPToolError("No transcript available; transcribe the video in Pausio Studio first")
         return {"media_id": state.get("media_id"), "transcript": state["transcript"]}
     if name == "pausio_list_shared_samples":
-        if arguments:
-            raise MCPToolError("No arguments allowed")
-        return studio.request("POST", "/api/library/read-pack", {})
+        if not arguments:
+            # Samples the author shared in Studio (separate pack consent).
+            return studio.request("POST", "/api/library/read-pack", {})
+        try:
+            tool_argument_branch(name, arguments)
+        except ValueError:
+            raise MCPToolError("Invalid sample listing: no arguments, or the project grant scope") from None
+        return studio.request("POST", "/api/library/session-tools", {"operation": name, "arguments": arguments})
     if name == "pausio_read_shared_sample":
         import re
         if (set(arguments) != {"scope","sample_id","kind"}
@@ -311,7 +317,10 @@ def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
                 or not re.fullmatch("s0[1-6]",arguments["sample_id"])
                 or arguments["kind"] not in ("frames","audio")):
             raise MCPToolError("Invalid sample request")
-        return studio.request("POST", "/api/library/read-pack", arguments)
+        # Studio decides by the scope: the project grant scope reads the
+        # project's samples under its budgets; any other scope is the separate
+        # Studio pack consent, exactly as before.
+        return studio.request("POST", "/api/library/session-tools", {"operation": name, "arguments": arguments})
     if name == "pausio_get_batch_status":
         if arguments:
             raise MCPToolError("No arguments allowed")

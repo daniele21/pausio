@@ -1,4 +1,13 @@
-# AI Director — single scoped working grant (v11)
+# AI Director — single scoped working grant (v11) and project grant (v3)
+
+## Project grant (v3 proposal tree)
+
+Decision: ADR «Albero delle proposte v3» in [DECISIONS.md](DECISIONS.md). On the v3 tree the AI Director holds one **project-scoped** grant: `POST /api/library/grant-session {session, assets: <every take>, text: true, prepare: true, director: "full", project: true}` from the exact-Origin Studio action (auto-started on loopback by owner policy, revocable per project). It covers every take, proposal and final video of the session, the session composition catalog and bounded AI imports. It is volatile (process lifetime, never persisted), ends only on revocation, replacement or Studio shutdown, and **approving a final video does not end it** (the approved video becomes read-only for the agent). The Director authors every proposal, may start the export only of finals the author approved and that are unchanged (`approved_digest == composed_digest`), and can never approve, undo, create/cancel requests, create projects or grant, widen, renew or revoke access. Per-minute limits and the rolling hourly caps (120 frames, 40 audio) still apply.
+
+Under this grant the v3 tools (`pausio_get_overview`, `pausio_propose`, …) and every legacy tool that stays in the v3 catalog are usable: take frames/audio, sample batches (no separate consent), take evidence for up to 8 takes, preparation options, sound library and audition, sound planning on a look node and sound QC on a sound node, asset import, HyperFrames, VAD benchmark and stable face framing on a node. These take `scope` and never `variant`/`revision` (argument branch `project`, `pausio_get_capabilities` → `tool_argument_branches`); analysis job results arrive in `pausio_get_job` → `analysis_job`. Tool shapes: [TOOL_CATALOG.md §11](TOOL_CATALOG.md#11-albero-delle-proposte-v3-tool-di-progetto).
+
+## Variant grant (legacy v11, until the switch)
+
 
 Decision (v3 Studio): one explicit **Avvia AI Director** action authorizes the full bounded editing workflow for the selected takes and one unapproved variant: text, preparation, source/preview frames and short audio excerpts, the current and subsequently added composition catalog of the selected session, small AI imports (512 KiB per file), direct validated draft edits and previews. No individual permission switches, per-asset consent or manual renewal. The grant remains volatile until revocation, replacement, final confirmation or Studio shutdown. No full media, arbitrary paths/URLs, network inference, final confirmation or export authority; no MCP tool may mint, widen or extend a grant. Authentication of the tunnel remains independent.
 

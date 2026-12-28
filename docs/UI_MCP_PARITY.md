@@ -47,7 +47,13 @@ Claude client has exercised this surface yet.
 | Export confirmed videos | `pausio_export_final_videos` | `export_finals` | Only approved and unchanged finals (service check); output stays local; 4/min |
 | Download | — | `GET /api/v3/media` (Studio) | **Studio only**; no bytes to the client |
 | Brand kit (Risorse) | `pausio_get_brand_kit` | `editorial_workflow_service.list_brand_profiles` | Read-only, ≤64 profiles / 256 KiB; create/edit/delete brands **human-only** |
-| Sound library, asset import, HyperFrames, take frames/audio | legacy tools (stay) | existing services | Still **variant-bound**: not usable under the project grant yet (gap) |
+| Girato: view/listen to takes, sample batches | `pausio_get_take_frame`, `pausio_get_take_audio`, `pausio_prepare_samples` → `pausio_list_shared_samples`/`pausio_read_shared_sample` (project branch) | existing JPEG/WAV extraction, evidence pack (`director_project_tools`) | SOURCE ms; no separate consent under the project grant; 12 frames + 4 audio/min, 120/40 per hour; new batch replaces the project's previous one |
+| Take words for several takes | `pausio_get_take_evidence` `asset_ids` (≤8) | `studio.evidence` | Same text access; ≤3 MiB |
+| Risorse: asset import, catalog | `pausio_import_montage_asset` (project branch), `pausio_get_overview.composition_assets` | `composition_assets.ingest/catalog` | ≤512 KiB, 4/min; labels never returned |
+| HyperFrames title | `pausio_generate_hyperframes_asset` (project branch) | `hyperframes_job` session-level | Result + typed command in `pausio_get_job.analysis_job`; placed only through a look proposal |
+| Sound library, audition, sync | `pausio_get_sound_library`, `pausio_audition_brand_sound`, `pausio_sync_sound_library` (project branch) | `sound_library` | Catalog only; settings live in each sound proposal |
+| Sound placement aid / sound QC | `pausio_plan_sound_direction` (look `node_id`), `pausio_check_sound_quality` (sound `node_id`) | `compose_tape` + `sound_director.plan` / `sound_quality.report` | Advisory; director options are not stored in the proposal |
+| VAD benchmark, stable face framing | `pausio_analyze_montage_pauses` (`project_benchmark`), `pausio_analyze_montage_face` (`node_id` + `clip_index`) | same analysis code in the Studio job slot | Results in `pausio_get_job.analysis_job`; Silero/OpenCV optional |
 
 Grant and trust-boundary contract (tested in `tests/test_production_grant.py`
 on live loopback HTTP and in `tests/test_production_mcp.py`):
@@ -63,8 +69,11 @@ on live loopback HTTP and in `tests/test_production_mcp.py`):
   return file names; Studio shows the real labels.
 - The project grant does not unlock legacy variant tools: montage tools need a
   variant edit grant (`bound`), and legacy `create/duplicate_variant` are
-  refused; `pausio_list_variants`, take listing, take evidence and take
-  preparation work on every take.
+  refused; `pausio_list_variants` reads. Every tool that "stays" (plan §5.2)
+  works under the project grant through its `project` argument branch
+  (`TOOL_ARGUMENT_BRANCHES`, no variant/revision), tested live in
+  `tests/test_production_mcp_analysis.py`; legacy variant branches are
+  unchanged and refused under the project grant.
 - Forged human-only operation names through `/api/library/session-tools` are
   refused, and the service refuses `HUMAN_ONLY` functions for any `access`.
 - Errors: `{tool_error: {error ≤300, code ∈ ERROR_CODES, details ≤32, latest ≤4 KiB}}`
@@ -73,9 +82,9 @@ on live loopback HTTP and in `tests/test_production_mcp.py`):
 - Capability non-regression: `LEGACY_TOOL_DESTINATIONS` maps all 69 legacy
   tools to "stays" or v3 tools; the test fails on an unmapped or dangling tool.
 
-Known gaps (track D): no v3 tool for `cancel_render`; source take frames/audio,
-asset import, sound library, face/pause analysis and HyperFrames remain
-variant-bound; the excerpt's effective window is not in the contract
+Known gaps (track D/D2): no v3 tool for `cancel_render`; scene recipe
+expansion (`validate_montage_edits {recipe}`) has no project-grant equivalent;
+sound QC does not know the planner's director options; the excerpt's effective window is not in the contract
 (frame/audio on an excerpt fail closed with `conflict` when the rendered
 duration differs from the requested window); real-client smoke not done.
 
