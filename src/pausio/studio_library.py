@@ -1004,6 +1004,8 @@ class SessionStudio:
                 raise LibraryError("Job non valido.")
             self.job_scope = request_scope
             self.job = {"status": "running", "kind": kind, "done": 0, "total": total, "error": None, "results": [], "failed": 0, "session": body["session"]}
+            if kind in ("preview", "export"):
+                self.job.update(variant=body["variant"], revision=body["revision"])
             if kind == "range":
                 self.job["window"] = {"start_ms": body["start_ms"], "duration_ms": body["duration_ms"]}
             if kind in ("proxy", "audio-qc", "transcript"):

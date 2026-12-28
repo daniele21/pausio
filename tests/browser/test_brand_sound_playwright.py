@@ -286,12 +286,15 @@ class SoundStudioTest(unittest.TestCase):
                                       timeout=30000) as report:
                 page.get_by_role("button", name="Genera", exact=True).click()
             self.assertTrue(report.value.ok)
+            self.assertTrue(report.value.json()["metrics"]["preview_measured"])
+            expect(page.get_by_text("Generazione anteprima avviata", exact=False)).not_to_be_attached()
             expect(page.get_by_role("button", name="Conferma", exact=True)).to_be_enabled()
             with studio.library() as lib:
                 self.assertFalse(studio._tape(lib, "shoot", "secondo-mix").view.approved)
                 self.assertEqual(studio._tape(lib, "shoot", "demo").as_dict(), approved)
             page.get_by_role("button", name="Conferma", exact=True).click()
             page.get_by_role("button", name="Esporta MP4", exact=True).click()
+            expect(page.locator(".qcd-undo-banner")).not_to_be_attached()
             download = page.get_by_role("link", name="Scarica MP4")
             expect(download).to_be_visible(timeout=30000)
             with page.expect_download() as file:

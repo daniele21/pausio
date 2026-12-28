@@ -55,7 +55,7 @@ export function ReviewWorkspace({
   const [soundDrawerOpen, setSoundDrawerOpen] = useState(false);
   const [playerTimeMs, setPlayerTimeMs] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [undoNotice, setUndoNotice] = useState<QuickCutUndoState | null>(null);
+  const [undoNotice, setUndoNotice] = useState<(QuickCutUndoState & { appliedRevision: number }) | null>(null);
   const [branchedVariants, setBranchedVariants] = useState<
     WorkflowBranchChoicesResult['created']
   >([]);
@@ -304,10 +304,16 @@ export function ReviewWorkspace({
       <QuickCutBanner
         workflow={workflow}
         revision={revision}
-        notice={undoNotice}
+        notice={synced && !approved && !blocked && undoNotice?.appliedRevision === revision ? undoNotice : null}
         onDismiss={() => setUndoNotice(null)}
       />
 
+      {job.status === 'error' && (job.kind === 'preview' || job.kind === 'export') &&
+        job.session === workflow.session && job.variant === workflow.variant && job.revision === revision &&
+        <div className="wf-banner wf-banner-error" role="alert">
+          {job.kind === 'preview' ? 'Anteprima non riuscita. ' : 'Esportazione non riuscita. '}
+          {job.error || 'Riprova.'}
+        </div>}
       {isJobRunning ? (
         <div className="wf-banner wf-banner-info wf-banner-compact" role="status">
           <span
@@ -545,6 +551,7 @@ export function ReviewWorkspace({
             onSaved={({ commandsCount }) => {
               setUndoNotice({
                 phase: 'review',
+                appliedRevision: revision + (commandsCount ?? 1),
                 commandsCount,
                 text: 'Modifica applicata al montaggio finale.',
               });
@@ -565,6 +572,7 @@ export function ReviewWorkspace({
             onChanged={(text) => {
               setUndoNotice({
                 phase: 'review',
+                appliedRevision: revision + 1,
                 commandsCount: 1,
                 text,
               });

@@ -517,6 +517,9 @@ export interface ProjectSummary {
 }
 
 export interface JobState {
+  session?: string;
+  variant?: string;
+  revision?: number;
   status: 'idle' | 'running' | 'queued' | 'done' | 'error';
   kind: string | null;
   done: number;

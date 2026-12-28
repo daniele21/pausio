@@ -378,7 +378,7 @@ export function App() {
       }
       try {
         await startMediaJob('preview', result.workflow.session, result.workflow.variant, result.revision);
-        setNotice({kind: 'success', text: 'Montaggio aggiornato. Anteprima richiesta.'});
+        setNotice(null);
       } catch (err) {
         setNotice({kind: 'error', text: 'Montaggio salvato. Riprova a generare l’anteprima. ' + (err instanceof Error ? err.message : '')});
       } finally { invalidateAll(); }
@@ -456,14 +456,9 @@ export function App() {
   const jobMutation = useMutation({
     mutationFn: (kind: 'preview' | 'export') =>
       startMediaJob(kind, session, variant, project?.revision ?? workflow?.revision ?? 0),
-    onSuccess: (_data, kind) => {
-      setNotice({
-        kind: 'info',
-        text:
-          kind === 'preview'
-            ? 'Generazione anteprima avviata…'
-            : 'Esportazione MP4 avviata…',
-      });
+    onSuccess: () => {
+      // The job status and its result belong to the review pane.
+      setNotice(null);
       invalidateAll();
     },
     onError: (err: Error) => {
@@ -594,7 +589,7 @@ export function App() {
       <dialog className="director-consent" ref={consent} aria-label="Autorizza AI Director">
         <h2>Autorizza AI Director</h2>
         <p>Consenti alla chat collegata di preparare e leggere le trascrizioni di {readyAssetsCount} video
-          del progetto «{session}» e di proporre e applicare modifiche alla bozza «{variant}».
+          del progetto «{session}» e di aggiungere piccoli file multimediali, proporre modifiche e applicarle alla bozza «{variant}».
           La conferma finale resta a te. Puoi revocare l’accesso dalla barra in alto.</p>
         {mcpAccess?.active && <p>Questa autorizzazione sostituisce quella attiva.</p>}
         <form method="dialog">
