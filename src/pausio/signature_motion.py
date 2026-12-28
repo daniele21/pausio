@@ -50,6 +50,37 @@ def _editorial_rows(text, topic):
     return None
 
 
+def _questions(text, topic):
+    """Keep the introduction and each of two questions in separate groups."""
+    if text.count("?") != 2 or not text.endswith("?"):
+        return None
+    intro, sep, rest = text.partition(". ")
+    if not sep or "?" in intro:
+        return None
+    first, second, _ = rest.split("?")
+    if not first.strip() or not second.strip():
+        return None
+    parts = [intro + ".", first.strip() + "?", second.strip() + "?"]
+    groups = [_editorial_rows(part, topic) for part in parts]
+    if not all(groups):
+        return None
+    # Avoid leaving an article at the end of a line or an isolated last word.
+    for rows, _, _, _ in groups:
+        for i in range(len(rows) - 1, 0, -1):
+            before, _, last = rows[i-1].rpartition(" ")
+            if not before or (" " in rows[i] and last.lower() not in {"i", "il", "la", "le", "gli", "un", "una"}):
+                continue
+            candidate = last + " " + rows[i]
+            if len(_editorial_rows(candidate, topic)[0]) == 1:
+                rows[i-1], rows[i] = before, candidate
+    count = sum(len(group[0]) for group in groups)
+    if count > 9:
+        return None
+    gap = min(113, 810 // count)
+    size = min(gap, *(group[1] for group in groups))
+    return [group[0] for group in groups], size, gap
+
+
 def compose(config):
     dark = config["template"] == "B"
     text = config["text"]
@@ -72,7 +103,16 @@ def compose(config):
 
     if config.get("topic"):
         line(config["topic"].upper(), 290 if fit else 350, 0, fit[3] if fit else 36, "#AEBBD0" if dark else "#145BFF")
-    if fit:
+    questions = _questions(text, config.get("topic") or "") if fit else None
+    if questions:
+        groups, size, gap = questions
+        y = 790 - (sum(map(len, groups)) - 1) * gap // 2 - 43
+        for index, group in enumerate(groups):
+            for row in group:
+                line(row, y, (30, 240, 460)[index], size, "#145BFF" if index else "#081333")
+                y += gap
+            y += 43
+    elif fit:
         rows, size, gap, _ = fit
         for i, row in enumerate(rows):
             line(row, round(815 + (i-(len(rows)-1)/2)*gap), 80+i*min(175, 1050//len(rows)),
