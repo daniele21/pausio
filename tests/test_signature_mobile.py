@@ -20,3 +20,13 @@ class SignatureMobileTest(unittest.TestCase):
 
     def test_navy_contrast(self):
         self.assertTrue(compose({"template": "B", "text": "Locale ≠ Cloud"})[1])
+
+    def test_questions_are_separate_and_fit_above_footer(self):
+        from pausio.signature_motion import _questions
+        text = "Prima di scegliere un’AI, fatti due domande. Dove finiscono i tuoi dati? Chi sceglie il modello?"
+        groups, size, gap = _questions(text, "AI Locale sul tuo telefono")
+        self.assertEqual(groups[1:], [["Dove finiscono", "i tuoi dati?"], ["Chi sceglie", "il modello?"]])
+        self.assertEqual(" ".join(row for group in groups for row in group), text)
+        self.assertGreaterEqual(size, 110)
+        self.assertLessEqual(sum(map(len, groups))*gap + 86, 900)
+        self.assertIsNone(_questions("Una sola domanda?", "AI"))
