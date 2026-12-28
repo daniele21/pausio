@@ -33,7 +33,8 @@ COVERAGE_STATUSES = ("included", "excluded", "missing_transcript", "unusable")
 EDGE_STATUSES = ("ok", "tight", "clipped", "unknown")
 WARNING_SEVERITIES = ("error", "warning")
 
-RENDER_KINDS = ("excerpt", "preview")
+RENDER_KINDS = ("excerpt", "preview")          # what render() accepts
+QUEUE_KINDS = ("excerpt", "preview", "export")  # RenderItem.kind (export is started via export_finals)
 JOB_STATUSES = ("none", "queued", "running", "ready", "failed", "cancelled")
 EXPORT_STARTERS = ("author", "director")
 
@@ -53,6 +54,7 @@ ERROR_CODES = (
     "stale_version",      # 409 expected version no longer current; see latest
     "conflict",           # 409 concurrent change or digest mismatch
     "busy",               # 409 queue full or exclusive job running
+    "rate_limited",       # 429 per-grant/per-minute budget exhausted; retry later
     "not_implemented",    # 501 contract defined, implementation pending
     "internal",           # 500 unexpected server failure (details never leak paths)
 )
@@ -65,6 +67,7 @@ ERROR_HTTP_STATUS = {
     "stale_version": 409,
     "conflict": 409,
     "busy": 409,
+    "rate_limited": 429,
     "not_implemented": 501,
     "internal": 500,
 }
@@ -76,7 +79,9 @@ LIMITS = {
     "proposals_per_call": 16,
     "nodes_per_project": 2000,
     "node_payload_bytes": 64 * 1024,
-    "clips_per_node": 96,
+    # The v11 renderer opens one decoder per clip (media.py, MAX_MULTI_CLIPS=24);
+    # raising this needs batched pre-concat first (backlog), not a bigger number.
+    "clips_per_node": 24,
     "commands_per_node": 48,
     "title_chars": 120,
     "summary_chars": 240,

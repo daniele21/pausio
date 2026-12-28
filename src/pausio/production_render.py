@@ -116,7 +116,7 @@ def director_limit(access: Any, session: str, op: str) -> None:
         while queue and queue[0] <= now - 60:
             queue.popleft()
         if len(queue) >= DIRECTOR_PER_MINUTE[op]:
-            raise ProductionError("busy", "Limite di richieste dell'AI Director raggiunto: riprova tra un minuto.")
+            raise ProductionError("rate_limited", "Limite di richieste dell'AI Director raggiunto: riprova tra un minuto.")
         queue.append(now)
 
 

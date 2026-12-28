@@ -30,6 +30,7 @@ ENUMS = {
     "EDGE_STATUSES": ("EdgeStatus", c.EDGE_STATUSES),
     "WARNING_SEVERITIES": ("Severity", c.WARNING_SEVERITIES),
     "RENDER_KINDS": ("RenderKind", c.RENDER_KINDS),
+    "QUEUE_KINDS": ("QueueKind", c.QUEUE_KINDS),
     "JOB_STATUSES": ("JobStatus", c.JOB_STATUSES),
     "EXPORT_STARTERS": ("ExportStarter", c.EXPORT_STARTERS),
     "DERIVE_KINDS": ("DeriveKind", c.DERIVE_KINDS),
