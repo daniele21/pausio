@@ -1,4 +1,4 @@
-"""Single registration point for the v3 HTTP routes (`/api/v3/*`, `/studio`).
+"""Single registration point for the v3 HTTP routes (`/api/v3/*`, `/`, `/studio`).
 
 Frozen M0 wiring (docs/PRODUCTION_TREE_API.md §2). ``studio.py`` delegates
 every ``/api/v3/`` request here; route handlers call
@@ -132,10 +132,10 @@ def _media(handler: Any, studio: Any, headers_only: bool) -> None:
 
 
 def serve_page(handler: Any, static_dir: Path) -> None:
-    """Serve the compiled v3 single-page app at `/studio`."""
-    workflow_dir = (static_dir / "workflow").resolve()
-    target = workflow_dir / "studio.html"
-    if target.is_symlink() or not target.is_file() or not str(target).startswith(str(workflow_dir) + os.sep):
+    """Serve the compiled v3 single-page app at `/` (alias `/studio`)."""
+    app_dir = (static_dir / "app").resolve()
+    target = app_dir / "studio.html"
+    if target.is_symlink() or not target.is_file() or not str(target).startswith(str(app_dir) + os.sep):
         handler._failed(404, "Studio v3 non compilato. Esegui `npm run build` in studio_web.")
         return
     try:
