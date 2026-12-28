@@ -48,6 +48,25 @@ def _excerpt(sentence: str, match: re.Match[str], limit: int = 80) -> str:
     return text or match.group(0)
 
 
+def literal_signal(text: str) -> tuple[str, int, str] | None:
+    """Literal-pattern class of one reviewed text: ``(kind, priority, snippet)``.
+
+    File/config names (``code``) win over numbers (``stat``), which win over
+    practical-step openers (``tip``). Pattern matching only, never semantic;
+    ``snippet`` is an exact substring of ``text``.
+    """
+    code = _CODE.search(text)
+    if code:
+        return "code", 88, code.group(0)
+    statistic = _NUMBER.search(text)
+    if statistic:
+        return "stat", 92, _excerpt(text, statistic)
+    tip = _TIP.search(text)
+    if tip:
+        return "tip", 70, _excerpt(text, tip)
+    return None
+
+
 def propose_editorial_plan(
     *, segments: list[dict], captions: list[dict], existing_graphics: list[dict],
     existing_fx: list[dict], transcript: dict | None, preset: str,
@@ -98,20 +117,10 @@ def propose_editorial_plan(
                         if s["start_ms"] <= a and b <= s["end_ms"]), None)
         if segment is None or b-a < 500:
             continue
-        code = _CODE.search(text)
-        statistic = _NUMBER.search(text)
-        tip = _TIP.search(text)
-        if code:
-            kind, match, priority = "code", code, 88
-            snippet = code.group(0)
-        elif statistic:
-            kind, match, priority = "stat", statistic, 92
-            snippet = _excerpt(text, statistic)
-        elif tip:
-            kind, match, priority = "tip", tip, 70
-            snippet = _excerpt(text, tip)
-        else:
+        signal = literal_signal(text)
+        if signal is None:
             continue
+        kind, priority, snippet = signal
         start = a
         end = min(b, a + 2500)
         if end-start < 500:
