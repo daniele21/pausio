@@ -42,6 +42,20 @@ class SoundDirectionTests(unittest.TestCase):
         self.cfg["hook_ms"] = 2000
         self.profile = {"outro": "B", "version": 1, "settings": self.settings}
 
+    def test_sound_guard_rejects_visual_changes_and_approval(self):
+        from dataclasses import fields, replace
+        from pausio.project_commands import _check_sound_edit, ProjectFormatError
+
+        before = draft().view
+        for field in fields(before):
+            if field.name in {"audio_mix", "audio_clips", "approved"}:
+                continue
+            with self.subTest(field=field.name), self.assertRaises(ProjectFormatError):
+                _check_sound_edit(before, replace(before, **{field.name: object()}))
+        with self.assertRaises(ProjectFormatError):
+            _check_sound_edit(before, replace(before, approved=True))
+        _check_sound_edit(replace(before, approved=True), before)
+
     def test_replay_and_manual_preservation(self):
         tape = draft()
         plan = director.plan(tape, self.profile, ALL)

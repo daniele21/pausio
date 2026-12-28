@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any
 
 from pausio.captions import (
@@ -1415,6 +1415,17 @@ def _replay(media: dict, commands: tuple[dict, ...]) -> ProjectView:
     )
 
 
+def _check_sound_edit(before: ProjectView, after: ProjectView) -> None:
+    """Sound design may change the mix and placements, and invalidate approval."""
+    changed = [
+        f.name for f in fields(ProjectView)
+        if f.name not in {"audio_clips", "audio_mix", "approved"}
+        and getattr(before, f.name) != getattr(after, f.name)
+    ]
+    if changed or (after.approved and not before.approved):
+        raise ProjectFormatError("Modifica audio bloccata: " + ", ".join(changed or ["approved"]))
+
+
 class ProjectTape:
     """Event history + active cursor; redo tail is preserved in exported v2 projects.
 
@@ -1494,10 +1505,13 @@ class ProjectTape:
             {"id": event_id or uuid.uuid4().hex, "type": kind,
              "payload": copy.deepcopy(payload)},
         )
-        return ProjectTape(
+        candidate = ProjectTape(
             self.media, new_commands,
             history_cursor=len(new_commands), revision=self.revision + 1,
         )
+        if kind in {"audio.add", "audio.update", "audio.remove", "audio.clip.mix", "audio.mixer.configure"}:
+            _check_sound_edit(self.view, candidate.view)
+        return candidate
 
     def edit_plan(self, source: str) -> EditPlan | None:
         if self.is_multi_source:
