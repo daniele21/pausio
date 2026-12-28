@@ -435,6 +435,8 @@ class EvidenceServiceTests(unittest.TestCase):
     # ---------------------------------------------------------------- cut
 
     def test_cut_evidence_on_a_story(self):
+        # Deterministic WebRTC-only expectations; Silero is covered separately.
+        self.enterContext(patch.object(pe, "_silero_available", lambda: False))
         out = self.call("s1", "cut")
         self.assertEqual((out["kind"], out["node_stage"], out["for_stage"]), ("cut", "story", "cut"))
         self.assertTrue(out["review_only"] and out["text_included"] and out["parent_kept"])
@@ -599,7 +601,7 @@ class EvidenceServiceTests(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "stage_order")
         with self.assertRaises(ProductionError) as ctx:
             pe.get_evidence(self.studio, dict(args), access)
-        self.assertEqual(ctx.exception.code, "busy")
+        self.assertEqual(ctx.exception.code, "rate_limited")
         self.assertEqual(len(access.evidence_reads), pe.RATE_PER_MINUTE)
         for _ in range(pe.RATE_PER_MINUTE + 1):
             with self.assertRaises(ProductionError) as ctx:
@@ -854,3 +856,23 @@ class BoundTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SileroInstalledEvidence(unittest.TestCase):
+    """When the optional Silero extra is installed, its profiles must appear
+    and keep the guarded/raw invariant. Skipped otherwise (no download)."""
+
+    def test_profile_order_lists_all_silero_thresholds(self):
+        self.assertTrue({"silero:35", "silero:50", "silero:65"} <= set(pe.PROFILE_ORDER))
+
+    @unittest.skipUnless(pe._silero_available(), "silero-vad-lite not installed")
+    def test_silero_scores_run_on_real_audio(self):
+        from pausio.speech_trials import silero_scores
+        rate = 16000
+        samples = [int(8000 * math.sin(2 * math.pi * 220 * n / rate)) if (n // 8000) % 2 == 0 else 0
+                   for n in range(rate * 2)]
+        pcm = struct.pack(f"<{len(samples)}h", *samples)
+        scores = silero_scores(pcm)
+        self.assertTrue(scores)
+        self.assertTrue(all(0.0 <= float(x) <= 1.0 for x in scores))
+

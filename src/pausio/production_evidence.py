@@ -235,7 +235,7 @@ def _rate_limit(studio: Any, access: Any) -> None:
         try:
             limit(queue, RATE_PER_MINUTE)
         except LibraryError as exc:
-            raise ProductionError("busy", "Troppe letture di evidenze: riprova tra un minuto.") from exc
+            raise ProductionError("rate_limited", "Troppe letture di evidenze: riprova tra un minuto.") from exc
 
 
 def _silero_available() -> bool:
