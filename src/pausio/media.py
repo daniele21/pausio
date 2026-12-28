@@ -479,9 +479,14 @@ def render(
                                          else default_caption_config(caption_style))
         if config.get("behavior", config["preset"]) == "compact_vivo":
             c2 = config
-    ivory = bool(c2 and ivory_brand and
-                 not (scene_templates or graphic_overlays or image_overlays) and
-                 _ivory_layers_compatible(captions, videos))
+    ivory_beats = []
+    if c2 and ivory_brand:
+        from .avorio import visible_plan
+        ivory_beats = visible_plan(
+            captions, scenes=scene_templates or (), graphics=graphic_overlays or (),
+            images=[clip for _, clip in images], videos=[clip for _, clip in videos],
+        )
+    ivory = bool(ivory_beats)
     # Process transforms BEFORE concat and captions; this maintains stable
     # subtitle/safe-zone coordinates and source-time mapping.
     try:
@@ -781,7 +786,7 @@ def render(
                     stop_ms = sum(plan["window"]) if plan else output_ms
                     try:
                         stage(subtitle_file.parent, captions, c2, frame_offset,
-                              (stop_ms * 30 + 999)//1000, ivory=ivory)
+                              (stop_ms * 30 + 999)//1000, ivory=ivory, beats=ivory_beats)
                     except (ValueError, OSError) as exc:
                         raise MediaError(f"Rendering C2: {exc}") from exc
                 subtitle_file.write_text(

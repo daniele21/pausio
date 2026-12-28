@@ -18,7 +18,7 @@ from . import avorio
 from . import cut_review
 from . import style_profiles
 from . import timeline_remap
-from .project_commands import ProjectFormatError, multi_output_captions
+from .project_commands import ProjectFormatError, multi_output_captions, multi_output_graphics
 from .speech_integrity import load_evidence
 from typing import Any
 
@@ -1131,7 +1131,7 @@ def build_candidate_tape(
     base_digest = chain(tape)[tape.history_cursor]
     key_payload = json.dumps(
         {
-            "v": 1,
+            "v": 2 if (proposed.view.style_profile or {}).get("profile_id") == "ibrida_avorio" else 1,
             "size": [360, 640],
             "base": base_digest,
             "clips": applied_clips,
@@ -1222,6 +1222,10 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                 if (
                     analysis["phase"] == "video"
                     and (candidate.view.style_profile or {}).get("profile_id") == "ibrida_avorio"
+                    and candidate.view.style_profile.get("version") == 1
+                    and (candidate.view.caption_config or {}).get(
+                        "behavior", candidate.view.caption_style
+                    ) == "compact_vivo"
                 ):
                     cues = multi_output_captions(candidate)
                     rendered_visuals = [
@@ -1240,7 +1244,11 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                                 else f"Intestazione animata ({tag}) generata dal profilo ibrida_avorio"
                             ),
                         }
-                        for start, stop, tag, title in avorio.plan(cues)
+                        for start, stop, tag, title in avorio.visible_plan(
+                            cues, scenes=candidate.view.scene_templates,
+                            graphics=multi_output_graphics(candidate),
+                            images=candidate.view.image_overlays, videos=candidate.view.video_overlays,
+                        )
                     ]
             except (LibraryError, ProjectFormatError, OSError):
                 preview_token = None
