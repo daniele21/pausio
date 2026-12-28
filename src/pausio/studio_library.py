@@ -1261,67 +1261,7 @@ class SessionStudio:
                         tape = self._tape(lib, session, variant)
                         if tape.revision != body["revision"] or (kind == "export" and not tape.view.approved):
                             raise LibraryError("Il montaggio è cambiato; ripeti il render.")
-                        paths = self._check_sources(lib, session, tape, verify=True)
-                        clips = tape.view.clips
-                        segments = tuple(Interval(c["start_ms"], c["end_ms"]) for c in clips)
-                        inputs = tuple((paths[c["source"]["sha256"]], c["source"]["has_audio"]) for c in clips)
-                        output = self._artifact(lib, session, variant, tape, kind)
-                        if output.is_symlink():
-                            raise LibraryError("Destinazione non sicura.")
-                        duration = timeline_remap.total_output_ms(clips) + tail_ms(tape)
-                        lib._space(duration * 1600 + 8*1024**2)
-                        size = {"preview":(540,960), "review":(360,640), "export":(1080,1920)}[kind]
-                        with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as tmp:
-                            staged = Path(tmp) / "result.mp4"
-                            report = {}
-                            segments, inputs, options = self._render_inputs(tape, paths)
-                            render(inputs[0][0], staged, segments, size=size, audio_report=report, **options)
-                            if kind == "review" and staged.stat().st_size > 64*1024**2:
-                                raise LibraryError("Copia di revisione oltre 64 MiB.")
-                            info = probe(staged)
-                            if (abs(info.duration_ms-duration) > max(150, len(clips)*50) or
-                                    (info.width,info.height) != size or info.has_audio != (any(a for _, a in inputs) or bool(tape.view.audio_clips) or bool(tail_ms(tape)))):
-                                raise LibraryError("Render non coerente con durata, risoluzione o audio della timeline.")
-                            # SP-05: one decode pass for black/frozen/silent intervals of
-                            # exactly this file; best effort (readiness then says unknown).
-                            signal = None
-                            if kind in signal_qc.SIGNAL_KINDS:
-                                try:
-                                    signal = signal_qc.measure(staged, info.duration_ms, info.has_audio)
-                                except (MediaError, LibraryError, OSError):
-                                    signal = None
-                            # Verify originals once more before publishing; failure leaves the prior final unchanged.
-                            self._check_sources(lib, session, tape, verify=True)
-                            staged.chmod(0o600)
-                            report["ffmpeg"] = ffmpeg_identity()
-                            for row, clip in zip(report["clips"], clips):
-                                row["clip_id"] = clip["clip_id"]
-                            raw = json.dumps(report, ensure_ascii=False, allow_nan=False).encode("utf-8")
-                            if len(raw) > 64 * 1024:
-                                raise LibraryError("Report audio oltre il limite.")
-                            report_path = self._report_path(output, staged)
-                            if report_path.is_symlink():
-                                raise LibraryError("Destinazione report non sicura.")
-                            staged_report = Path(tmp) / "audio.json"
-                            with staged_report.open("xb") as f:
-                                os.fchmod(f.fileno(), 0o600)
-                                f.write(raw)
-                                f.flush()
-                                os.fsync(f.fileno())
-                            staged_report.replace(report_path)
-                            if kind in signal_qc.SIGNAL_KINDS:
-                                signal_qc.discard(output)  # never pair an old record with a new file
-                            staged.replace(output)
-                            if signal is not None:
-                                signal_qc.record(output, kind, signal, info.duration_ms)
-                        # Only dispose old derived renders for this exact variant/kind.
-                        for old in output.parent.glob(kind+"-*.mp4"):
-                            if old != output and re.fullmatch(kind+r"-[0-9a-f]{64}\.mp4", old.name) and not old.is_symlink():
-                                old.unlink(missing_ok=True)
-                        for old in output.parent.glob(kind+"-*-audio-*.json"):
-                            if old != report_path and re.fullmatch(kind+r"-[0-9a-f]{64}-audio-[0-9a-f]{64}\.json", old.name) and not old.is_symlink():
-                                old.unlink(missing_ok=True)
-                        self._record_measure(output, kind, report)
+                        self.render_artifact(lib, session, tape, self._artifact(lib, session, variant, tape, kind), kind)
                     self.job = {**self.job, "done": 1}
             self.job = {**self.job, "status": "done"}
         except ImportError:
@@ -1329,6 +1269,80 @@ class SessionStudio:
         except Exception as exc:
             self.job = {**self.job, "status": "error", "error": str(exc)[:180] if isinstance(exc, (LibraryError, ProjectFormatError))
                         else "Elaborazione non riuscita; originali e montaggio restano salvati."}
+
+    def render_artifact(self, lib, session, tape, output, kind, *, still_current=None):
+        """Encode ``tape`` with the one multi-take compiler into ``output``.
+
+        Verifies sources (SHA-256) before and after the encode, checks the
+        probed duration/size/audio, measures loudness (and black/frozen/silent
+        signal for previews) and atomically publishes the video with its audio
+        report; prior renders of the same kind in that folder are disposed.
+        Shared by variant renders (caller holds the writer lease) and the v3
+        render queue (``render_queue``), so there is one compile/verify/publish
+        path. ``still_current`` is called after the encode, before anything is
+        published; returning False discards the result. Returns the report.
+        """
+        paths = self._check_sources(lib, session, tape, verify=True)
+        clips = tape.view.clips
+        if output.is_symlink():
+            raise LibraryError("Destinazione non sicura.")
+        duration = timeline_remap.total_output_ms(clips) + tail_ms(tape)
+        lib._space(duration * 1600 + 8*1024**2)
+        size = {"preview":(540,960), "review":(360,640), "export":(1080,1920)}[kind]
+        with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as tmp:
+            staged = Path(tmp) / "result.mp4"
+            report = {}
+            segments, inputs, options = self._render_inputs(tape, paths)
+            render(inputs[0][0], staged, segments, size=size, audio_report=report, **options)
+            if kind == "review" and staged.stat().st_size > 64*1024**2:
+                raise LibraryError("Copia di revisione oltre 64 MiB.")
+            info = probe(staged)
+            if (abs(info.duration_ms-duration) > max(150, len(clips)*50) or
+                    (info.width,info.height) != size or info.has_audio != (any(a for _, a in inputs) or bool(tape.view.audio_clips) or bool(tail_ms(tape)))):
+                raise LibraryError("Render non coerente con durata, risoluzione o audio della timeline.")
+            # SP-05: one decode pass for black/frozen/silent intervals of
+            # exactly this file; best effort (readiness then says unknown).
+            signal = None
+            if kind in signal_qc.SIGNAL_KINDS:
+                try:
+                    signal = signal_qc.measure(staged, info.duration_ms, info.has_audio)
+                except (MediaError, LibraryError, OSError):
+                    signal = None
+            # Verify originals once more before publishing; failure leaves the prior final unchanged.
+            self._check_sources(lib, session, tape, verify=True)
+            if still_current is not None and not still_current():
+                raise LibraryError("Render superato da una modifica; non pubblicato.")
+            staged.chmod(0o600)
+            report["ffmpeg"] = ffmpeg_identity()
+            for row, clip in zip(report["clips"], clips):
+                row["clip_id"] = clip["clip_id"]
+            raw = json.dumps(report, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            if len(raw) > 64 * 1024:
+                raise LibraryError("Report audio oltre il limite.")
+            report_path = self._report_path(output, staged)
+            if report_path.is_symlink():
+                raise LibraryError("Destinazione report non sicura.")
+            staged_report = Path(tmp) / "audio.json"
+            with staged_report.open("xb") as f:
+                os.fchmod(f.fileno(), 0o600)
+                f.write(raw)
+                f.flush()
+                os.fsync(f.fileno())
+            staged_report.replace(report_path)
+            if kind in signal_qc.SIGNAL_KINDS:
+                signal_qc.discard(output)  # never pair an old record with a new file
+            staged.replace(output)
+            if signal is not None:
+                signal_qc.record(output, kind, signal, info.duration_ms)
+        # Only dispose old derived renders of this kind in this folder (one variant or one v3 digest).
+        for old in output.parent.glob(kind+"-*.mp4"):
+            if old != output and re.fullmatch(kind+r"-[0-9a-f]{64}\.mp4", old.name) and not old.is_symlink():
+                old.unlink(missing_ok=True)
+        for old in output.parent.glob(kind+"-*-audio-*.json"):
+            if old != report_path and re.fullmatch(kind+r"-[0-9a-f]{64}-audio-[0-9a-f]{64}\.json", old.name) and not old.is_symlink():
+                old.unlink(missing_ok=True)
+        self._record_measure(output, kind, report)
+        return report
 
     @staticmethod
     def _render_inputs(tape, paths):

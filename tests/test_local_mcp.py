@@ -397,7 +397,10 @@ class DirectorProductionContract(unittest.TestCase):
         self.assertIn("video_choices", schemas["pausio_select_editorial_alternative"]["properties"])
         self.assertIn("pausio_branch_editorial_choices", schemas)
         self.assertFalse(next(t for t in TOOLS if t["name"] == "pausio_branch_editorial_choices")["annotations"]["readOnlyHint"])
-        self.assertEqual(len(TOOLS), 69)
+        # Transition to the v3 proposal tree: the 69 legacy tools stay unchanged and
+        # 15 v3 tools are added (docs/PRODUCTION_TREE_API.md §5) until the M6 switch.
+        from pausio.mcp_tool_catalog import LEGACY_TOOL_NAMES, PRODUCTION_TOOLS
+        self.assertEqual((len(LEGACY_TOOL_NAMES), len(PRODUCTION_TOOLS), len(TOOLS)), (69, 15, 84))
         review = schemas["pausio_save_editorial_analysis"]["properties"]
         self.assertEqual(review["alternatives"]["maxItems"], 4)
         self.assertFalse(review["restore_cut"]["additionalProperties"])

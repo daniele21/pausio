@@ -18,8 +18,10 @@ import urllib.request
 from urllib.parse import quote, urlencode
 from typing import Any, TextIO
 
-from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, MONTAGE_TOOLS, TOOLS, capabilities_report,
-                                      pause_analysis_branch, project_projection)
+from pausio.mcp_tool_catalog import (EDIT_TYPES, SESSION_TOOLS, MONTAGE_TOOLS, TOOLS, PRODUCTION_TOOL_NAMES,
+                                      capabilities_report, check_production_arguments, pause_analysis_branch,
+                                      project_projection)
+from pausio.production_contract import ERROR_CODES
 from pausio.montage_command_catalog import CommandLookupError
 from pausio.scene_templates import catalog as scene_template_catalog
 from pausio.scene_recipes import catalog as scene_recipe_catalog
@@ -31,10 +33,37 @@ from pausio.mcp_assets import (AssetToolError, MAX_AGENT_BYTES, inventory,
 
 PROTOCOL_VERSION = "2025-03-26"
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+# v3 tools that read media or measure renders synchronously in Studio.
+SLOW_PRODUCTION_TOOLS = ("pausio_get_proposal_frame", "pausio_get_proposal_audio", "pausio_get_evidence",
+                         "pausio_get_readiness", "pausio_compare_proposals")
 
 
 class MCPToolError(ValueError):
     """User-visible tool error without leaking server paths or private data."""
+
+
+class ProductionToolError(MCPToolError):
+    """Bounded v3 tool error carrying the contract ``code`` (and details)."""
+
+    def __init__(self, payload: Any):
+        payload = payload if isinstance(payload, dict) else {}
+        code = payload.get("code") if payload.get("code") in ERROR_CODES else "internal"
+        message = payload.get("error") if isinstance(payload.get("error"), str) else "Richiesta non riuscita."
+        self.payload = {"error": message[:300], "code": code}
+        details = payload.get("details")
+        if isinstance(details, list):
+            self.payload["details"] = [
+                {"index": d.get("index") if type(d.get("index")) is int else None,
+                 "field": str(d.get("field", ""))[:120], "message": str(d.get("message", ""))[:300]}
+                for d in details[:32] if isinstance(d, dict)]
+        latest = payload.get("latest")
+        if latest is not None and len(json.dumps(latest, ensure_ascii=False)) <= 4096:
+            self.payload["latest"] = latest
+        super().__init__(f"{code}: {self.payload['error']}")
+
+    def text(self) -> str:
+        extra = {k: self.payload[k] for k in ("details", "latest") if k in self.payload}
+        return str(self) + ("\n" + json.dumps(extra, ensure_ascii=False) if extra else "")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -80,7 +109,8 @@ class StudioClient:
         req = urllib.request.Request(self._base + path, data=data, headers=headers, method=method)
         try:
             timeout = 35 if path == "/api/library/session-tools" and payload and payload.get("operation") in (
-                "pausio_check_sound_quality","pausio_get_montage_frame","pausio_get_montage_audio","pausio_get_take_frame","pausio_get_take_audio") else 15
+                "pausio_check_sound_quality","pausio_get_montage_frame","pausio_get_montage_audio","pausio_get_take_frame","pausio_get_take_audio",
+                *SLOW_PRODUCTION_TOOLS) else 15
             with self._opener.open(req, timeout=timeout) as resp:
                 raw = resp.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as exc:
@@ -209,6 +239,17 @@ class StudioClient:
 def call_tool(name: str, arguments: dict, studio: StudioClient) -> dict:
     if not isinstance(arguments, dict):
         raise MCPToolError("Tool arguments must be an object")
+    if name in PRODUCTION_TOOL_NAMES:
+        # v3 proposal tree: strict schema check here and again in Studio
+        # (production_access), project-scoped grant only.
+        try:
+            check_production_arguments(name, arguments)
+        except ValueError as exc:
+            raise ProductionToolError({"code": "invalid_argument", "error": str(exc)}) from None
+        result = studio.request("POST", "/api/library/session-tools", {"operation": name, "arguments": arguments})
+        if set(result) == {"tool_error"}:
+            raise ProductionToolError(result["tool_error"])
+        return result
     for tool in [*SESSION_TOOLS, *MONTAGE_TOOLS]:
         if name == tool["name"]:
             schema = tool["inputSchema"]
@@ -377,10 +418,12 @@ def response_for(message: Any, studio: StudioClient) -> dict | None:
             if name == "pausio_read_shared_sample":
                 output = mcp_image_result(result) if args["kind"]=="frames" else mcp_audio_result(result)
                 return {"jsonrpc":"2.0","id":ident,"result":output}
-            if name in ("pausio_get_visual_context", "pausio_get_montage_frame", "pausio_get_take_frame"):
+            if name in ("pausio_get_visual_context", "pausio_get_montage_frame", "pausio_get_take_frame",
+                        "pausio_get_proposal_frame"):
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_image_result(result)}
-            if name in ("pausio_get_audio_context", "pausio_get_montage_audio", "pausio_get_take_audio", "pausio_audition_brand_sound"):
+            if name in ("pausio_get_audio_context", "pausio_get_montage_audio", "pausio_get_take_audio", "pausio_audition_brand_sound",
+                        "pausio_get_proposal_audio"):
                 return {"jsonrpc": "2.0", "id": ident,
                         "result": mcp_audio_result(result)}
             return {"jsonrpc": "2.0", "id": ident, "result": {
@@ -388,6 +431,10 @@ def response_for(message: Any, studio: StudioClient) -> dict | None:
                 "structuredContent": result,
                 "isError": False,
             }}
+        except ProductionToolError as exc:
+            return {"jsonrpc": "2.0", "id": ident, "result": {
+                "content": [{"type": "text", "text": exc.text()}],
+                "structuredContent": exc.payload, "isError": True}}
         except (MCPToolError, AssetToolError, VisualContextError, AudioContextError) as exc:
             return {"jsonrpc": "2.0", "id": ident, "result": {
                 "content": [{"type": "text", "text": str(exc)}], "isError": True
