@@ -1224,3 +1224,8 @@ Recording feedback is opt-in. The baseline uses up to 50 other locally
 recorded draft revisions with identical recipe settings, weighted by
 views. Saving the same revision replaces its aggregate. No API upload,
 automatic tuning, platform attribution or causal inference is involved.
+
+
+## Speech cleanup in noisy environments
+
+Studio → Master audio → Riduzione rumore → Ambiente rumoroso uses the same v11 audio.master.configure command as MCP with enabled=true and denoise="noisy_room". The fixed local FFmpeg chain runs on source speech and voiceover only. The existing 25 ms latency correction and clip boundaries are preserved. Music and SFX are outside the filter. Preview before approval, particularly for quiet speakers. This preset attenuates background noise during pauses and does not isolate simultaneous speakers. Existing projects keep their previous modes. Older clients reject the new value. No new transport, file access or consent. Coverage in tests/test_audio_master.py.

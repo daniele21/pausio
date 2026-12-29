@@ -747,7 +747,7 @@ def capabilities_report(arguments: dict | None = None) -> dict[str, Any]:
                          "commands with a geometry report. No new command or renderer.",
         "audio": "Existing music/FX/voiceover can be listed, duplicated at another output "
                  "time, mixed or muted (voiceover is independent of fx_muted). "
-                 "Voice polish profiles (off/clean/broadcast) and denoise (off/light/medium) "
+                 "Voice polish profiles (off/clean/broadcast) and denoise (off/light/medium/noisy_room) "
                  "run via audio.master.configure. Small licensed/owned/generated audio "
                  "may be imported through bounded base64; large files (up to 64 MiB) use Studio UI.",
         "preview": "Whole preview or short OUTPUT-timeline range",

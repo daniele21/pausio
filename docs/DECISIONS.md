@@ -853,3 +853,8 @@ the v11 `ProjectTape` without modifying the timeline reducer; applying commands
 to the montage continues through the existing typed batch/review/approve flow.
 The v1 notebook remains intact and read-only from v2 so existing sessions can
 be inspected without losing history.
+
+
+## Speech cleanup in noisy environments
+
+Studio → Master audio → Riduzione rumore → Ambiente rumoroso uses the same v11 audio.master.configure command as MCP with enabled=true and denoise="noisy_room". The fixed local FFmpeg chain runs on source speech and voiceover only. The existing 25 ms latency correction and clip boundaries are preserved. Music and SFX are outside the filter. Preview before approval, particularly for quiet speakers. This preset attenuates background noise during pauses and does not isolate simultaneous speakers. Existing projects keep their previous modes. Older clients reject the new value. No new transport, file access or consent. Coverage in tests/test_audio_master.py.
