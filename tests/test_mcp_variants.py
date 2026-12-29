@@ -155,15 +155,24 @@ class VariantParityTests(unittest.TestCase):
                        unknown=True)
         with self.assertRaises(MCPToolError):
             self._tool("pausio_list_variants", scope="0" * 32)
-        # A montage created by the human in Studio stays outside the grant.
+        # A montage created by the human in Studio inside the same granted project
+        # is also covered by full AI Director (while unapproved).
         self.service.mutate("variant", {"session": "shoot", "variant": "human"})
-        with self.assertRaises(MCPToolError):
-            self._apply(scope, "human", 0, 500)
+        rows = {v["variant"]: v for v in self._tool("pausio_list_variants", scope=scope)["variants"]}
+        self.assertTrue(rows["human"]["editable"])
+        self.assertFalse(rows["human"]["created_by_agent"])
+        self._apply(scope, "human", 0, 500)
+        # Approving one draft protects it (editable=False) without revoking other drafts.
+        self.service.mutate("command", {"session": "shoot", "variant": "human", "revision": 1,
+                                        "type": "timeline.approve", "payload": {}})
         rows = {v["variant"]: v for v in self._tool("pausio_list_variants", scope=scope)["variants"]}
         self.assertFalse(rows["human"]["editable"])
-        # Duplicating it is allowed (all its takes are in the grant) and the copy is editable.
+        self.assertTrue(rows["draft-a"]["editable"])
+        with self.assertRaises(MCPToolError):
+            self._apply(scope, "human", 500, 1000)
+        # Duplicating an approved draft creates an unapproved editable copy.
         self._tool("pausio_duplicate_variant", scope=scope, source_variant="human", variant="human-copy")
-        self._apply(scope, "human-copy", 0, 500)
+        self._apply(scope, "human-copy", 500, 1000)
 
     def test_editorial_notebook_and_brand_copy_options(self):
         from pausio import editorial_workflow_store
@@ -197,12 +206,14 @@ class VariantParityTests(unittest.TestCase):
             with self.assertRaises(MCPToolError):
                 self._tool(name, scope=scope, **args)
 
-    def test_new_grant_forgets_agent_variants(self):
+    def test_new_grant_covers_existing_project_drafts_and_resets_agent_flags(self):
         scope = self._grant()
         self._tool("pausio_create_variant", scope=scope, variant="old-copy")
         scope = self._grant()
-        with self.assertRaises(MCPToolError):
-            self._apply(scope, "old-copy", 0, 500)
+        rows = {v["variant"]: v for v in self._tool("pausio_list_variants", scope=scope)["variants"]}
+        self.assertTrue(rows["old-copy"]["editable"])
+        self.assertFalse(rows["old-copy"]["created_by_agent"])
+        self._apply(scope, "old-copy", 0, 500)
 
     def test_studio_duplicate_matches_service(self):
         scope = self._grant()
@@ -221,7 +232,8 @@ class VariantParityTests(unittest.TestCase):
         self.assertNotEqual(status, 200)
         rows = {v["variant"]: v for v in self._tool("pausio_list_variants", scope=scope)["variants"]}
         self.assertEqual(rows["studio-copy"]["clips"], rows["draft-a"]["clips"])
-        self.assertFalse(rows["studio-copy"]["editable"])  # human copy: not in the agent grant
+        self.assertTrue(rows["studio-copy"]["editable"])
+        self.assertFalse(rows["studio-copy"]["created_by_agent"])
 
 
 if __name__ == "__main__":
