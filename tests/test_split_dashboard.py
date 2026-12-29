@@ -34,7 +34,7 @@ class SplitDashboardTests(unittest.TestCase):
             "floating_insight","permission_mock","code_inspector",
             "metric_spotlight","stat_reveal","permission_dialog",
             "dashboard_split","code_highlight","comparison_card",
-            "process_flow","takeaway_card"
+            "process_flow","takeaway_card","motion_a","motion_c"
         ])
         self.assertEqual(next(r["layout"] for r in catalog()
                               if r["id"]=="dashboard_split"),"split_vertical")
