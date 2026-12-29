@@ -853,3 +853,8 @@ the v11 `ProjectTape` without modifying the timeline reducer; applying commands
 to the montage continues through the existing typed batch/review/approve flow.
 The v1 notebook remains intact and read-only from v2 so existing sessions can
 be inspected without losing history.
+
+
+## Brand Kit · Moltisanti Avorio v1
+
+Studio → Montaggio → Scene grafiche e Brand Kit groups five reusable scene templates. MCP discovers the same field definitions through `pausio_get_scene_templates`. Use `scene.template.add`, `update` and `remove` with the current revision, existing permissions and edited output milliseconds. IDs are avorio_title_v1, avorio_action_v1, avorio_code_v1, avorio_rules_v1 and avorio_check_v1. Edit the badge and heading independently of captions. For full cards replace the section, title, signature and example data. The code field accepts up to five lines of 34 characters each. Text is inert. All scenes share existing validation, replay, undo, preview and export. No new transport, media sharing or remote service. These are built-in presets. Instances belong to the project. Earlier builds reject unknown templates. The legacy automatic Ibrida Avorio profile remains unchanged. See tests/test_avorio_kit.py.
