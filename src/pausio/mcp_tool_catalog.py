@@ -128,7 +128,73 @@ _SOUND_SETTINGS["properties"]["director"] = _object(
         slot={"type":"string","enum":[k for k in _sounds.FIELDS if k=="complete" or k.startswith("U")]},
         at_ms={**_TIME,"maximum":3600000})})
 
+_PRODUCTION_STYLE = {"anyOf": [{"type": "object"},
+                               {"type": "string", "enum": ["insight", "demo", "signal"]}]}
+_PRODUCTION_BEAT = {
+    "type": "object", "required": ["at_ms", "role"], "additionalProperties": False,
+    "properties": {
+        "at_ms": _TIME,
+        "role": {"enum": ["hook", "context", "reveal", "explain", "implication",
+                          "takeaway", "outro"], "type": "string"},
+        "title": {"type": "string"}, "zoom": _FLAG,
+        "caption_id": {"type": "string"},
+        "word_indexes": {"type": "array", "items": _TIME},
+        "sound": {"type": "string", "enum": ["riser", "impact", "outro", "none"]},
+    },
+}
+_PRODUCTION_APPLY = _object(
+    commands={"type": "array", "minItems": 1, "maxItems": 24, "items":
+              _object(type={"type": "string", "enum": sorted(MONTAGE_EDIT_TYPES)},
+                      payload={"type": "object"})},
+    allowed_layers={"type": "array", "minItems": 1, "uniqueItems": True,
+                    "items": {"type": "string", "enum": [
+                        "captions", "graphics", "zoom", "effects", "music",
+                        "voice", "clips", "outro", "mix"]}},
+)
+
+
+def _production_tool(name, description, data, *, write=False):
+    return _tool("pausio_" + name, "Full Director. " + description,
+                 _object(**_SOUND_EDIT, data=data), read_only=not write)
+
+
 MONTAGE_TOOLS = [
+    _production_tool("get_production_style",
+                     "List reusable style versions. Send data={}.", _object()),
+    _production_tool("capture_production_style",
+                     "Inspect the current draft and extract reusable style settings. "
+                     "Send data={}. Does not save, approve or edit.", _object()),
+    _production_tool("save_production_style",
+                     "Save a reusable local style with its current version (0 for a new ID). "
+                     "Use style from capture. Never edits the reference timeline.",
+                     _object(id={"type": "string"}, version=_TIME, style={"type": "object"}),
+                     write=True),
+    _production_tool("plan_production",
+                     "Preview narrative beats on the output clock in ms and proposed typed "
+                     "commands. Pass data={} for defaults or a style and beats. Inspect "
+                     "warnings before validating and applying separately.",
+                     {"type": "object", "additionalProperties": False, "properties": {
+                         "style": _PRODUCTION_STYLE,
+                         "beats": {"type": "array", "items": _PRODUCTION_BEAT},
+                         "sounds": {"type": "object"},
+                     }}),
+    _production_tool("apply_production_plan",
+                     "Apply one reviewed draft batch on its original revision. Pass only "
+                     "the intended layers and commands. No approval or export.",
+                     _PRODUCTION_APPLY, write=True),
+    _production_tool("check_production_quality",
+                     "Read production checks. Send data={} or a style. Verify rendered "
+                     "metrics separately with get_montage_readiness and check_sound_quality.",
+                     {"type": "object", "additionalProperties": False,
+                      "properties": {"style": _PRODUCTION_STYLE}}),
+    _production_tool("analyze_production_feedback",
+                     "Compare aggregate counts for this style. Set record=true only to save locally. No external "
+                     "access or automatic style changes.",
+                     {"type": "object", "additionalProperties": False,
+                      "required": ["views", "completions"], "properties": {
+                          "style": _PRODUCTION_STYLE, "record": _FLAG,
+                          "views": _TIME, "completions": _TIME, "saves": _TIME, "shares": _TIME,
+                      }}, write=True),
     _tool("pausio_check_sound_quality", "Full Director and audio consent. Check the current montage against sound cues and measure the current full preview if available. Get revision and version from get_sound_library. Review checks, preview_available and metrics.preview_measured. No approval or edit.",
           _object(**_SOUND_EDIT,version=_TIME)),
     _tool("pausio_plan_sound_direction", "Full Director. Read-only v11 sound plan for a draft. Use revision/version from get_sound_library. Compare read-only minimal/balanced/expressive cue summaries in comparison. Only the saved settings produce commands. Inspect missing/skipped and stage returned commands with stage_montage_edits on same revision. For automatic Video proposals save settings.director.automatic=true. hook_ms and spacing_ms 0 mean auto. Markers use output ms.",
@@ -602,6 +668,7 @@ def tools_fingerprint() -> str:
 # Flags describe what this build implements and which Studio grant each needs.
 # They never claim that the current session holds that grant.
 FEATURE_FLAGS = {
+    "production_styles": {"available": True, "requires": ["full_director"]},
     "sound_quality": {"available": True, "requires": ["full_director", "audio"]},
     "smart_mix": {"available": True, "requires": ["studio_grant.edit", "composition_asset_consent"]},
     "multi_take_stage": {"available": True, "requires": ["studio_grant.edit"]},

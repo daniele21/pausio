@@ -117,7 +117,9 @@ def handle(access, studio, op, args) -> dict:
         _options(args, ("scope",))
         with studio.library() as lib:
             rows = listing(studio, lib, access.session)
-        editable = access.variants if access.edit else set()
+            if access.full_director:
+                access.refresh_composition(lib)
+        editable = {row["variant"] for row in rows} if access.full_director else (access.variants if access.edit else set())
         return {"variants": [{**row, "active": access.edit and row["variant"] == access.variant,
                               "editable": row["variant"] in editable and not row["approved"],
                               "created_by_agent": row["variant"] in access.agent_variants} for row in rows],
@@ -152,15 +154,21 @@ def handle(access, studio, op, args) -> dict:
             "next": "Pass this variant name to montage tools; the AI Director grant follows it."}
 
 
-def select(access, args) -> None:
-    """Move the full Director grant to a variant it already covers.
+def select(access, args, studio=None) -> None:
+    """Move the full Director grant to any draft inside the granted project.
 
-    Only the variant chosen in Studio and variants this grant created qualify;
-    a human-created variant still needs a new Studio grant. ``bound`` later
-    re-checks existence and that every take is authorized.
+    Restricted legacy grants remain bound to their single Studio variant.
+    ``bound`` still verifies that the variant exists, that every take it uses
+    is authorized, and mutating commands still reject approved drafts.
     """
     target = args.get("variant") if isinstance(args, dict) else None
-    if (access.edit and access.full_director and isinstance(target, str)
-            and target != access.variant and target in access.variants):
+    if not (access.edit and access.full_director and isinstance(target, str) and target != access.variant):
+        return
+    if target not in access.variants and studio is not None:
+        with studio.library() as lib:
+            names = set(_names(lib, access.session))
+        if target in names:
+            access.variants = names | ({access.variant} if access.variant else set())
+    if target in access.variants:
         access.variant = target
         access.montage.clear()

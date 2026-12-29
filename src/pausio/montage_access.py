@@ -51,7 +51,18 @@ MONTAGE_EDIT_TYPES = frozenset({
 VALIDATE_PER_MINUTE = 20
 
 SOUND_OPS = {"pausio_" + op: op for op in sound_profile.OPERATIONS}
+PRODUCTION_OPS = {
+    "pausio_get_production_style": "get",
+    "pausio_capture_production_style": "capture",
+    "pausio_save_production_style": "save",
+    "pausio_plan_production": "plan",
+    "pausio_apply_production_plan": "apply",
+    "pausio_check_production_quality": "quality",
+    "pausio_analyze_production_feedback": "feedback",
+}
+
 MONTAGE_OPERATIONS = frozenset({
+    *PRODUCTION_OPS,
     *SOUND_OPS,
     "pausio_get_montage", "pausio_stage_montage_edits", "pausio_apply_montage_edits", "pausio_get_montage_job",
     "pausio_validate_montage_edits",
@@ -268,7 +279,17 @@ class MontageAccess:
         if type(args.get("revision")) is not int or args["revision"] != tape.revision:
             raise LibraryError("Versione non aggiornata; rileggi il montaggio.")
 
-    def handle(self, access, studio, op, args):
+    def handle(self, access, studio, op, args, *, production_layers=None):
+        if op in PRODUCTION_OPS:
+            if not (access.full_director and access.edit and access.text
+                    and access.scope and args.get("scope") == access.scope
+                    and args.get("variant") == access.variant):
+                raise LibraryError("Autorizza AI Director per questa variante in Studio.")
+            studio._keys(args, ("scope", "variant", "revision", "data"))
+            if not isinstance(args["data"], dict) or type(args["revision"]) is not int:
+                raise LibraryError("Richiesta di produzione non valida.")
+            from .production_service import for_mcp
+            return for_mcp(self, access, studio, args, PRODUCTION_OPS[op])
         if op == "pausio_generate_editorial_trials":
             if not access.prepare:
                 raise LibraryError("Preparazione non autorizzata.")
@@ -459,12 +480,16 @@ class MontageAccess:
                                                           allowed=MONTAGE_EDIT_TYPES, check_tape=self.check_tape)
                 if not access.summary().get("active"):
                     raise LibraryError("Consenso scaduto.")
+                changes = {}
+                if production_layers is not None:
+                    from .production_service import guard
+                    changes["changed_layers"] = guard(base, candidate, production_layers)
                 if direct:
                     studio._check_sources(lib, access.session, candidate)
                     studio._save(lib, access.session, access.variant, candidate)
                     access.director_record("batches")
                     self.sharing = None
-                    return {"applied": True, "revision": candidate.revision, "commands": len(commands),
+                    return {**changes, "applied": True, "revision": candidate.revision, "commands": len(commands),
                             "duration_ms": describe(candidate)["duration_ms"]}
                 self.pending = {
                     "id": uuid.uuid4().hex, "session": access.session, "variant": access.variant,
@@ -596,4 +621,3 @@ class MontageAccess:
             self.pending = None
             self.sharing = None
             return {"applied": True, "revision": candidate.revision}
-

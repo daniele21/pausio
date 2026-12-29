@@ -80,6 +80,7 @@ ASSETS = {
     "/library_range_ui.css": ("library_range_ui.css", "text/css; charset=utf-8"),
     "/library_compare_ui.js": ("library_compare_ui.js", "text/javascript; charset=utf-8"),
     "/library_compare_ui.css": ("library_compare_ui.css", "text/css; charset=utf-8"),
+    "/library_production_ui.js": ("library_production_ui.js", "text/javascript; charset=utf-8"),
     "/library_style_ui.js": ("library_style_ui.js", "text/javascript; charset=utf-8"),
     "/library_recipe_ui.js": ("library_recipe_ui.js", "text/javascript; charset=utf-8"),
     "/library_style_ui.css": ("library_style_ui.css", "text/css; charset=utf-8"),
@@ -1411,6 +1412,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                 result = service.proposal(self._read_json(), apply=action == "proposal-apply")
             elif action == "suggest-visual-fx":
                 result = service.suggest_visual_fx(self._read_json())
+            elif action == "production":
+                from pausio import production_service
+                result = production_service.for_studio(service, self._read_json())
             elif action == "montage-readiness":
                 result = montage_readiness.for_studio(service, self._read_json())
             elif action == "montage-compare":

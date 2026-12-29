@@ -1088,8 +1088,13 @@ class MultiSourceHTTP(unittest.TestCase):
         args = dict(scope=g["scope"], variant="angle-a", revision=0)
         with self.assertRaises(MCPToolError):
             call_tool("pausio_get_take_frame", {**args, "asset_id":b, "at_ms":100}, client)
+        # Full AI Director covers all drafts in the granted project, but never an ungranted take or non-existent draft.
+        self.assertEqual(
+            call_tool("pausio_get_take_frame", {**args, "variant":"angle-b", "asset_id":a, "at_ms":100}, client)["variant"],
+            "angle-b",
+        )
         with self.assertRaises(MCPToolError):
-            call_tool("pausio_get_take_frame", {**args, "variant":"angle-b", "asset_id":a, "at_ms":100}, client)
+            call_tool("pausio_get_take_frame", {**args, "variant":"missing-draft", "asset_id":a, "at_ms":100}, client)
         access = self.server.library_studio.access
         for kind, limit in access.DIRECTOR_LIMITS.items():
             access.director_record(kind, limit)

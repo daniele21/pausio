@@ -71,6 +71,7 @@ class SessionAccess:
                 if any(c["source"]["sha256"] not in selected for c in tape.view.clips) or any(
                         c["sha256"] not in selected for c in tape.view.source_captions):
                     raise LibraryError("Includi tutti i take del montaggio e dei sottotitoli.")
+            project_variants = set(montage_variants._names(lib, body["session"])) if full else set()
         self.montage.clear()
         self.edit = extended
         self.director = director
@@ -79,9 +80,9 @@ class SessionAccess:
         self.director_batches = 0
         self.director_usage = {k: deque() for k in self.DIRECTOR_LIMITS}
         self.variant = body.get("variant")
-        # Variants this grant may edit: the Studio choice plus, under full
-        # AI Director only, variants the agent creates during this grant.
-        self.variants = {self.variant} if extended else set()
+        # Full AI Director covers every unapproved draft in the granted project
+        # (including human-created drafts); restricted grants stay single-variant.
+        self.variants = (project_variants | {self.variant}) if full else ({self.variant} if extended else set())
         self.agent_variants = set()
         self.composition = authorized
         self.asset_upload = upload
@@ -117,6 +118,7 @@ class SessionAccess:
     def refresh_composition(self, lib):
         if self.full_director and self.scope:
             self.composition = frozenset(row["sha256"] for row in composition_assets.catalog(lib, self.session))
+            self.variants = set(montage_variants._names(lib, self.session)) | ({self.variant} if self.variant else set())
 
     def director_capacity(self, kind, count=1):
         limit = self.DIRECTOR_LIMITS[kind]
@@ -170,7 +172,7 @@ class SessionAccess:
         if op in montage_variants.VARIANT_OPERATIONS:
             return montage_variants.handle(self, studio, op, args)
         if op in MONTAGE_OPERATIONS:
-            montage_variants.select(self, args)
+            montage_variants.select(self, args, studio)
             return self.montage.handle(self, studio, op, args)
         if op == "pausio_list_takes":
             studio._keys(args, ("scope",))

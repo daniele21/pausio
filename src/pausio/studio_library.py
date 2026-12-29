@@ -219,7 +219,7 @@ class SessionStudio:
                                          "recipe_catalog": scene_recipes.catalog(),
                                          "hyperframes": hyperframes_job.discovery(),
                                          "sharing": self.access.montage.share_state(tape, self.access) if access.get("edit") and
-                                                    access.get("session")==session and access.get("variant")==variant else {"frames":False,"audio":False},
+                                                    access.get("session")==session and (access.get("full_director") or access.get("variant")==variant) else {"frames":False,"audio":False},
                                          "preview_audio": self._audio_report(lib, session, variant, tape, "preview"),
                                          "export_audio": self._audio_report(lib, session, variant, tape, "export"),
                                          "review_ready": self._ready(lib, session, variant, tape, "review"),
@@ -413,7 +413,9 @@ class SessionStudio:
                 # Final approval, including an imported approved tape, ends the
                 # director's working grant. No remote final approval is possible.
                 grant = self.access.summary()
-                if tape.view.approved and grant.get("director") is not None and grant.get("session") == session and grant.get("variant") == variant:
+                if (tape.view.approved and grant.get("director") is not None
+                        and not grant.get("full_director")
+                        and grant.get("session") == session and grant.get("variant") == variant):
                     self.access.revoke()
             elif action == "clear-proxies":
                 self._keys(body, ("confirm",))

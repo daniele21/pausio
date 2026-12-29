@@ -44,8 +44,8 @@ export function TopBar({
   const directorActiveHere = Boolean(
     mcpAccess?.active &&
       mcpAccess.session === session &&
-      mcpAccess.variant === variant &&
-      mcpAccess.director,
+      mcpAccess.director &&
+      (mcpAccess.full_director || mcpAccess.variant === variant),
   );
 
   const directorActiveElsewhere = Boolean(
@@ -157,7 +157,15 @@ export function TopBar({
       <div className={'wf-topbar-right' + (more ? ' guide-open' : '')}>
         {directorActiveHere ? (
           <>
-            <span className="wf-director-pill" role="status">
+            <span
+              className="wf-director-pill"
+              role="status"
+              title={
+                mcpAccess?.full_director
+                  ? 'AI Director attivo su tutte le bozze non confermate di questo progetto'
+                  : 'AI Director attivo su questa bozza'
+              }
+            >
               <span className="wf-status-dot" aria-hidden="true" />
               {classic ? 'AI Director attivo' : 'AI autorizzata'}
             </span>
@@ -178,8 +186,8 @@ export function TopBar({
             title={
               directorHint ||
               (directorActiveElsewhere
-                ? 'Sposta la concessione AI Director su questa variante'
-                : 'Avvia sessione completa AI Director su questa variante')
+                ? 'Sposta la concessione AI Director su questo progetto'
+                : 'Avvia sessione completa AI Director su tutte le bozze non confermate di questo progetto')
             }
             onClick={onStartDirector}
           >
