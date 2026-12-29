@@ -689,7 +689,9 @@ class StudioMediaWorkflowTests(StudioHttpTests):
         analyzed=self.await_job("analyze")
         self.assertEqual(
             [x["id"] for x in analyzed["scene_template_catalog"]],
-            ["floating_insight","permission_mock","code_inspector","metric_spotlight","stat_reveal","permission_dialog","dashboard_split","code_highlight","comparison_card","process_flow","takeaway_card"])
+            ["floating_insight","permission_mock","code_inspector","metric_spotlight","stat_reveal","permission_dialog","dashboard_split","code_highlight","comparison_card","process_flow","takeaway_card",
+                          "avorio_title_v1", "avorio_action_v1", "avorio_code_v1",
+                          "avorio_rules_v1", "avorio_check_v1"])
         from pausio.scene_templates import TEMPLATES
         total=sum(s["end_ms"]-s["start_ms"] for s in analyzed["editor_segments"])
         if total < 2500:
