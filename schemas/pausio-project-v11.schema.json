@@ -2914,6 +2914,136 @@
               }
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "motion_a"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 2500,
+              "maximum": 6000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange",
+                "profile"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kicker",
+                "first",
+                "second"
+              ],
+              "properties": {
+                "kicker": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "first": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 22
+                },
+                "second": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 22
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "motion_c"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 3200,
+              "maximum": 8000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange",
+                "profile"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "heading",
+                "input",
+                "node",
+                "output"
+              ],
+              "properties": {
+                "heading": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                },
+                "input": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 14
+                },
+                "node": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 12
+                },
+                "output": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 14
+                }
+              }
+            }
+          }
         }
       ]
     },

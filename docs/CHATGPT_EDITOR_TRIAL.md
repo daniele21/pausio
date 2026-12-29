@@ -473,3 +473,11 @@ Generate a fresh full preview and check `pausio_get_montage_readiness` and
 Missing measurements remain unknown. Human approval stays in Studio.
 
 See `tests/test_local_mcp.py` for catalog, scope and transport checks.
+
+### A+C Video trial
+
+Use the [A+C procedure](SCENE_TEMPLATES_V1.md#moltisanti-ac-in-the-video-workflow).
+Check the selected words, brief and source lock per proposal. Compare the
+untreated variant with the two motion scenes at entry, hold and exit. Confirm
+the reported rendered_visuals, inspect captions and voice, and leave the final
+choice, approval and export to the operator.

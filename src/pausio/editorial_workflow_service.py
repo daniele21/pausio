@@ -14,6 +14,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from .brand_outro import tail_ms
+from . import motion_ac
 from . import avorio
 from . import cut_review
 from . import style_profiles
@@ -126,6 +127,15 @@ def _compute_state(
         "instruction": "Read the brief and selected transcript only. Write a new concrete closing thesis in the speaker's language per Video. Send style.outro.set payload {text, topic} (A up to 96, B up to 48 characters, topic optional up to 28). Never reuse prior copy or invent claims.",
     }
     state["brand_catalog"] = _all_brand_profiles(lib.db)
+    tokens = style_profiles.resolve("editorial_tech", 1, motion_ac.OVERRIDES)
+    state["brand_catalog"].insert(1, dict(profile_id=motion_ac.PROFILE, version=1,
+        label="Moltisanti A+C", custom=False, tokens=tokens,
+        graphic_defaults=style_profiles.graphic_defaults(tokens),
+        intent="A · Riquadro sul parlato. C · Schema a schermo intero. Usa solo parole temporizzate delle clip scelte."))
+    state["director_motion"] = dict(profile_id=motion_ac.PROFILE,
+        instruction="Read the locked transcript and brief. Use motion_a or motion_c beats only for useful evidence. "
+                    "A label: kicker|first|second. C label: heading|input|node|output. "
+                    "Use output ms and the scene catalog bounds. Without beats only conservative local suggestions are generated.")
     from . import sound_profile
     if (state["brand_profile"] or state["brand_default"]) == sound_profile.BRAND:
         state["sound_profile"] = sound_profile.read(
@@ -305,6 +315,9 @@ def delete_brand_profile(studio: Any, args: dict[str, Any]) -> dict[str, Any]:
 
 def _resolve_brand_apply(profile: str, db: Any = None) -> tuple[str, dict[str, Any], dict[str, Any]]:
     """Return (builtin_profile_id, overrides, caption_config) for builtin or custom brand profiles."""
+    if profile == motion_ac.PROFILE:
+        tokens = style_profiles.resolve("editorial_tech", 1, motion_ac.OVERRIDES)
+        return "editorial_tech", dict(motion_ac.OVERRIDES), style_profiles.caption_config(tokens)
     if profile == "moltisanti_signature":
         # Compile to the existing renderer without mutating historical v1 tapes.
         profile = "ibrida_avorio"
@@ -349,6 +362,21 @@ def branded(payload, profile, *, db=None):
     return result
 
 
+def _generate_motion(lib, session, variant, state, origin, durations, alternatives):
+    _, _, audio = _video_audio_alt(lib, session, variant, state, {"content_alternative_id": origin})
+    if not audio:
+        raise LibraryError("Selezione Audio non disponibile per A+C.")
+    for alt in alternatives:
+        clips = alt.get("clips") or audio["clips"]
+        evidence = load_evidence(lib, session, {c["asset_id"] for c in clips}, text=True)
+        words = cut_review.clip_words(clips, evidence, durations)
+        try:
+            motion_ac.plan(alt, state["brief"] or {}, clips, words)
+            alt["commands"] = wf._validate_commands(alt["commands"], phase="video")
+        except ValueError as exc:
+            raise LibraryError(str(exc)) from exc
+
+
 def apply_brand(studio, args, access=None):
     key = "scope" if access is not None else "session"
     fields = (key, "variant", "revision", "workflow_version", "profile_id")
@@ -386,6 +414,8 @@ def apply_brand(studio, args, access=None):
                         parent_selection=lock, parent_clips=None, take_ids=set(durations))
                 except wf.WorkflowValidationError as exc:
                     raise LibraryError(str(exc)) from exc
+                if profile == motion_ac.PROFILE:
+                    _generate_motion(lib, session, variant, state, origin, durations, normalized["alternatives"])
                 normalized["content_alternative_id"] = origin
                 ident = analysis["analysis_id"]
                 if normalized["alternatives"] != analysis["alternatives"] or state["brand_profile"] != profile:
@@ -833,6 +863,7 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                 payload.update(alternatives=alternatives)
                 if phase == "content":
                     payload["take_coverage"] = analysis["take_coverage"]
+            motion_ids = set()
             if phase == "video" and not created_alt_id:
                 payload = deepcopy(payload)
                 prior = (state["phases"]["video"].get("by_source") or {}).get(origin, {})
@@ -862,7 +893,9 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                         raise LibraryError("AI Director: leggi il brief e la trascrizione delle clip scelte. "
                                            "Genera una tesi conclusiva e invia style.outro.set con payload "
                                            "{text, topic} oppure template off se richiesto.")
-                    if state["brand_profile"] or (profile == "moltisanti_signature" and not old
+                    if profile == motion_ac.PROFILE and isinstance(ident, str):
+                        motion_ids.add(ident)
+                    if state["brand_profile"] or profile == motion_ac.PROFILE or (profile == "moltisanti_signature" and not old
                             and (explicit or not alt.get("caption_settings"))):
                         alt.update(branded({"alternatives": [alt]}, profile, db=lib.db)["alternatives"][0])
             normalized = wf.validate_analysis(
@@ -873,6 +906,9 @@ def save_analysis(studio: Any, args: dict[str, Any], access: Any | None = None) 
                 parent_clips=parent_clips,
                 take_ids=set(durations),
             )
+            if motion_ids:
+                _generate_motion(lib, session, variant, state, origin, durations,
+                                 [a for a in normalized["alternatives"] if a["alternative_id"] in motion_ids])
             if phase in ("content", "audio"):
                 evidence = load_evidence(lib, session, {c["asset_id"] for alt in normalized["alternatives"]
                                                        for c in alt["clips"]} | {c["asset_id"] for c in parent_clips or []}, text=True)
@@ -1257,6 +1293,14 @@ def get_alternative(studio: Any, args: dict[str, Any], access: Any | None = None
                         for g in multi_output_graphics(candidate)
                         if g["kind"] == "tip" and g["y_pct"] <= 35
                     )
+                    for scene in candidate.view.scene_templates:
+                        kind = scene["template"]
+                        if kind in motion_ac.TEMPLATES:
+                            rendered_visuals.append(dict(
+                                output_start_ms=scene["start_ms"], duration_ms=scene["duration_ms"],
+                                kind=kind, label=" · ".join(scene["content"][f["key"]]
+                                                         for f in motion_ac.TEMPLATES[kind]["fields"]),
+                                reason=motion_ac.TEMPLATES[kind]["label"]))
                     rendered_visuals.sort(key=lambda row: row["output_start_ms"])
             except (LibraryError, ProjectFormatError, OSError):
                 preview_token = None

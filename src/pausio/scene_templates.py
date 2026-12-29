@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from . import motion_ac
 from pausio.captions import _ass_color, _ass_text, _ass_time
 from pausio.split_dashboard import compose_dashboard
 from pausio.editorial_cards import compose_editorial_card
@@ -230,6 +231,8 @@ TEMPLATES = {
 }
 
 
+TEMPLATES.update(motion_ac.TEMPLATES)
+
 for _template in RECTS:
     TEMPLATES[_template]["fields"].extend(dict(field) for field in PLACEMENT_FIELDS)
 
@@ -371,6 +374,9 @@ def compose_scene_events(rows: list[dict], total_ms: int, style: dict | None = N
         data = scene["content"]
         own = scene["accent"] == PROFILE_ACCENT
         accent = (profile or _COLORS["mint"]) if own else _COLORS[scene["accent"]]
+        if scene["template"] in motion_ac.TEMPLATES:
+            out.append(motion_ac.compose(scene, _event, _safe))
+            continue
         if scene["template"] == "dashboard_split":
             out.append(compose_dashboard(scene, _rect, _label, accent=profile if own else None))
             continue

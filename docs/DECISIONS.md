@@ -853,3 +853,13 @@ the v11 `ProjectTape` without modifying the timeline reducer; applying commands
 to the montage continues through the existing typed batch/review/approve flow.
 The v1 notebook remains intact and read-only from v2 so existing sessions can
 be inspected without losing history.
+
+## A+C visual direction in workflow v2
+
+Compile the workflow-only moltisanti_ac preset to editorial_tech v1 with
+portable overrides and ordinary scene.template.add commands. Persist the
+actual scenes, never rerun speech analysis on replay. Existing Signature and
+ivory projects keep their mappings. A+C uses the existing FFmpeg/libass path
+and packaged fonts, without a second JavaScript renderer or runtime download.
+The Director chooses semantics. A conservative local planner can derive sparse
+visuals from the effective word clock. Explicit beats are scoped to A+C.

@@ -249,7 +249,10 @@ export function VideoWorkspace({
       ? detailQuery.data.rendered_visuals ?? []
       : [];
   const mergedBeats = detail
-    ? [...renderedVisuals, ...(detail.visual_beats ?? [])].sort(
+    ? [...renderedVisuals, ...(detail.visual_beats ?? []).filter((beat) =>
+        !renderedVisuals.some((v) => (v.kind === 'motion_a' || v.kind === 'motion_c') &&
+          v.kind === beat.kind && v.output_start_ms === beat.output_start_ms),
+      )].sort(
         (a, b) => a.output_start_ms - b.output_start_ms,
       )
     : [];
@@ -584,6 +587,14 @@ export function VideoWorkspace({
                   </div>
 
                   <ProposalDetails classic={classic} detail={detail} heading="Perché sceglierla" />
+                  {workflow.brand_profile === 'moltisanti_ac' && !historical &&
+                   detailQuery.data?.alternative_id === inspectedId &&
+                   !renderedVisuals.some((v) => v.kind === 'motion_a' || v.kind === 'motion_c') && (
+                    <p className="wf-muted" role="status">
+                      Nessuna scena A+C. Verifica tempi parola, spazio libero e direzione.
+                      Puoi chiedere al Director un passaggio preciso.
+                    </p>
+                  )}
 
                   {(detail.visual_beats?.length ?? 0) > 0 &&
                   !hasBuiltinVisuals &&
