@@ -34,7 +34,8 @@ def scene(kind, start, *, duration=2500, ident=None):
 class SceneTemplateContractTests(unittest.TestCase):
     def test_catalog_matches_strict_command_and_replay_v10(self):
         kinds = [row["id"] for row in catalog()]
-        self.assertEqual(kinds, ["floating_insight","permission_mock","code_inspector","metric_spotlight","stat_reveal","permission_dialog","dashboard_split","code_highlight","comparison_card","process_flow","takeaway_card","motion_a","motion_c"])
+        self.assertEqual(kinds, ["floating_insight","permission_mock","code_inspector","metric_spotlight","stat_reveal","permission_dialog","dashboard_split","code_highlight","comparison_card","process_flow","takeaway_card","motion_a","motion_c",
+            "avorio_title_v1","avorio_action_v1","avorio_code_v1","avorio_rules_v1","avorio_check_v1"])
         start = ProjectTape(media()).append("timeline.keep_all", {})
         a = scene("stat_reveal", 0)
         edited = start.append("scene.template.add", {"scene": a})

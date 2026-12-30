@@ -234,7 +234,7 @@ _DESCRIPTORS: dict[str, dict[str, Any]] = {
                          {"clip_id": E["clip_1"], "speed_pct": 150, "muted": False}, requires=_CLIPS,
                          bounds=["50 <= speed_pct <= 400", "100 resets to normal speed"]),
     "audio.master.configure": _d("none", _obj(
-        {"enabled": _BOOL, "level_clips": _BOOL, "denoise": {"type": "string", "enum": ["off", "light", "medium"]},
+        {"enabled": _BOOL, "level_clips": _BOOL, "denoise": {"type": "string", "enum": ["off", "light", "medium", "noisy_room"]},
          "target_lufs": _int(-24, -12, "LUFS"), "true_peak_tenths": _int(-30, -10, "0.1 dBTP")},
         {"voice_profile": {"type": "string", "enum": ["off", "clean", "broadcast"]}}),
         {"enabled": True, "level_clips": True, "denoise": "off", "voice_profile": "clean",

@@ -37,7 +37,17 @@ function createLibrarySceneUI({command,element,button,report,seconds,scope}){
     project=p;const area=$('montage-scenes');area.hidden=!p?.clips.length;if(!p?.clips.length)return;
     const next=JSON.stringify(scope());
     const formats=p.scene_catalog||[], ckey=formats.map(t=>t.id).join(',');
-    if(ckey!==catalogKey||next!==key){select.replaceChildren(...formats.map(t=>new Option(t.label,t.id)));catalogKey=ckey;key=next;reset();}
+    if(ckey!==catalogKey||next!==key){
+      const kit=document.createElement('optgroup');
+      kit.label='Brand Kit · Moltisanti Avorio';
+      select.replaceChildren();
+      for(const t of formats){
+        const group=t.id.startsWith('avorio_')?kit:select;
+        group.append(new Option(t.label,t.id));
+      }
+      if(kit.children.length)select.append(kit);
+      catalogKey=ckey;key=next;reset();
+    }
     if(editing&&!p.scene_templates.some(s=>s.id===editing))reset();
     $('montage-scene-start').max=p.duration_ms/1000;
     form.querySelectorAll('input,select,textarea,button').forEach(n=>n.disabled=busy);

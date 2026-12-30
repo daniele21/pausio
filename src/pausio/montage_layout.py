@@ -54,11 +54,13 @@ SAFE_AREAS = {
 # Static rectangles of scene templates (libass coordinates, union of panels
 # and their drop shadow). Full-screen scenes cover the canvas.
 _SCENE_RECTS = {
+    "avorio_title_v1": (152, 160, 928, 268),
     "floating_insight": (66, 168, 1014, 596),
     "permission_mock": (68, 142, 1012, 930),
     "code_inspector": (64, 124, 1016, 980),
 }
-_FULLSCREEN = frozenset({"metric_spotlight", "stat_reveal", "permission_dialog", "code_highlight"})
+_FULLSCREEN = frozenset({"avorio_action_v1", "avorio_code_v1", "avorio_rules_v1",
+                         "avorio_check_v1", "metric_spotlight", "stat_reveal", "permission_dialog", "code_highlight"})
 
 
 def _text_box(text, font, size, x, y, outline, margin, *, wrap=True, weight=700):

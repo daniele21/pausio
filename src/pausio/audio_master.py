@@ -36,6 +36,10 @@ def _denoise_filter(mode) -> str:
         return "afftdn=nr=6:nf=-45:tn=0"
     if mode == "medium":
         return "afftdn=nr=12:nf=-42:tn=0"
+    # Fixed local speech preset. Bound the attenuation of quiet syllables.
+    if mode == "noisy_room":
+        return ("highpass=f=95,afftdn=nr=16:nf=-27:tn=0:gs=5,"
+                "agate=threshold=0.085:range=0.34:ratio=2:attack=3:release=120:knee=2.8:detection=rms")
     raise MediaError("Unsupported denoise mode.")
 
 

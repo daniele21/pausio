@@ -159,7 +159,7 @@ class AudioMaster(unittest.TestCase):
         legacy = {k: v for k, v in default_multi_audio().items() if k != "voice_profile"}
         self.assertEqual(validate_multi_audio(legacy)["voice_profile"], "off")
         for profile in ("off", "clean", "broadcast"):
-            for denoise in ("off", "light", "medium"):
+            for denoise in ("off", "light", "medium", "noisy_room"):
                 cfg = {**legacy, "denoise": denoise, "voice_profile": profile}
                 self.assertEqual(validate_multi_audio(cfg)["voice_profile"], profile)
                 self.assertEqual(validate_multi_audio(cfg)["denoise"], denoise)
@@ -184,6 +184,34 @@ class AudioMaster(unittest.TestCase):
         self.assertEqual(tape.append("audio.add", {"clip": vo_clip}).view.audio_clips[0]["duration_ms"], 300_000)
         with self.assertRaises(ProjectFormatError):
             tape.append("audio.add", {"clip": {**vo_clip, "bus": "music"}})
+
+    def test_noisy_room_preserves_duration_and_attenuates_quiet_floor(self):
+        from pausio.audio_master import clip_chain
+        from pausio.project_commands import MULTI_SOURCE_MEDIA, ProjectTape
+        source = self.root / "room.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "aevalsrc=0.25*sin(2*PI*440*t)*between(t\\,1\\,2):s=48000:d=3",
+                        "-f", "lavfi", "-i", "anoisesrc=amplitude=0.04:sample_rate=48000:duration=3:seed=8",
+                        "-filter_complex", "[0:a][1:a]amix=inputs=2:normalize=0[a]",
+                        "-map", "[a]", str(source)], check=True, timeout=30)
+        floor, tone_levels = [], []
+        for mode in ("medium", "noisy_room"):
+            out = self.root / (mode + ".wav")
+            expr = clip_chain(0, 3, True, denoise=mode).removeprefix("[0:a:0]")
+            subprocess.run(["ffmpeg", "-v", "error", "-i", str(source),
+                            "-af", expr, str(out)], check=True, timeout=30)
+            self.assertEqual(len(subprocess.check_output(
+                ["ffmpeg", "-v", "error", "-i", str(out), "-ac", "1", "-f", "s16le", "-"],
+                timeout=30)), 3 * 48000 * 2)
+            floor.append(rms_db(out, .2))
+            tone_levels.append(rms_db(out, 1.2))
+        self.assertLess(floor[1], floor[0] - 3)
+        self.assertAlmostEqual(*tone_levels, delta=1)
+        tape = ProjectTape(MULTI_SOURCE_MEDIA).append("clip.add", {
+            "source": {"sha256": "a"*64, "filename": "test.mp4", "duration_ms": 3000, "has_audio": True},
+            "clip_id": "b"*32, "start_ms": 0, "end_ms": 3000})
+        edited = tape.append("audio.master.configure", {**self.settings, "denoise": "noisy_room"})
+        self.assertEqual(ProjectTape.from_dict(edited.as_dict()).undo().redo().view, edited.view)
 
     def test_voice_polish_profiles_and_medium_denoise_render(self):
         source = self.root / "voice.mp4"
