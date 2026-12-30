@@ -290,7 +290,7 @@ def _group_captions(kind: str, payload: Any, source_captions: dict, sources: dic
 
 
 VOICE_PROFILES = ("off", "clean", "broadcast")
-DENOISE_MODES = ("off", "light", "medium")
+DENOISE_MODES = ("off", "light", "medium", "noisy_room")
 
 
 def default_multi_audio() -> dict:
@@ -309,7 +309,7 @@ def validate_multi_audio(raw: Any) -> dict:
         if type(config[key]) is not bool:
             raise ProjectFormatError(f"{key} must be boolean")
     if not isinstance(config["denoise"], str) or config["denoise"] not in DENOISE_MODES:
-        raise ProjectFormatError("denoise must be off, light or medium")
+        raise ProjectFormatError("denoise must be off, light, medium or noisy_room")
     if not isinstance(config["voice_profile"], str) or config["voice_profile"] not in VOICE_PROFILES:
         raise ProjectFormatError("voice_profile must be off, clean or broadcast")
     for key, low, high in (("target_lufs", -24, -12), ("true_peak_tenths", -30, -10)):

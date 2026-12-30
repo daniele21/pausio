@@ -41,7 +41,7 @@ Closing the drawer releases playback resources.
 | Brand/style profile (SP-03) | Collapsed **Stile** above *Genera anteprima* (`library_style_ui.js`): one profile choice, collapsed **Personalizza** (parole chiave/testo/riquadro colours, font, weight, caption size, contorno/riquadro), **Mostra modifiche** (dry run) then **Applica stile**; shared ↶ Annulla | `pausio_get_capabilities` (`feature_flags.style_profiles`, `multi_take.command_discovery.style_profiles`, descriptor `style.profile.apply` with `x-profiles` tokens) → `pausio_validate_montage_edits` (`style_changes`) → stage/apply | `style_profiles.request_payload` in `SessionStudio.edit_tape` → v11 reducer → `caption_config` + `graphic_style` in `_render_inputs` (preview/export/range); see contract below |
 | Manual video FX / dips | FX panel | `pausio_stage_montage_edits` | Shared source-time transform/transition validators |
 | Suggested motion | Naturale / Educativo / Dinamico | `pausio_suggest_montage_visual_fx` then stage | Same deterministic cut/caption-boundary engine; no semantic/face/energy claims |
-| Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All eleven templates (including `comparison_card`, `process_flow`, `takeaway_card`); same libass/FFmpeg output-time composition |
+| Editorial scenes | Catalog-driven scene controls | `pausio_get_scene_templates` then stage | All thirteen templates (including `comparison_card`, `process_flow`, `takeaway_card`); same libass/FFmpeg output-time composition |
 | Scene recipes (SP-04) | Collapsed **Ricette scena** inside *Scene grafiche* (`library_recipe_ui.js`): layout + momento, typed slots, **Anteprima (verifica)** (dry run) then **Applica ricetta**; result edited/removed in the existing scene/graphic/image panels; shared ↶ Annulla | `pausio_get_scene_templates` (`recipes`) → `pausio_validate_montage_edits {recipe}` (`recipe.commands`, geometry, issues) → stage/apply those commands unchanged | `scene_recipes.expand` (pure) via `montage_batch.plan_recipe` in both dry runs; output is existing `graphic.overlay.add` / `scene.template.add` / `image.overlay.add`; see contract below |
 | Voice mastering / voice polish / clip gain | Audio panel (`Miglioramento voce`: `Originale`/`Voce pulita`/`Broadcast`, `Riduzione rumore`: `Disattivata`/`Leggera`/`Media`) | `pausio_stage_montage_edits` (`audio.master.configure` with optional `voice_profile` and `denoise: off\|light\|medium`) | Same typed v11 audio events, deterministic FFmpeg HPF/EQ/compressor/micro-fades + existing real loudness reports |
 | Undo / redo | UI | Stage history operation | Same history cursor; agent may not restore final approval |
@@ -1224,3 +1224,23 @@ Recording feedback is opt-in. The baseline uses up to 50 other locally
 recorded draft revisions with identical recipe settings, weighted by
 views. Saving the same revision replaces its aggregate. No API upload,
 automatic tuning, platform attribution or causal inference is involved.
+
+### Moltisanti A+C
+
+Studio Video → Stile del brand and pausio_apply_editorial_brand use the
+same workflow profile moltisanti_ac. New Director Video analyses can supply
+timed beats, or both clients can use automatic planning. The normal scene
+catalog exposes the fields in both manual editors. See [production guide](SCENE_TEMPLATES_V1.md).
+The full Director text and all-takes checks, optimistic writes and approval
+boundary are unchanged. Test with test_motion_ac and
+EditorialWorkflowParityTests.test_motion_ac_director_and_studio.
+
+
+## Brand Kit · Moltisanti Avorio v1
+
+Studio → Montaggio → Scene grafiche e Brand Kit groups five reusable scene templates. MCP discovers the same field definitions through `pausio_get_scene_templates`. Use `scene.template.add`, `update` and `remove` with the current revision, existing permissions and edited output milliseconds. IDs are avorio_title_v1, avorio_action_v1, avorio_code_v1, avorio_rules_v1 and avorio_check_v1. Edit the badge and heading independently of captions. For full cards replace the section, title, signature and example data. The code field accepts up to five lines of 34 characters each. Text is inert. All scenes share existing validation, replay, undo, preview and export. No new transport, media sharing or remote service. These are built-in presets. Instances belong to the project. Earlier builds reject unknown templates. The legacy automatic Ibrida Avorio profile remains unchanged. See tests/test_avorio_kit.py.
+
+
+## Speech cleanup in noisy environments
+
+Studio → Master audio → Riduzione rumore → Ambiente rumoroso uses the same v11 audio.master.configure command as MCP with enabled=true and denoise="noisy_room". The fixed local FFmpeg chain runs on source speech and voiceover only. The existing 25 ms latency correction and clip boundaries are preserved. Music and SFX are outside the filter. Preview before approval, particularly for quiet speakers. This preset attenuates background noise during pauses and does not isolate simultaneous speakers. Existing projects keep their previous modes. Older clients reject the new value. No new transport, file access or consent. Coverage in tests/test_audio_master.py.

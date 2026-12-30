@@ -162,6 +162,7 @@ else
     tests.test_editorial_workflow \
     tests.test_editorial_workflow_parity \
     tests.test_production tests.test_production_service \
+    tests.test_avorio_kit tests.test_audio_master tests.test_motion_ac tests.test_scene_templates tests.test_split_dashboard tests.test_editorial_cards \
     tests.test_local_mcp \
     tests.test_montage_range \
     tests.test_multisource_studio \
@@ -175,6 +176,7 @@ if [[ "$run_playwright" == "1" ]]; then
   stage_done
 elif [[ "$want_pw" == "1" ]]; then
   stage_start "Guided Studio playback, copy, approval and export"
+  python -m unittest discover -s tests/browser -p test_avorio_kit.py -v
   python -m unittest discover -s tests/browser -p test_brand_sound_playwright.py -v
   python -m unittest discover -s tests/browser -p test_production_playwright.py -v
   stage_done

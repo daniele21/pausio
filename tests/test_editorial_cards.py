@@ -28,7 +28,7 @@ def card(kind, at=0, duration=2500, *, identity=None, accent="orange"):
 class EditorialCompositionContractTests(unittest.TestCase):
     def test_discoverable_modular_catalog_and_replay_v10(self):
         formats={f["id"]:f for f in catalog()}
-        self.assertEqual(len(formats),11)
+        self.assertEqual(len(formats),18)
         self.assertEqual(formats["comparison_card"]["layout"],"overlay")
         self.assertEqual(formats["process_flow"]["layout"],"overlay")
         self.assertEqual(formats["takeaway_card"]["layout"],"overlay")

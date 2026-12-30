@@ -645,6 +645,7 @@ def render(
                 + target
             )
             last = target
+    ac_fonts = any(s["template"] in ("motion_a", "motion_c") for s in scene_templates or ())
     outro_dir = None
 
     def make_args(destination: Path, subtitle_file: Path | None = None) -> list[str]:
@@ -654,16 +655,17 @@ def render(
             # directory; FFmpeg filtergraphs are not shell commands. Use a
             # placeholder for the dry-run command (nothing is executed).
             path = subtitle_file or Path("/tmp/pausio-ass-preview/captions.ass")
+            font_arg = f":fontsdir={path.parent}/acfonts" if ac_fonts else ""
             if c2:
                 c2_frames = path.parent / "c2-%06d.png"
                 index = (piece_count if clip_sources is not None else 1) + len(audible_fx) + len(overlays)
                 filters.append(f"[{index}:v]settb=1/30,setpts=PTS+{frame_offset},"
                                f"scale={size[0]}:{size[1] if ivory else round(size[1]*220/768)},format=rgba[c2ink]")
                 y = 0 if ivory else round(size[1]*((520 + (c2["y_pct"]-68)*7.68 - 110)/768))
-                filters.append(f"[basev]ass=filename={path.as_posix()}[c2base]")
+                filters.append(f"[basev]ass=filename={path.as_posix()}{font_arg}[c2base]")
                 filters.append(f"[c2base][c2ink]overlay=0:{y}:eof_action=pass:repeatlast=0[outv]")
             else:
-                filters.append(f"[basev]ass=filename={path.as_posix()}[outv]")
+                filters.append(f"[basev]ass=filename={path.as_posix()}{font_arg}[outv]")
 
         effects = audio_fx or []
         # Even projects with no imported FX can modify the voice level.
@@ -790,6 +792,11 @@ def render(
                               (stop_ms * 30 + 999)//1000, ivory=ivory, beats=ivory_beats)
                     except (ValueError, OSError) as exc:
                         raise MediaError(f"Rendering C2: {exc}") from exc
+                if ac_fonts:
+                    folder = subtitle_file.parent / "acfonts"
+                    folder.mkdir()
+                    for name in ("Inter_700Bold.ttf", "PlusJakartaSans_700Bold.ttf"):
+                        shutil.copyfile(Path(__file__).with_name("fonts") / name, folder / name)
                 subtitle_file.write_text(
                     compose_graphics_ass([] if c2 else captions or [], graphic_overlays or [],
                                          style=caption_style, settings=caption_config,

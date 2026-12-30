@@ -1950,6 +1950,517 @@
               }
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "motion_a"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 2500,
+              "maximum": 6000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kicker",
+                "first",
+                "second"
+              ],
+              "properties": {
+                "kicker": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "first": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 22
+                },
+                "second": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 22
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "motion_c"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 3200,
+              "maximum": 8000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "heading",
+                "input",
+                "node",
+                "output"
+              ],
+              "properties": {
+                "heading": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                },
+                "input": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 14
+                },
+                "node": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 12
+                },
+                "output": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 14
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "avorio_title_v1"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 900,
+              "maximum": 6000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "badge",
+                "title"
+              ],
+              "properties": {
+                "badge": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 3
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 26
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "avorio_action_v1"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1800,
+              "maximum": 12000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "section",
+                "title",
+                "reference",
+                "value",
+                "before",
+                "after",
+                "signature"
+              ],
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "reference": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16
+                },
+                "before": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "after": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "signature": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "avorio_code_v1"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1800,
+              "maximum": 12000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "section",
+                "title",
+                "file",
+                "code",
+                "signature"
+              ],
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 174
+                },
+                "signature": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "avorio_rules_v1"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1800,
+              "maximum": 12000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "section",
+                "title",
+                "one",
+                "two",
+                "three",
+                "signature"
+              ],
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "one": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "two": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "three": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "signature": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "template",
+            "start_ms",
+            "duration_ms",
+            "accent",
+            "content"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/id"
+            },
+            "template": {
+              "const": "avorio_check_v1"
+            },
+            "start_ms": {
+              "$ref": "#/$defs/ms"
+            },
+            "duration_ms": {
+              "type": "integer",
+              "minimum": 1800,
+              "maximum": 12000
+            },
+            "accent": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "orange"
+              ]
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "section",
+                "title",
+                "reference",
+                "first",
+                "result1",
+                "second",
+                "result2",
+                "signature"
+              ],
+              "properties": {
+                "section": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "reference": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "first": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 14
+                },
+                "result1": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 13
+                },
+                "second": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 14
+                },
+                "result2": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 13
+                },
+                "signature": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 30
+                }
+              }
+            }
+          }
         }
       ]
     }

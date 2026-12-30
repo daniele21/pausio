@@ -114,3 +114,47 @@ the rendered A56/Mac video for typography and audio before approving.
 **Editorial Motion v10:** quattro nuovi modelli temporanei / layout overlay e fullscreen,
 durate <2,5s dove appropriato, mappa sequenza e nessuno split fisso.
 [Guida](EDITORIAL_MOTION_SYSTEM_V1.md).
+
+## Moltisanti A+C in the Video workflow
+
+In an unlocked Video phase, open **Stile del brand**, choose **Moltisanti A+C**
+and generate previews. This refreshes proposals across selected Audio sources.
+Review each in context before selection. The separate A/B outro is unrelated.
+Use the scene editor to adjust or remove materialized scenes. Reapplying a
+brand preserves existing scene commands. To replan, start a fresh alternative
+without those commands.
+
+A is a navy lower card with two staggered lines above the caption lane.
+C is a full-frame vertical input → node → output diagram. Both use the same
+ASS events for review and export. They have fixed brand colors and type
+regardless of the generic accent field. The Plus Jakarta Sans Bold static
+instance derives from daniele21.github.io/brand/plus-jakarta-sans.woff2
+(weight 700, OFL in fonts/plusjakartasans-OFL.txt).
+
+For MCP, read pausio_get_editorial_workflow, the brief, locked words and
+pausio_get_scene_templates. Use full Director authorization and the current
+revision, workflow_version and content_alternative_id. For a new Video
+alternative choose style_profile moltisanti_ac when no other workflow brand
+is pinned. To set the workflow brand on existing unlocked proposals use
+pausio_apply_editorial_brand with profile_id moltisanti_ac and poll the job.
+Read the refreshed workflow before any further write.
+
+Example visual_beats for pausio_save_editorial_analysis (replace copy and
+times using the selected edit, not the original recording):
+
+```json
+[
+  {"kind":"motion_a","output_start_ms":400,"duration_ms":3200,"label":"AI LOCALE|L’AI funziona|senza internet?","reason":"Introduce la domanda al primo passaggio offline."},
+  {"kind":"motion_c","output_start_ms":6200,"duration_ms":4000,"label":"Sul telefono|Domanda|AI|Risposta","reason":"Il relatore spiega dove avviene il calcolo."}
+]
+```
+
+A accepts 24/22/22 characters and 2500–6000 ms. C accepts 30/14/12/14
+characters and 3200–8000 ms. Reserve 400 ms between scenes. Use at least
+one timed spoken word per interval. Invalid intervals fail before save.
+Only the Director interprets arbitrary topics. Local automatic mode without
+explicit beats looks for brief-related short Italian utterances and a
+limited set of on-device or three-step explanations. It may add zero,
+one or two scenes. It skips competing image, graphic or video overlays and
+ignores muted speech. Inspect the result, especially negations and sensitive
+quotes. A schematic illustration does not establish a privacy guarantee.

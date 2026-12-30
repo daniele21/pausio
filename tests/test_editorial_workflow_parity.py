@@ -713,6 +713,33 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         self.assertEqual(fresh["style_profile"], "clean_tech")
         self.assertEqual(fresh["commands"][-1]["type"], "style.profile.apply")
 
+    def test_motion_ac_director_and_studio(self):
+        from unittest.mock import patch
+        base, params, videos = self._video_sources()
+        words = [dict(start_ms=i*300, end_ms=i*300+240, text=w)
+                 for i,w in enumerate("Funziona senza internet?".split())]
+        evidence = {self.asset1: dict(transcript=dict(segments=[
+            dict(start_ms=0,end_ms=900,text="Funziona senza internet?",words=words)]))}
+        alt = dict(alternative_id="ac", rank=1, title="Offline", rationale="Test",
+                   tradeoffs="Test", direction_label="Senza internet", style_profile="moltisanti_ac",
+                   clips=[dict(asset_id=self.asset1,start_ms=0,end_ms=3800,reason="Test")])
+        with patch("pausio.editorial_workflow_service.load_evidence",return_value=evidence):
+            state = call_tool("pausio_save_editorial_analysis",dict(params,workflow_version=9,
+                phase="video",summary="Test",content_alternative_id="alt1",alternatives=[alt]),self.client)
+            cmds = state["phases"]["video"]["by_source"]["alt1"]["alternatives"][0]["commands"]
+            self.assertEqual(cmds[-1]["payload"]["scene"]["template"],"motion_a")
+            status, _, raw = self._http("POST","/api/library/workflow-brand",
+                dict(base,workflow_version=10,profile_id="moltisanti_ac"))
+            self.assertEqual(status,200,raw)
+            self.service.worker.join(60)
+            self.assertEqual(self.service.job["status"],"done",self.service.job)
+            state = call_tool("pausio_get_editorial_workflow",
+                              dict(scope=params["scope"],variant="draft-a"),self.client)
+            self.assertEqual(state["revision"],0)
+            self.assertEqual(state["brand_profile"],"moltisanti_ac")
+            cmds = state["phases"]["video"]["by_source"]["alt1"]["alternatives"][0]["commands"]
+            self.assertEqual(sum(c["type"]=="scene.template.add" for c in cmds),1)
+
     def _video_sources(self):
         scope = self._grant_full_director()
         base = dict(session="shoot", variant="draft-a", revision=0)
@@ -924,7 +951,7 @@ class EditorialWorkflowParityTests(unittest.TestCase):
         status, _, raw = self._http("POST", "/api/library/workflow-state", dict(session="shoot", variant="draft-a"))
         self.assertEqual(status, 200, raw)
         catalog = json.loads(raw)["brand_catalog"]
-        self.assertEqual(len(catalog), 6)
+        self.assertEqual(len(catalog), 7)
         self.assertIn("ibrida_avorio", {p["profile_id"] for p in catalog})
 
         self._http("POST", "/api/library/workflow-brief",

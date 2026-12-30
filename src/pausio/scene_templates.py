@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from . import brand_kit, motion_ac
 from pausio.captions import _ass_color, _ass_text, _ass_time
 from pausio.split_dashboard import compose_dashboard
 from pausio.editorial_cards import compose_editorial_card
@@ -230,6 +231,9 @@ TEMPLATES = {
 }
 
 
+TEMPLATES.update(motion_ac.TEMPLATES)
+TEMPLATES.update(brand_kit.KIT)
+
 for _template in RECTS:
     TEMPLATES[_template]["fields"].extend(dict(field) for field in PLACEMENT_FIELDS)
 
@@ -287,6 +291,10 @@ def validate_scene(raw: Any, total_ms: int, *, profile_accent: bool = False) -> 
               or any(ord(ch) == 127 or (ord(ch) < 32 and
                        not (field["type"] == "textarea" and ch == "\n")) for ch in value)):
             raise ValueError(f"Scena: testo {key} non valido.")
+    if template == "avorio_code_v1":
+        lines = content["code"].splitlines()
+        if len(lines) > 5 or any(not line.strip() or len(line) > 34 for line in lines):
+            raise ValueError("Avorio: massimo 5 righe da 34 caratteri.")
     if template == "code_highlight":
         lines = content["code"].split("\n")
         if (not 1 <= len(lines) <= 5 or
@@ -371,6 +379,13 @@ def compose_scene_events(rows: list[dict], total_ms: int, style: dict | None = N
         data = scene["content"]
         own = scene["accent"] == PROFILE_ACCENT
         accent = (profile or _COLORS["mint"]) if own else _COLORS[scene["accent"]]
+        if scene["template"] in motion_ac.TEMPLATES:
+            out.append(motion_ac.compose(scene, _event, _safe))
+            continue
+        if scene["template"] in brand_kit.KIT:
+            ink = "#4BF6CB" if scene["accent"] == "mint" else accent
+            out.append(brand_kit.compose(scene, _event, _safe, _rect, ink))
+            continue
         if scene["template"] == "dashboard_split":
             out.append(compose_dashboard(scene, _rect, _label, accent=profile if own else None))
             continue

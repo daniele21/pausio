@@ -122,7 +122,8 @@ class LocalMCPProtocolTests(unittest.TestCase):
         tools=call_tool("pausio_get_scene_templates",{},self.studio)
         self.assertEqual(tools["timebase"],"output")
         self.assertEqual([x["id"] for x in tools["templates"]],
-                         ["floating_insight","permission_mock","code_inspector","metric_spotlight","stat_reveal","permission_dialog","dashboard_split","code_highlight","comparison_card","process_flow","takeaway_card"])
+                         ["floating_insight","permission_mock","code_inspector","metric_spotlight","stat_reveal","permission_dialog","dashboard_split","code_highlight","comparison_card","process_flow","takeaway_card","motion_a","motion_c",
+            "avorio_title_v1","avorio_action_v1","avorio_code_v1","avorio_rules_v1","avorio_check_v1"])
         self.assertEqual(self.studio.requests,[])
         for kind in ("scene.template.add","scene.template.update",
                      "scene.template.remove"):

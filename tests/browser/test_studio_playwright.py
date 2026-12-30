@@ -3,6 +3,7 @@ from __future__ import annotations
 import json, math, os, struct, subprocess, tempfile, threading, time, unittest, wave
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from pausio.scene_templates import catalog
 from pausio.studio import StudioWorkspace, create_server
 
 ARTIFACTS=Path(os.environ.get("PAUSIO_UI_ARTIFACTS","/tmp/pausio-ui-audit"))
@@ -375,11 +376,16 @@ class StudioPlaywrightAudit(unittest.TestCase):
         self.assertFalse(self.page.locator("#visual-sharing-enabled").is_checked())
         self.assertFalse(self.errors,self.errors)
 
+    def wait_scene_catalog(self):
+        options = self.page.locator("#scene-template-kind option")
+        expected = [entry["id"] for entry in catalog()]
+        self.wait_condition(lambda: options.count() == len(expected))
+        self.assertEqual(options.evaluate_all("rows => rows.map(row => row.value)"), expected)
+
     def test_editorial_short_overlay_face_map_and_real_preview(self):
         original=self.upload_analyze()
         self.page.locator('[data-workspace-nav="visual"]').click()
-        self.wait_condition(lambda:self.page.locator(
-            "#scene-template-kind option").count()==11)
+        self.wait_scene_catalog()
         selector=self.page.locator("#scene-template-kind")
         selector.select_option("floating_insight")
         self.assertEqual(self.page.locator(
@@ -413,7 +419,7 @@ class StudioPlaywrightAudit(unittest.TestCase):
     def test_dashboard_split_reframes_creator_and_animates_in_render_preview(self):
         initial=self.upload_analyze()
         self.page.locator('[data-workspace-nav="visual"]').click()
-        self.wait_condition(lambda:self.page.locator("#scene-template-kind").locator("option").count()==11)
+        self.wait_scene_catalog()
         self.page.locator("#scene-template-kind").select_option("dashboard_split")
         self.page.locator("#scene-template-duration").fill("2800")
         self.page.locator("#scene-template-fields").locator(
@@ -444,7 +450,7 @@ class StudioPlaywrightAudit(unittest.TestCase):
     def test_fullscreen_scene_template_is_editable_and_previewed_with_ffmpeg(self):
         initial=self.upload_analyze()
         self.page.locator('[data-workspace-nav="visual"]').click()
-        self.wait_condition(lambda:self.page.locator("#scene-template-kind").locator("option").count()==11)
+        self.wait_scene_catalog()
         self.page.locator("#scene-template-kind").select_option("stat_reveal")
         self.page.locator("#scene-template-duration").fill("2500")
         self.page.locator("#scene-template-fields").locator('[data-scene-field="number"]').fill("1.379")

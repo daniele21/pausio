@@ -233,6 +233,13 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
             <option value="off">Nessuna</option>
           </select>
         </label>
+        {profile === 'moltisanti_ac' && (
+          <p className="wf-muted" role="note">
+            A+C usa il brief e le parole delle clip audio selezionate. Controlla le scene
+            in anteprima. Senza tempi parola o passaggi pertinenti resta il solo girato.
+            La chiusura si sceglie separatamente.
+          </p>
+        )}
         <div className="brand-kit-actions">
           <button
             type="button"
@@ -240,7 +247,7 @@ export function BrandControl({ workflow }: { workflow: WorkflowState }) {
             disabled={update.isPending || !!workflow.phases.video.selection}
             onClick={() => update.mutate()}
           >
-            {selectedItem
+            {profile === 'moltisanti_ac' ? 'Genera grafiche A+C e anteprime' : selectedItem
               ? `Applica «${selectedItem.label}» e rigenera`
               : 'Applica a tutte e rigenera'}
           </button>

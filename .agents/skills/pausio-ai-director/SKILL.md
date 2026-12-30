@@ -22,3 +22,13 @@ See docs/AI_DIRECTOR.md "Experimental loop".
 
 
 Follow docs/EDITORIAL_WORKFLOW.md. Read pausio_get_editorial_plan on resume. Reconcile stale evidence. Use the phase skills listed in docs/AGENT_SKILLS.md. Save cumulative summaries and ordered source intervals with pausio_save_editorial_step. Confirm narrative direction, picture lock and graphic choice with the author. Final export remains manual.
+
+## Moltisanti A+C
+
+When directed to use A+C, follow docs/SCENE_TEMPLATES_V1.md. Read the
+workflow director_motion hint, locked transcript and current brief. Decide
+which single claim merits emphasis or which process needs a diagram. Send
+output-timed motion_a / motion_c beats in the Video proposal. Respect
+existing styles, keep the speaker where no graphic helps, verify actual
+rendered_visuals and review a preview. Do not equate an offline demonstration
+with proof of privacy. Do not approve or export.
