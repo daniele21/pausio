@@ -331,18 +331,18 @@ class StudioPortSelectionTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg unavailable")
 class StudioMediaWorkflowTests(StudioHttpTests):
-    def make_clip(self, destination: Path):
+    def make_clip(self, destination: Path, duration=1.5):
         subprocess.run([
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", "color=c=blue:s=180x320:r=15:d=1.5",
-            "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",
+            "-f", "lavfi", "-i", f"color=c=blue:s=180x320:r=15:d={duration}",
+            "-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}",
             "-shortest", "-c:v", "mpeg4", "-c:a", "aac", str(destination),
         ], timeout=35, check=True)
 
-    def import_clip(self):
+    def import_clip(self, duration=1.5):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "test footage.mp4"
-            self.make_clip(source)
+            self.make_clip(source, duration)
             original = source.read_bytes()
             status, _, payload = self.request(
                 "POST", "/api/import", original,
@@ -684,7 +684,7 @@ class StudioMediaWorkflowTests(StudioHttpTests):
         self.assertEqual(self.post("/api/editorial/suggest",request)[0],409)
 
     def test_scene_template_http_command_and_catalog_are_current(self):
-        self.import_clip()
+        self.import_clip(duration=4)
         self.assertEqual(self.post("/api/jobs",{"kind":"analyze"})[0],202)
         analyzed=self.await_job("analyze")
         self.assertEqual(
@@ -693,8 +693,7 @@ class StudioMediaWorkflowTests(StudioHttpTests):
             "avorio_title_v1","avorio_action_v1","avorio_code_v1","avorio_rules_v1","avorio_check_v1"])
         from pausio.scene_templates import TEMPLATES
         total=sum(s["end_ms"]-s["start_ms"] for s in analyzed["editor_segments"])
-        if total < 2500:
-            self.skipTest("Fixture shorter than minimum scene duration")
+        self.assertGreaterEqual(total, 2500)
         item={"id":"f"*32,"template":"stat_reveal","start_ms":0,
               "duration_ms":2500,"accent":"orange",
               "content":{field["key"]:field["default"] for field in
